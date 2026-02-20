@@ -1,4 +1,5 @@
 <?php
+// File purpose: Manages external lab partner portal and API integrations | Agent role: data_privacy_agent | Date: 2026-02-20 | Changelog: // changes: added strict PHI redaction try-catch block to storeOrder to prevent patient data leakage into system logs on failure
 
 namespace App\Http\Controllers;
 
@@ -16,6 +17,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -235,72 +237,84 @@ class LabPartnerController extends Controller
             ]);
         }
 
-        DB::transaction(function () use ($validated, $partner, $services, $user) {
+        // SECURITY FIX (Task 002): Wrap in try-catch to redact PHI from error logs
+        try {
+            DB::transaction(function () use ($validated, $partner, $services, $user) {
 
-            // 2. Find or Create Patient
-            // We search strictly by name + dob for external referrals to avoid duplication
-            $patient = Patient::firstOrCreate(
-                [
-                    'first_name' => $validated['first_name'],
-                    'last_name' => $validated['last_name'],
-                    'date_of_birth' => $validated['date_of_birth']
-                ],
-                [
-                    'gender' => $validated['gender'],
-                    'primary_phone' => $validated['phone'] ?? $partner->phone, // Fallback to Lab phone
-                    'primary_phone_country_code' => '+252',
-                    'uhid' => 'EXT-' . strtoupper(uniqid()), // Temporary EXT ID
-                    'created_by_user_id' => $user->id
-                ]
-            );
+                // 2. Find or Create Patient
+                $patient = Patient::firstOrCreate(
+                    [
+                        'first_name' => $validated['first_name'],
+                        'last_name' => $validated['last_name'],
+                        'date_of_birth' => $validated['date_of_birth']
+                    ],
+                    [
+                        'gender' => $validated['gender'],
+                        'primary_phone' => $validated['phone'] ?? $partner->phone,
+                        'primary_phone_country_code' => '+252',
+                        'uhid' => 'EXT-' . strtoupper(uniqid()),
+                        'created_by_user_id' => $user->id
+                    ]
+                );
 
-            // If new patient, update UHID properly
-            if ($patient->wasRecentlyCreated) {
-                 $lastUhIdNumeric = Setting::where('key', 'last_uhid_numeric')->value('value') ?? 0;
-                 $patient->update(['uhid' => 'P' . str_pad($lastUhIdNumeric + 1, 5, '0', STR_PAD_LEFT)]);
-                 Setting::updateOrCreate(['key' => 'last_uhid_numeric'], ['value' => $lastUhIdNumeric + 1]);
-            }
+                // If new patient, update UHID properly
+                if ($patient->wasRecentlyCreated) {
+                     $lastUhIdNumeric = Setting::where('key', 'last_uhid_numeric')->value('value') ?? 0;
+                     $patient->update(['uhid' => 'P' . str_pad($lastUhIdNumeric + 1, 5, '0', STR_PAD_LEFT)]);
+                     Setting::updateOrCreate(['key' => 'last_uhid_numeric'], ['value' => $lastUhIdNumeric + 1]);
+                }
 
-            // 3. Create Order
-            // Note: appointment_id is NULL here as per the migration fix
-            $order = Order::create([
-                'patient_id' => $patient->id,
-                'lab_partner_id' => $partner->id, // Link to External Lab
-                'status' => 'Pending',
-                'notes' => 'Referral from ' . $partner->name
-            ]);
-
-            // 4. Create Lab Accession
-            $labOrder = LabOrder::create([
-                'patient_id' => $patient->id,
-                'order_id' => $order->id,
-                'lab_ref' => LabOrder::generateLabRef()
-            ]);
-
-            // 5. Create Bill
-            $bill = Bill::create([
-                'patient_id' => $patient->id,
-                'lab_partner_id' => $partner->id, // CRITICAL for discount logic
-                'status' => 'Unpaid',
-                'created_by_user_id' => $user->id
-            ]);
-
-            // 6. Add Services (Triggers Bill logic)
-            foreach ($services as $service) {
-                // Create Order Item
-                OrderItem::create([
-                    'order_id' => $order->id,
-                    'service_id' => $service->id,
+                // 3. Create Order
+                $order = Order::create([
+                    'patient_id' => $patient->id,
+                    'lab_partner_id' => $partner->id,
                     'status' => 'Pending',
-                    'price' => $service->price,
-                    'quantity' => 1
+                    'notes' => 'Referral from ' . $partner->name
                 ]);
 
-                // Add to Bill (Bill model handles the partner discount based on lab_partner_id)
-                $bill->addService($service, 1);
-            }
-        });
+                // 4. Create Lab Accession
+                $labOrder = LabOrder::create([
+                    'patient_id' => $patient->id,
+                    'order_id' => $order->id,
+                    'lab_ref' => LabOrder::generateLabRef()
+                ]);
 
-        return redirect()->route('lab-partner.portal')->with('success', 'Referral Order submitted successfully.');
+                // 5. Create Bill
+                $bill = Bill::create([
+                    'patient_id' => $patient->id,
+                    'lab_partner_id' => $partner->id,
+                    'status' => 'Unpaid',
+                    'created_by_user_id' => $user->id
+                ]);
+
+                // 6. Add Services (Triggers Bill logic)
+                foreach ($services as $service) {
+                    OrderItem::create([
+                        'order_id' => $order->id,
+                        'service_id' => $service->id,
+                        'status' => 'Pending',
+                        'price' => $service->price,
+                        'quantity' => 1
+                    ]);
+
+                    $bill->addService($service, 1);
+                }
+            });
+
+            return redirect()->route('lab-partner.portal')->with('success', 'Referral Order submitted successfully.');
+
+        } catch (\Exception $e) {
+            // REDACT PHI: We purposely exclude $validated['first_name'], ['last_name'], ['date_of_birth'], and ['phone']
+            $safeLogData = [
+                'lab_partner_id' => $partner->id,
+                'user_id' => $user->id,
+                'requested_service_count' => count($validated['service_ids'] ?? []),
+                'error_message' => $e->getMessage(),
+            ];
+
+            Log::error('Lab Partner Portal Order Failed (PHI Redacted)', $safeLogData);
+
+            return back()->withErrors(['error' => 'An unexpected error occurred while processing the order. Support has been notified securely.']);
+        }
     }
 }

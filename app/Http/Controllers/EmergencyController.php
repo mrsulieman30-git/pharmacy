@@ -1,4 +1,5 @@
 <?php
+// File purpose: Manages Emergency Department workflows and triage | Agent role: backend_security_reviewer | Date: 2026-02-20 | Changelog: // changes: added throttle middleware to prevent DoS attacks on ER registration
 
 namespace App\Http\Controllers;
 
@@ -21,6 +22,16 @@ use Inertia\Response;
 
 class EmergencyController extends Controller
 {
+    /**
+     * Constructor to apply security middleware.
+     */
+    public function __construct()
+    {
+        parent::__construct();
+        // SECURITY FIX (Task 007): Limit ER registration to 10 requests per minute to prevent DoS spam
+        $this->middleware('throttle:10,1')->only('store');
+    }
+
     /**
      * Display the Emergency Department dashboard (The Whiteboard).
      */
