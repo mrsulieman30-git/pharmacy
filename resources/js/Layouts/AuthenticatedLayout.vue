@@ -49,6 +49,9 @@ const checkRole = (allowedRoles) => {
 // Specific helper for External Labs (Partner Portal)
 const isExternalLab = computed(() => userRole.value === 'external_lab');
 
+// Specific helper for Patient Portal
+const isPatient = computed(() => userRole.value.toLowerCase() === 'patient');
+
 onMounted(() => {
     document.documentElement.dir = document.documentElement.lang === 'ar' ? 'rtl' : 'ltr';
 });
@@ -134,6 +137,34 @@ const isActive = (routeName) => {
                     <Link :href="route('lab-partner.createOrder')" class="nav-item group" :class="{ 'active': isActive('lab-partner.createOrder') }">
                         <BeakerIcon class="icon" />
                         <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">New Request</span>
+                    </Link>
+                </template>
+
+                <template v-else-if="isPatient">
+                    <div class="px-4 mb-2 mt-2">
+                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider transition-opacity duration-300" :class="isSidebarCollapsed ? 'opacity-0 text-center' : 'opacity-100 px-2'">
+                            Patient Portal
+                        </p>
+                    </div>
+                    <Link :href="route('portal.dashboard')" class="nav-item group" :class="{ 'active': isActive('portal.dashboard') }">
+                        <HomeIcon class="icon" />
+                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">My Dashboard</span>
+                    </Link>
+                    <Link :href="route('portal.appointments')" class="nav-item group" :class="{ 'active': isActive('portal.appointments') }">
+                        <CalendarIcon class="icon" />
+                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">My Appointments</span>
+                    </Link>
+                    <Link :href="route('portal.lab-results')" class="nav-item group" :class="{ 'active': isActive('portal.lab-results') }">
+                        <BeakerIcon class="icon" />
+                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">My Lab Results</span>
+                    </Link>
+                    <Link :href="route('portal.prescriptions')" class="nav-item group" :class="{ 'active': isActive('portal.prescriptions') }">
+                        <ClipboardDocumentListIcon class="icon" />
+                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">My Prescriptions</span>
+                    </Link>
+                    <Link :href="route('portal.bills')" class="nav-item group" :class="{ 'active': isActive('portal.bills') }">
+                        <CreditCardIcon class="icon" />
+                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">My Bills</span>
                     </Link>
                 </template>
 

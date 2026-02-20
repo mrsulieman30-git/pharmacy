@@ -265,7 +265,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/register', [EmergencyController::class, 'create'])->name('create');
         Route::post('/register', [EmergencyController::class, 'store'])->name('store');
         Route::post('/patient/{id}/vitals', [EmergencyController::class, 'storeVitals'])->name('vitals.store');
-    Route::post('/patient/{id}/order', [EmergencyController::class, 'storeOrder'])->name('order.store');
+        Route::post('/patient/{id}/order', [EmergencyController::class, 'storeOrder'])->name('order.store');
     });
 
     // === EMERGENCY DEPARTMENT ===
@@ -330,6 +330,10 @@ Route::prefix('portal')->middleware('auth')->name('portal.')->group(function () 
     Route::get('/messages', [MessageController::class, 'index'])->name('messages.index');
     Route::get('/messages/{conversation}', [MessageController::class, 'show'])->name('messages.show');
     Route::post('/messages/{conversation}', [MessageController::class, 'store'])->name('messages.store');
+
+    // NEW ROUTES ADDED FOR PHASE 2:
+    Route::get('/lab-results', [PatientPortalController::class, 'labResults'])->name('lab-results');
+    Route::get('/prescriptions', [PatientPortalController::class, 'prescriptions'])->name('prescriptions');
 });
 
 Route::middleware(['auth'])->group(function () {
