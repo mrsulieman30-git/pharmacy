@@ -6,22 +6,27 @@ use App\Http\Controllers\AnesthesiaRecordController;
 use App\Http\Controllers\AppointmentController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\BedController;
-use App\Http\Controllers\BillableEventController;
 use App\Http\Controllers\BillController;
+use App\Http\Controllers\BillableEventController;
+use App\Http\Controllers\BloodBankController;
 use App\Http\Controllers\CarePlanController;
 use App\Http\Controllers\ClinicalNoteController;
 use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\DiagnosisCodeController;
 use App\Http\Controllers\EmergencyController;
+use App\Http\Controllers\FinanceController;
 use App\Http\Controllers\FormularyController;
 use App\Http\Controllers\InsuranceContractController;
 use App\Http\Controllers\InsurancePolicyController;
 use App\Http\Controllers\InsuranceProviderController;
-use App\Http\Controllers\InventoryController;
+use App\Http\Controllers\IPDPrescriptionController;
+use App\Http\Controllers\IPDMedicationController; // Linked Controller
 use App\Http\Controllers\LabController;
+use App\Http\Controllers\LabInventoryController;
+use App\Http\Controllers\LabPartnerController;
 use App\Http\Controllers\LabResultController;
 use App\Http\Controllers\MedicationAdministrationController;
 use App\Http\Controllers\MessageController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\NursingNoteController;
 use App\Http\Controllers\NursingStationController;
 use App\Http\Controllers\OperatingTheaterController;
@@ -30,132 +35,199 @@ use App\Http\Controllers\OrderController;
 use App\Http\Controllers\OrderSetController;
 use App\Http\Controllers\PatientController;
 use App\Http\Controllers\PatientPortalController;
+use App\Http\Controllers\PayrollController;
 use App\Http\Controllers\PharmacyController;
+use App\Http\Controllers\PharmacyBillingController;
+use App\Http\Controllers\PharmacyInventoryController;
 use App\Http\Controllers\PharmacyDispensationController;
-use App\Http\Controllers\PrintController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RadiologyController;
 use App\Http\Controllers\RadiologyReportController;
-use App\Http\Controllers\ScheduleController;
 use App\Http\Controllers\RadiologyScheduleController;
 use App\Http\Controllers\ServiceController;
+use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\ShiftHandoverController;
 use App\Http\Controllers\TemplateController;
 use App\Http\Controllers\TestCatalogueController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\VitalController;
+use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Route;
-use Illuminate\Support\Facades\Session;
+use Inertia\Inertia;
 
 /*
 |--------------------------------------------------------------------------
 | Web Routes
 |--------------------------------------------------------------------------
-|
-| Here is where you can register web routes for your application. These
-| routes are loaded by the RouteServiceProvider and all of them will
-| be assigned to the "web" middleware group.
-|
 */
-// TEMP debug route (removed) - was used during patient search debugging
 
-// Language Switcher Route
-Route::get('language/{locale}', function ($locale) {
-    Session::put('locale', $locale);
-    return redirect()->back();
-})->name('language.switch');
-
-// Public/Guest Routes
 Route::get('/', function () {
-    return redirect()->route('login');
+    return Inertia::render('Welcome', [
+        'canLogin' => Route::has('login'),
+        'canRegister' => Route::has('register'),
+        'laravelVersion' => Application::VERSION,
+        'phpVersion' => PHP_VERSION,
+    ]);
 });
 
-// Main Authenticated Application Routes
 Route::middleware(['auth', 'verified'])->group(function () {
 
-    // Dashboard
+    // --- 1. DASHBOARD & CORE ---
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
 
-    // Profile
+    // Profile Management
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
-    // Patient Registration & Management
+    // User Management (Staff Directory)
+    Route::resource('users', UserController::class);
+
+    // Notifications
+    Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('/notifications/{id}/read', [NotificationController::class, 'markAsRead'])->name('notifications.read');
+    Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead'])->name('notifications.readAll');
+
+    // --- 2. PATIENTS ---
+    Route::post('/patients/check-duplicate', [PatientController::class, 'checkDuplicate'])->name('patients.check-duplicate');
     Route::get('/patients/search', [PatientController::class, 'search'])->name('patients.search');
-    Route::post('/patients/check-duplicate', [PatientController::class, 'checkDuplicate'])->name('patients.checkDuplicate');
-    Route::get('/patients/{patient}/abnormal-summary', [PatientController::class, 'getAbnormalSummary'])->name('patients.abnormal-summary');
+    Route::get('/patients/{patient}/abnormal-summary', [PatientController::class, 'abnormalSummary'])->name('patients.abnormal-summary');
+    Route::get('/patients/{patient}/invoices', [PatientController::class, 'invoiceHistory'])->name('patients.invoiceHistory');
+
+    // Generic Vitals Route (For IPD/Emergency - No Appointment needed)
+    Route::get('/patients/{patient}/vitals/create', [VitalController::class, 'create'])->name('patients.vitals.create');
+    Route::post('/patients/{patient}/vitals', [VitalController::class, 'storeGeneric'])->name('patients.vitals.store');
+
+    // Generic Consultation (For Doctor Rounds)
+    Route::get('/patients/{patient}/consultation/create', [ClinicalNoteController::class, 'create'])->name('patients.consultation.create');
+    Route::post('/patients/{patient}/consultation', [ClinicalNoteController::class, 'storeGeneric'])->name('patients.consultation.store');
+
     Route::resource('patients', PatientController::class);
 
-    // Appointments & Vitals
-    Route::resource('appointments', AppointmentController::class)->except(['show']);
-    Route::match(['put', 'patch'], '/appointments/{appointment}/status', [AppointmentController::class, 'updateStatus'])->name('appointments.updateStatus');
-    Route::resource('appointments.vitals', VitalController::class)->shallow()->only(['create', 'store']);
+    // --- 3. CLINICAL (OUTPATIENT) ---
+    Route::resource('appointments', AppointmentController::class);
+    Route::patch('/appointments/{appointment}/status', [AppointmentController::class, 'updateStatus'])->name('appointments.updateStatus');
 
-    // Consultation (Clinical Notes, Orders)
-    Route::get('/consultation/{appointment}', [ClinicalNoteController::class, 'create'])->name('consultation.create');
-    Route::post('/consultation/{appointment}', [ClinicalNoteController::class, 'store'])->name('consultation.store');
-    Route::post('/consultation/{appointment}/orders', [OrderController::class, 'store'])->name('orders.store');
-    Route::get('/diagnosis-codes', [DiagnosisCodeController::class, 'index'])->name('diagnosis-codes.index');
+    // CPOE & Vitals (Linked to Appointment)
+    Route::post('/appointments/{appointment}/orders', [OrderController::class, 'store'])->name('orders.store');
+    Route::get('/appointments/{appointment}/vitals/create', [VitalController::class, 'create'])->name('appointments.vitals.create');
+    Route::post('/appointments/{appointment}/vitals', [VitalController::class, 'store'])->name('appointments.vitals.store');
 
-    // Billing
-    Route::resource('billing', BillController::class)->except(['store', 'create', 'edit', 'update']);
-    Route::post('/appointments/{appointment}/generate-bill', [BillController::class, 'store'])->name('billing.store');
-    Route::post('/billing/{bill}/payment', [BillController::class, 'recordPayment'])->name('billing.recordPayment');
-    Route::post('/billing/{bill}/discount', [BillController::class, 'applyDiscount'])->name('billing.applyDiscount');
-    Route::get('/patients/{patient}/invoice-history', [BillController::class, 'getInvoiceHistory'])->name('patients.invoiceHistory');
+    // Consultation
+    Route::get('/appointments/{appointment}/consultation', [ClinicalNoteController::class, 'create'])->name('consultation.create');
+    Route::post('/appointments/{appointment}/consultation', [ClinicalNoteController::class, 'store'])->name('consultation.store');
 
-    // Insurance Policies (Standalone management for a specific patient)
-    Route::resource('insurance-policies', InsurancePolicyController::class)->except(['index', 'show']);
-
-    // Emergency Department
-    Route::get('/emergency', [EmergencyController::class, 'index'])->name('emergency.index');
-    Route::get('/emergency/register', [EmergencyController::class, 'create'])->name('emergency.create');
-    Route::post('/emergency/register', [EmergencyController::class, 'store'])->name('emergency.store');
-
-    // In-Patient Department (IPD) & Nursing
-    Route::prefix('ipd')->group(function () {
-        Route::get('/', [BedController::class, 'index'])->name('ipd.index');
-        Route::resource('admissions', AdmissionController::class)->only(['create', 'store']);
-        Route::get('/nursing', [NursingStationController::class, 'index'])->name('nursing.index');
-
-        // MAR (Medication Administration Record)
-        Route::get('/admission/{admission}/mar', [MedicationAdministrationController::class, 'show'])->name('mar.show');
-        Route::put('/medication-administration/{medicationAdministration}', [MedicationAdministrationController::class, 'update'])->name('mar.update');
-
-        // Nursing Notes
-        Route::get('/admission/{admission}/nursing-notes/create', [NursingNoteController::class, 'create'])->name('nursing-notes.create');
-        Route::post('/admission/{admission}/nursing-notes', [NursingNoteController::class, 'store'])->name('nursing-notes.store');
-
-        // Care Plans
-        Route::get('/admission/{admission}/care-plan', [CarePlanController::class, 'show'])->name('care-plans.show');
-        Route::post('/admission/{admission}/care-plan', [CarePlanController::class, 'store'])->name('care-plans.store');
-
-        // Shift Handovers
-        Route::get('/admission/{admission}/shift-handover/create', [ShiftHandoverController::class, 'create'])->name('shift-handovers.create');
-        Route::post('/admission/{admission}/shift-handover', [ShiftHandoverController::class, 'store'])->name('shift-handovers.store');
-    });
-
-    // Laboratory
+    // --- 4. LABORATORY ---
     Route::prefix('lab')->name('lab.')->group(function () {
         Route::get('/', [LabController::class, 'index'])->name('index');
+
+        // CPOE: Ordering Labs (Doctor/IPD Request)
+        Route::get('/requests/create/{patient}', [LabController::class, 'createRequest'])->name('requests.create');
+        Route::post('/requests', [LabController::class, 'storeRequest'])->name('requests.store');
+
+        // Workflow Actions
+        Route::put('/bulk-status', [LabController::class, 'bulkUpdateStatus'])->name('bulkUpdateStatus');
         Route::put('/orders/{orderItem}', [LabController::class, 'updateStatus'])->name('updateStatus');
-        Route::get('/orders/{orderItem}/results', [LabController::class, 'createResult'])->name('results.create');
-        Route::post('/orders/{orderItem}/results', [LabController::class, 'storeResult'])->name('results.store');
+
+        // Results Entry
+        Route::get('/orders/{orderItem}/results', [LabResultController::class, 'create'])->name('results.create');
+        Route::post('/results/{orderItem}', [LabController::class, 'storeResult'])->name('storeResult');
+
+        // Verification & QC
         Route::post('/results/{labResult}/verify', [LabController::class, 'verifyResult'])->name('results.verify');
         Route::post('/results/{labResult}/reject', [LabController::class, 'rejectResult'])->name('results.reject');
-        Route::get('/patients/{patient}/tests/{test}/history', [LabController::class, 'getTestHistory'])->name('test.history');
+        Route::post('/results/{labResult}/reject-doctor', [LabController::class, 'rejectResultByDoctor'])->name('results.reject.doctor');
+
+        // Reporting & History
+        Route::post('/mark-printed', [LabController::class, 'markAsPrinted'])->name('markPrinted');
+        Route::get('/review/{patientId}', [LabController::class, 'review'])->name('review');
+        Route::get('/history/{patient}', [LabController::class, 'getPatientHistory'])->name('patient.history');
         Route::get('/patients/{patient}/tests/{test}/cumulative', [LabController::class, 'cumulativeReport'])->name('test.cumulative');
+
+        // --- NEW ROUTE (API for PatientDashboard Popup) ---
+        // Final URL: /lab/results/{orderItem}/report-data
+        // Final Name: lab.results.report.data
+        Route::get('/results/{orderItem}/report-data', [LabController::class, 'getReportData'])
+            ->name('results.report.data');
     });
 
-    // Pharmacy
+    Route::resource('lab-inventory', LabInventoryController::class);
+    Route::post('/lab-inventory/{id}/adjust', [LabInventoryController::class, 'adjustStock'])->name('lab-inventory.adjust');
+
+    // --- 5. IPD (INPATIENT & NURSING) ---
+
+    // IPD Management (Admins/Doctors)
+    Route::prefix('ipd')->name('ipd.')->group(function () {
+        Route::get('/', [BedController::class, 'index'])->name('index'); // Bed Board
+
+        // Admissions
+        Route::get('/admit', [AdmissionController::class, 'create'])->name('admissions.create');
+        Route::post('/admit', [AdmissionController::class, 'store'])->name('admissions.store');
+        Route::patch('/discharge/{admission}', [AdmissionController::class, 'discharge'])->name('admissions.discharge');
+
+        // Patient Cockpit (The Synergy Hub)
+        Route::get('/patient/{admission}', [AdmissionController::class, 'dashboard'])->name('patient.dashboard');
+
+        // Prescriptions (Doctor CPOE for Meds)
+        Route::post('/prescriptions/{admission}', [IPDPrescriptionController::class, 'store'])->name('prescriptions.store');
+    });
+
+    // --- IPD MEDICATION AUTOMATION (MAR API) ---
+    // Moved out of 'lab' group to ensure correct route naming
+    Route::get('/ipd/medication/{admission}', [IPDMedicationController::class, 'getMar'])->name('ipd.medication.get');
+    Route::post('/ipd/medication/{dose}/administer', [IPDMedicationController::class, 'administerDose'])->name('ipd.medication.administer');
+    Route::delete('/ipd/medication/{id}', [IPDMedicationController::class, 'destroy'])->name('ipd.medication.destroy');
+
+    // Nursing Station
+    Route::prefix('nursing')->name('ipd.nursing.')->group(function () {
+        Route::get('/', [NursingStationController::class, 'index'])->name('index'); // Active Patients List
+    });
+
+    // Shared Clinical Routes (Used by both IPD and Nursing)
+    Route::prefix('clinical')->name('ipd.')->group(function () {
+        // Nursing Notes
+        Route::get('/notes/create/{admission}', [NursingNoteController::class, 'create'])->name('nursing-notes.create');
+        Route::post('/notes/{admission}', [NursingNoteController::class, 'store'])->name('nursing-notes.store');
+
+        // MAR (Legacy/Fallback)
+        Route::get('/mar/{admission}', [MedicationAdministrationController::class, 'show'])->name('mar.show');
+        Route::put('/mar/{medicationAdministration}', [MedicationAdministrationController::class, 'update'])->name('mar.update');
+
+        // Handover
+        Route::get('/handover/{admission}', [ShiftHandoverController::class, 'create'])->name('shift-handovers.create');
+        Route::post('/handover/{admission}', [ShiftHandoverController::class, 'store'])->name('shift-handovers.store');
+
+        // Care Plans
+        Route::get('/care-plan/{admission}', [CarePlanController::class, 'show'])->name('care-plans.show');
+        Route::post('/care-plan/{admission}', [CarePlanController::class, 'store'])->name('care-plans.store');
+    });
+
+    // --- 6. PHARMACY ---
     Route::prefix('pharmacy')->name('pharmacy.')->group(function () {
         Route::get('/', [PharmacyController::class, 'index'])->name('index');
-        Route::get('/orders/{orderItem}/dispense', [PharmacyDispensationController::class, 'create'])->name('dispense.create');
-        Route::post('/orders/{orderItem}/dispense', [PharmacyDispensationController::class, 'store'])->name('dispense.store');
+
+        Route::get('/billing/create/{orderId}', [PharmacyBillingController::class, 'create'])->name('billing.create');
+        Route::post('/billing/pay', [PharmacyBillingController::class, 'store'])->name('billing.store');
+        Route::post('/dispense/{orderItemId}', [PharmacyDispensationController::class, 'store'])->name('dispense.store');
+        Route::get('/batches/{serviceId}', [PharmacyController::class, 'getBatches'])->name('batches');
+        Route::post('/direct-sale', [PharmacyController::class, 'storeDirectSale'])->name('direct-sale.store');
     });
 
-    // Radiology
+    Route::resource('inventory', PharmacyInventoryController::class);
+
+    // --- 7. BLOOD BANK ---
+    Route::prefix('blood-bank')->name('blood-bank.')->group(function () {
+        Route::get('/', [BloodBankController::class, 'index'])->name('index');
+        Route::post('/donors', [BloodBankController::class, 'storeDonor'])->name('donor.store');
+        Route::post('/bags', [BloodBankController::class, 'storeBag'])->name('bag.store');
+        Route::post('/bags/{id}/discharge', [BloodBankController::class, 'dischargeBag'])->name('bag.discharge');
+        Route::post('/temp', [BloodBankController::class, 'storeTempLog'])->name('temp.store');
+        Route::post('/request', [BloodBankController::class, 'storeTransfusionRequest'])->name('request.store');
+        Route::post('/assign-bag/{requestId}', [BloodBankController::class, 'assignBag'])->name('assign');
+        Route::post('/cross-match/{id}', [BloodBankController::class, 'updateCrossMatch'])->name('cross-match.update');
+    });
+
+    // --- 8. RADIOLOGY & OT ---
     Route::prefix('radiology')->name('radiology.')->group(function () {
         Route::get('/', [RadiologyController::class, 'index'])->name('index');
         Route::get('/orders/{orderItem}/schedule', [RadiologyScheduleController::class, 'create'])->name('schedule.create');
@@ -164,7 +236,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/orders/{orderItem}/report', [RadiologyReportController::class, 'store'])->name('report.store');
     });
 
-    // Operating Theater (OT)
     Route::prefix('ot')->name('ot.')->group(function () {
         Route::get('/', [OperatingTheaterController::class, 'index'])->name('index');
         Route::get('/orders/{orderItem}/schedule', [OperatingTheaterController::class, 'create'])->name('schedule.create');
@@ -175,55 +246,103 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/notes/{operativeNote}/anesthesia', [AnesthesiaRecordController::class, 'store'])->name('anesthesia-record.store');
     });
 
-    // Printing
-    Route::prefix('print')->name('print.')->group(function () {
-        Route::get('/lab/{labOrder}', [PrintController::class, 'labResult'])->name('labResult');
-        Route::get('/bill/{bill}', [PrintController::class, 'billInvoice'])->name('billInvoice');
-        Route::get('/invoices/{ids}', [PrintController::class, 'printInvoices'])->name('invoices');
+    // --- 9. BILLING & FINANCE ---
+    Route::prefix('billing')->name('billing.')->group(function () {
+        Route::get('/', [BillController::class, 'index'])->name('index');
+        Route::get('/{bill}', [BillController::class, 'show'])->name('show');
+        Route::post('/create', [BillController::class, 'store'])->name('create');
+        Route::post('/{bill}/payment', [BillController::class, 'recordPayment'])->name('recordPayment');
+        Route::post('/{bill}/discount', [BillController::class, 'applyDiscount'])->name('applyDiscount');
+        Route::delete('/{bill}', [BillController::class, 'destroy'])->name('destroy');
+        Route::post('/bulk-pay', [BillController::class, 'bulkPay'])->name('bulkPay');
     });
 
-    // Administration Panel
-    Route::prefix('admin')->middleware('auth')->group(function () {
-        Route::get('settings', [App\Http\Controllers\SettingsController::class, 'index'])->name('admin.settings.index');
-        Route::post('settings', [App\Http\Controllers\SettingsController::class, 'update'])->name('admin.settings.update');
-        Route::resource('users', UserController::class);
+    Route::get('/billing/{bill}/print', [BillController::class, 'printInvoice'])->name('print.billInvoice');
+
+    // --- 10. EMERGENCY ---
+    Route::prefix('emergency')->name('emergency.')->group(function () {
+        Route::get('/', [EmergencyController::class, 'index'])->name('index');
+        Route::get('/register', [EmergencyController::class, 'create'])->name('create');
+        Route::post('/register', [EmergencyController::class, 'store'])->name('store');
+        Route::post('/patient/{id}/vitals', [EmergencyController::class, 'storeVitals'])->name('vitals.store');
+    Route::post('/patient/{id}/order', [EmergencyController::class, 'storeOrder'])->name('order.store');
+    });
+
+    // === EMERGENCY DEPARTMENT ===
+    Route::prefix('emergency')->name('emergency.')->group(function () {
+        Route::get('/', [EmergencyController::class, 'index'])->name('index');
+        Route::get('/register', [EmergencyController::class, 'create'])->name('create');
+        Route::post('/register', [EmergencyController::class, 'store'])->name('store');
+
+        // The Cockpit
+        Route::get('/patient/{id}', [EmergencyController::class, 'show'])->name('show');
+        Route::put('/patient/{id}', [EmergencyController::class, 'update'])->name('update');
+
+        // Actions
+        Route::post('/patient/{id}/admit', [EmergencyController::class, 'admit'])->name('admit');
+
+        // API for Bed Selection Modal
+        Route::get('/beds/available', [EmergencyController::class, 'getAvailableBeds'])->name('beds.available');
+    });
+
+    // --- 11. ADMIN & CONFIGURATION ---
+    Route::middleware(['auth'])->prefix('admin')->group(function () {
         Route::resource('services', ServiceController::class);
-        Route::resource('inventory', InventoryController::class);
-        Route::resource('schedule', ScheduleController::class);
-        Route::resource('billable-events', BillableEventController::class)->only(['index', 'store']);
-        Route::post('billable-events/generate-bill', [BillableEventController::class, 'generateBill'])->name('admin.billable-events.generate-bill');
+        Route::resource('test-catalogue', TestCatalogueController::class)->names('test-catalogue');
         Route::resource('templates', TemplateController::class);
-        Route::get('/audit-trail', [AuditLogController::class, 'index'])->name('audit.index');
-        Route::resource('test-catalogue', TestCatalogueController::class);
-
-        Route::get('/formulary', [FormularyController::class, 'index'])->name('formulary.index');
-        Route::get('/formulary/{service}/edit', [FormularyController::class, 'edit'])->name('formulary.edit');
-        Route::put('/formulary/{service}', [FormularyController::class, 'update'])->name('formulary.update');
-
         Route::resource('order-sets', OrderSetController::class);
+        Route::resource('formulary', FormularyController::class);
+
         Route::resource('insurance-providers', InsuranceProviderController::class);
+        Route::resource('insurance-policies', InsurancePolicyController::class);
         Route::get('/insurance-providers/{provider}/contracts', [InsuranceContractController::class, 'edit'])->name('insurance-contracts.edit');
         Route::put('/insurance-providers/{provider}/contracts', [InsuranceContractController::class, 'update'])->name('insurance-contracts.update');
+        Route::get('/insurance-providers/{provider}/claims', [InsuranceProviderController::class, 'claims'])->name('insurance-providers.claims');
+        Route::get('/insurance-providers/{provider}/print-report', [InsuranceProviderController::class, 'printClaimsReport'])->name('insurance-providers.printReport');
 
+        Route::resource('lab-partners', LabPartnerController::class);
+        Route::post('/lab-partners/{labPartner}/payment', [LabPartnerController::class, 'recordPayment'])->name('lab-partners.payment');
+
+        Route::get('/finance', [FinanceController::class, 'index'])->name('finance.index');
+        Route::get('/payroll', [PayrollController::class, 'index'])->name('payroll.index');
+        Route::get('/payroll/calculate/{user}', [PayrollController::class, 'calculateCommission'])->name('payroll.calculate');
+        Route::post('/payroll', [PayrollController::class, 'store'])->name('payroll.store');
+        Route::get('/payroll/report', [PayrollController::class, 'report'])->name('payroll.report');
+        Route::get('/billable-events', [BillableEventController::class, 'index'])->name('admin.billable-events.index');
+        Route::post('/billable-events/generate', [BillableEventController::class, 'generateBill'])->name('admin.billable-events.generate-bill');
+
+        Route::get('/settings', [SettingsController::class, 'index'])->name('admin.settings.index');
+        Route::post('/settings', [SettingsController::class, 'update'])->name('admin.settings.update');
+        Route::get('/audit-trail', [AuditLogController::class, 'index'])->name('audit.index');
         Route::get('/analytics', [AnalyticsController::class, 'index'])->name('analytics.index');
     });
 });
 
-// Patient Portal Routes
+// --- API & EXTERNAL ---
+Route::get('/api/services/search', [ServiceController::class, 'searchApi'])->name('api.services.search');
+
 Route::prefix('portal')->middleware('auth')->name('portal.')->group(function () {
     Route::get('/dashboard', [PatientPortalController::class, 'dashboard'])->name('dashboard');
     Route::get('/appointments', [PatientPortalController::class, 'appointments'])->name('appointments');
     Route::get('/bills', [PatientPortalController::class, 'bills'])->name('bills');
-
-    // Requesting appointments
     Route::get('/request-appointment', [PatientPortalController::class, 'createAppointment'])->name('appointments.create');
     Route::post('/request-appointment', [AppointmentController::class, 'storeRequest'])->name('appointments.store');
-
-    // Messaging
     Route::get('/messages', [MessageController::class, 'index'])->name('messages.index');
     Route::get('/messages/{conversation}', [MessageController::class, 'show'])->name('messages.show');
     Route::post('/messages/{conversation}', [MessageController::class, 'store'])->name('messages.store');
 });
 
-// Auth routes
+Route::middleware(['auth'])->group(function () {
+    Route::get('/partner-portal', [LabPartnerController::class, 'portalDashboard'])->name('lab-partner.portal');
+    Route::get('/partner-portal/create', [LabPartnerController::class, 'createOrder'])->name('lab-partner.createOrder');
+    Route::post('/partner-portal/store', [LabPartnerController::class, 'storeOrder'])->name('lab-partner.storeOrder');
+});
+Route::get('/fix-database', function () {
+    \Illuminate\Support\Facades\DB::statement('SET FOREIGN_KEY_CHECKS = 0');
+    \Illuminate\Support\Facades\DB::table('medication_doses')->truncate();
+    \Illuminate\Support\Facades\DB::table('medication_administrations')->truncate();
+    \Illuminate\Support\Facades\DB::statement('SET FOREIGN_KEY_CHECKS = 1');
+    return "Database cleaned. You can now prescribe fresh medications.";
+});
+
 require __DIR__.'/auth.php';

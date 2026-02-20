@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Storage;
 
 class User extends Authenticatable
 {
@@ -13,69 +14,71 @@ class User extends Authenticatable
 
     /**
      * The attributes that are mass assignable.
-     *
-     * @var list<string>
+     * UPDATED: Added 'department' so you can assign Staff to specific units.
      */
     protected $fillable = [
         'name',
         'email',
         'password',
         'role',
+        'department', // <--- ADDED THIS
         'speciality',
-        'photo_path', // <-- From previous step
+        'photo_path',
+        'consultation_fee',
+        'employment_type',
+        'compensation_type',
+        'fixed_salary',
+        'commission_percentage',
+        'shift_rate',
+        'salary_due_day',
+        'currency'
     ];
 
-    /**
-     * The attributes that should be hidden for serialization.
-     *
-     * @var list<string>
-     */
-    protected $hidden = [
-        'password',
-        'remember_token',
-    ];
+    protected $hidden = ['password', 'remember_token'];
 
-    /**
-     * The attributes that should be cast.
-     *
-     * @var array<string,string>
-     */
-    protected $casts = [
-        'email_verified_at' => 'datetime',
-        'password' => 'hashed',
-    ];
+    protected $appends = ['photo_url', 'initials'];
 
-    /**
-     * The accessors to append to the model's array form.
-     *
-     * @var array
-     */
-    protected $appends = ['photo_url']; // <-- ADDED THIS LINE
-
-    /**
-     * Get the conversations for the user (as a clinician).
-     *
-     * @return \Illuminate\Database\Eloquent\Relations\HasMany
-     */
-    public function conversations(): HasMany
+    protected function casts(): array
     {
-        return $this->hasMany(Conversation::class, 'clinician_id');
+        return [
+            'email_verified_at' => 'datetime',
+            'password' => 'hashed',
+            'fixed_salary' => 'float',
+            'commission_percentage' => 'float',
+            'shift_rate' => 'float',
+            'consultation_fee' => 'float',
+        ];
     }
 
-    /**
-     * Get the user's photo URL.
-     *
-     * @return string
-     */
+    // --- Accessors ---
+
     public function getPhotoUrlAttribute()
     {
-        if ($this->photo_path) {
-            // Ensure you have run "php artisan storage:link"
-            return asset('storage/' . $this->photo_path);
-        }
+        return $this->photo_path
+            ? Storage::url($this->photo_path)
+            : 'https://ui-avatars.com/api/?name=' . urlencode($this->name) . '&color=7F9CF5&background=EBF4FF';
+    }
 
-        // Default avatar
-        return 'https://ui-avatars.com/api/?name=' . urlencode($this->name) . '&color=7F9CF5&background=EBF4FF';
+    public function getInitialsAttribute()
+    {
+        $names = explode(' ', $this->name);
+        return strtoupper(substr($names[0], 0, 1) . (isset($names[1]) ? substr($names[1], 0, 1) : ''));
+    }
+
+    // --- Relationships ---
+
+    public function appointments(): HasMany
+    {
+        return $this->hasMany(Appointment::class, 'clinician_id');
+    }
+
+    public function orders(): HasMany
+    {
+        return $this->hasMany(Order::class, 'doctor_id');
+    }
+
+    public function payrolls(): HasMany
+    {
+        return $this->hasMany(Payroll::class);
     }
 }
-

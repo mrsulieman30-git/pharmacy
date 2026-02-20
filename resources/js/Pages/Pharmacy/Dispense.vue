@@ -1,22 +1,28 @@
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import PrimaryButton from '@/Components/PrimaryButton.vue';
+import InputLabel from '@/Components/InputLabel.vue';
+import TextInput from '@/Components/TextInput.vue';
+import InputError from '@/Components/InputError.vue';
+import { Head, useForm, Link } from '@inertiajs/vue3';
+import { ExclamationTriangleIcon } from '@heroicons/vue/24/solid';
 
 const props = defineProps({
     orderItem: Object,
-    inventoryItems: Array,
+    inventory: Array, // These are InventoryItem models
 });
 
+const isControlled = props.orderItem.service.is_controlled_substance;
+
 const form = useForm({
-    inventory_item_id: null,
+    inventory_item_id: '', // FIX: Updated to match controller/model
     quantity_dispensed: 1,
-    // Add new fields for the verifier
     verifier_email: '',
     verifier_password: '',
 });
 
 const submit = () => {
-    form.post(route('dispensations.store', props.orderItem.id));
+    form.post(route('pharmacy.dispense.store', props.orderItem.id));
 };
 </script>
 
@@ -25,62 +31,73 @@ const submit = () => {
 
     <AuthenticatedLayout>
         <template #header>
-            <h2 class="font-semibold text-xl text-gray-800 leading-tight">
-                Dispense: {{ orderItem.service.name }}
-            </h2>
+            <h2 class="font-semibold text-xl text-gray-800 leading-tight">Dispense Medication</h2>
         </template>
 
         <div class="py-12">
             <div class="max-w-2xl mx-auto sm:px-6 lg:px-8">
-                <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
-                    <div class="p-6 bg-white border-b border-gray-200">
-                         <div class="mb-4 border-b pb-4">
-                            <h3 class="font-semibold">Patient: {{ orderItem.order.patient.first_name }} {{ orderItem.order.patient.last_name }}</h3>
-                            <p class="text-sm text-gray-600">UHID: {{ orderItem.order.patient.uhid }}</p>
+                <div class="bg-white shadow overflow-hidden sm:rounded-lg">
+                    <div class="p-6 border-b border-gray-200 bg-gray-50">
+                        <h3 class="text-lg font-bold text-gray-900">{{ orderItem.service.name }}</h3>
+                        <p class="text-sm text-gray-600 mt-1">
+                            Patient: {{ orderItem.order.patient.first_name }} {{ orderItem.order.patient.last_name }}
+                        </p>
+
+                        <!-- Controlled Substance Warning -->
+                        <div v-if="isControlled" class="mt-4 p-3 bg-red-50 border border-red-200 rounded-md flex items-start">
+                            <ExclamationTriangleIcon class="h-5 w-5 text-red-500 mr-2 flex-shrink-0"/>
+                            <div class="text-sm text-red-700">
+                                <strong>Controlled Substance Alert:</strong> This medication requires dual-verification.
+                                Another authorized user must enter their credentials below to proceed.
+                            </div>
+                        </div>
+                    </div>
+
+                    <form @submit.prevent="submit" class="p-6 space-y-6">
+
+                        <!-- Batch Selection -->
+                        <div>
+                            <InputLabel for="inventory_item_id" value="Select Stock Batch" />
+                            <select id="inventory_item_id" v-model="form.inventory_item_id" class="mt-1 block w-full border-gray-300 focus:border-indigo-500 focus:ring-indigo-500 rounded-md shadow-sm">
+                                <option value="" disabled>Select a batch...</option>
+                                <option v-for="batch in inventory" :key="batch.id" :value="batch.id">
+                                    Batch: {{ batch.batch_number || 'N/A' }} | Exp: {{ batch.expiry_date || 'N/A' }} | Stock: {{ batch.quantity_in_stock }}
+                                </option>
+                            </select>
+                            <InputError :message="form.errors.inventory_item_id" class="mt-2" />
                         </div>
 
-                        <form @submit.prevent="submit">
-                            <div class="space-y-4">
-                                <div>
-                                    <label for="inventory_item_id" class="block font-medium text-sm text-gray-700">Select Batch / Stock</label>
-                                    <select id="inventory_item_id" v-model="form.inventory_item_id" class="block mt-1 w-full rounded-md" required>
-                                        <option :value="null" disabled>Select an available batch</option>
-                                        <option v-for="item in inventoryItems" :key="item.id" :value="item.id">
-                                            Batch: {{ item.batch_number }} (In Stock: {{ item.quantity_in_stock }}) - Expires: {{ item.expiry_date }}
-                                        </option>
-                                    </select>
-                                    <div v-if="form.errors.inventory_item_id" class="text-sm text-red-600 mt-1">{{ form.errors.inventory_item_id }}</div>
-                                </div>
-                                <div>
-                                    <label for="quantity_dispensed" class="block font-medium text-sm text-gray-700">Quantity to Dispense</label>
-                                    <input id="quantity_dispensed" type="number" v-model="form.quantity_dispensed" class="block mt-1 w-full rounded-md" required>
-                                    <div v-if="form.errors.quantity_dispensed" class="text-sm text-red-600 mt-1">{{ form.errors.quantity_dispensed }}</div>
-                                </div>
+                        <!-- Quantity -->
+                        <div>
+                            <InputLabel for="quantity" value="Quantity to Dispense" />
+                            <TextInput id="quantity" type="number" class="mt-1 block w-full" v-model="form.quantity_dispensed" min="1" />
+                            <InputError :message="form.errors.quantity_dispensed" class="mt-2" />
+                        </div>
 
-                                <!-- **NEW**: Verification section for controlled substances -->
-                                <div v-if="orderItem.service.is_controlled_substance" class="border-t border-red-200 pt-4 mt-4 space-y-4 bg-red-50 p-4 rounded-lg">
-                                    <h4 class="font-bold text-red-700">Verification Required (Controlled Substance)</h4>
-                                    <p class="text-sm text-red-600">A second authorized user must verify this dispensation.</p>
-                                    <div>
-                                        <label for="verifier_email" class="block font-medium text-sm text-gray-700">Verifier's Email</label>
-                                        <input id="verifier_email" type="email" v-model="form.verifier_email" class="block mt-1 w-full rounded-md" required>
-                                        <div v-if="form.errors.verifier_email" class="text-sm text-red-600 mt-1">{{ form.errors.verifier_email }}</div>
-                                    </div>
-                                    <div>
-                                        <label for="verifier_password" class="block font-medium text-sm text-gray-700">Verifier's Password</label>
-                                        <input id="verifier_password" type="password" v-model="form.verifier_password" class="block mt-1 w-full rounded-md" required>
-                                        <div v-if="form.errors.verifier_password" class="text-sm text-red-600 mt-1">{{ form.errors.verifier_password }}</div>
-                                    </div>
-                                </div>
+                        <!-- Verifier Section (Only for Controlled Substances) -->
+                        <div v-if="isControlled" class="border-t pt-4 mt-4">
+                            <h4 class="font-bold text-gray-700 mb-4">Witness / Verifier Verification</h4>
+
+                            <div class="mb-4">
+                                <InputLabel for="v_email" value="Verifier Email" />
+                                <TextInput id="v_email" type="email" class="mt-1 block w-full" v-model="form.verifier_email" placeholder="Witness email" />
+                                <InputError :message="form.errors.verifier_email" class="mt-2" />
                             </div>
-                            <div class="flex items-center justify-end mt-6">
-                                <Link :href="route('pharmacy.index')" class="text-sm text-gray-600 hover:underline">Cancel</Link>
-                                <button type="submit" :disabled="form.processing" class="ml-4 px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 disabled:opacity-50">
-                                    Confirm & Dispense
-                                </button>
+
+                            <div class="mb-4">
+                                <InputLabel for="v_pass" value="Verifier Password" />
+                                <TextInput id="v_pass" type="password" class="mt-1 block w-full" v-model="form.verifier_password" placeholder="Witness password" />
+                                <InputError :message="form.errors.verifier_password" class="mt-2" />
                             </div>
-                        </form>
-                    </div>
+                        </div>
+
+                        <div class="flex justify-end">
+                            <Link :href="route('pharmacy.index')" class="mr-4 flex items-center text-gray-600 hover:underline">Cancel</Link>
+                            <PrimaryButton :class="{ 'opacity-25': form.processing }" :disabled="form.processing">
+                                Confirm & Dispense
+                            </PrimaryButton>
+                        </div>
+                    </form>
                 </div>
             </div>
         </div>

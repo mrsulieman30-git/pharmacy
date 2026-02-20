@@ -1,56 +1,66 @@
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import { Head, useForm, Link } from '@inertiajs/vue3';
+import InputLabel from '@/Components/InputLabel.vue';
+import TextInput from '@/Components/TextInput.vue';
+import PrimaryButton from '@/Components/PrimaryButton.vue';
 
 const props = defineProps({
-    operativeNote: Object,
+    operativeNote: Object, // Passed from Controller, contains surgeon/patient info
 });
 
 const form = useForm({
-    anesthesia_type: 'General',
+    anesthesia_type: '',
     notes: '',
+    // In a real app, you'd have arrays for vitals/meds log, simplified here for brevity
 });
 
 const submit = () => {
-    form.post(route('anesthesia-records.store', { operativeNote: props.operativeNote.id }));
+    form.post(route('ot.anesthesia-record.store', props.operativeNote.id));
 };
 </script>
 
 <template>
     <Head title="Anesthesia Record" />
+
     <AuthenticatedLayout>
         <template #header>
-            <h2 class="font-semibold text-xl text-gray-800 leading-tight">
-                Anesthesia Record for {{ operativeNote.orderItem.order.patient.first_name }} {{ operativeNote.orderItem.order.patient.last_name }}
-            </h2>
+            <h2 class="font-semibold text-xl text-gray-800 leading-tight">Anesthesia Record</h2>
         </template>
+
         <div class="py-12">
-            <div class="max-w-4xl mx-auto sm:px-6 lg:px-8">
-                <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
-                    <div class="p-6 bg-white border-b border-gray-200">
-                        <form @submit.prevent="submit">
-                            <div class="space-y-4">
-                                <div>
-                                    <label class="block font-medium text-sm">Anesthesia Type</label>
-                                    <select v-model="form.anesthesia_type" class="mt-1 block w-full" required>
-                                        <option>General</option>
-                                        <option>Spinal</option>
-                                        <option>Epidural</option>
-                                        <option>Regional</option>
-                                        <option>Local</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label class="block font-medium text-sm">Anesthesia Notes</label>
-                                    <textarea v-model="form.notes" rows="10" class="mt-1 block w-full" placeholder="Log vitals, medications, fluids, and other events here..."></textarea>
-                                </div>
-                            </div>
-                            <div class="flex items-center justify-end mt-6">
-                                <Link :href="route('operative-notes.create', { orderItem: operativeNote.order_item_id })" class="text-sm text-gray-600 hover:underline">Cancel</Link>
-                                <button type="submit" :disabled="form.processing" class="ml-4 px-4 py-2 bg-blue-600 text-white rounded-md">Save Anesthesia Record</button>
-                            </div>
-                        </form>
+            <div class="max-w-2xl mx-auto sm:px-6 lg:px-8">
+                <div class="bg-white shadow rounded-lg overflow-hidden">
+                    <div class="p-6 border-b bg-purple-50 text-purple-900">
+                        <h3 class="font-bold">Linking to Op Note #{{ operativeNote.id }}</h3>
                     </div>
+
+                    <form @submit.prevent="submit" class="p-6 space-y-6">
+
+                        <div>
+                            <InputLabel value="Type of Anesthesia" />
+                            <select v-model="form.anesthesia_type" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm">
+                                <option value="">Select Type...</option>
+                                <option value="General">General Anesthesia (GA)</option>
+                                <option value="Spinal">Spinal</option>
+                                <option value="Epidural">Epidural</option>
+                                <option value="Local/Regional">Local / Regional Block</option>
+                                <option value="Sedation">Sedation / MAC</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <InputLabel value="Anesthesia Notes & Complications" />
+                            <textarea v-model="form.notes" rows="5" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm"></textarea>
+                        </div>
+
+                        <div class="flex justify-end">
+                             <Link :href="route('ot.index')" class="mr-4 px-4 py-2 bg-white border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50">Cancel</Link>
+                            <PrimaryButton :class="{ 'opacity-25': form.processing }" :disabled="form.processing">
+                                Save Record
+                            </PrimaryButton>
+                        </div>
+                    </form>
                 </div>
             </div>
         </div>

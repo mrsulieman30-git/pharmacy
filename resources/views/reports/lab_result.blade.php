@@ -35,7 +35,16 @@
             </tr>
             <tr>
                 <td><strong>Age:</strong></td>
-                <td>{{ $result->orderItem->order->patient->age }} years</td>
+                <td>
+                    @php $p = $result->orderItem->order->patient; @endphp
+                    @if(!empty($p->age_display))
+                        {{ $p->age_display }}
+                    @elseif(!empty($p->age) && is_numeric($p->age))
+                        {{ round($p->age) }} years
+                    @else
+                        N/A
+                    @endif
+                </td>
                 <td><strong>Gender:</strong></td>
                 <td>{{ $result->orderItem->order->patient->gender }}</td>
             </tr>

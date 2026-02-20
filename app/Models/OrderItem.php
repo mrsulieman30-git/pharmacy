@@ -4,26 +4,49 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class OrderItem extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['order_id', 'service_id', 'status', 'placer_order_number'];
+    protected $fillable = [
+        'order_id',
+        'service_id',
+        'status', // Pending, Sample Collected, Result Ready, Completed
+        'price',
+        'quantity',
+        'rejection_reason' // Added
+    ];
 
-    public function service(): BelongsTo { return $this->belongsTo(Service::class); }
-    public function labResult(): HasOne { return $this->hasOne(LabResult::class); }
-    public function order(): BelongsTo { return $this->belongsTo(Order::class); }
-    public function radiologyReport(): HasOne { return $this->hasOne(RadiologyReport::class); }
-    public function radiologySchedule(): HasOne { return $this->hasOne(RadiologySchedule::class); }
-    public function otSchedule(): HasOne { return $this->hasOne(OperatingTheaterSchedule::class); }
+    public function order()
+    {
+        return $this->belongsTo(Order::class);
+    }
 
-    /**
-     * Get the operative note for the order item.
-     */
-    public function operativeNote(): HasOne
+    public function service()
+    {
+        return $this->belongsTo(Service::class);
+    }
+
+    // Singular (Legacy/Shortcut)
+    public function labResult()
+    {
+        return $this->hasOne(LabResult::class)->latest();
+    }
+
+    // Plural (For Panels)
+    public function labResults()
+    {
+        return $this->hasMany(LabResult::class);
+    }
+
+    // Link to Radiology/Operative notes if needed
+    public function radiologyReport()
+    {
+        return $this->hasOne(RadiologyReport::class);
+    }
+
+    public function operativeNote()
     {
         return $this->hasOne(OperativeNote::class);
     }

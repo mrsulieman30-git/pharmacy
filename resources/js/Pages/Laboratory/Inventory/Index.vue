@@ -1,367 +1,322 @@
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import Pagination from '@/Components/Pagination.vue';
-import { Head, Link, router } from '@inertiajs/vue3';
+import Modal from '@/Components/Modal.vue';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
+import { ref, computed, watch } from 'vue';
+import { debounce } from 'lodash';
 import {
-  PlusIcon,
-  ArrowDownTrayIcon,
-  PencilIcon,
-  CubeIcon,
-  ExclamationCircleIcon,
-  TruckIcon,
-  MagnifyingGlassIcon,
-  ArrowPathIcon,
-  DocumentDuplicateIcon,
-  TrashIcon,
-  CheckCircleIcon
+    CubeIcon, MagnifyingGlassIcon, PlusIcon,
+    ExclamationTriangleIcon, ArchiveBoxIcon,
+    CurrencyDollarIcon, ArrowPathIcon, MinusIcon,
+    ArrowDownTrayIcon, PencilIcon, TruckIcon,
+    QrCodeIcon, CheckCircleIcon
 } from '@heroicons/vue/24/solid';
-import { ref, computed } from 'vue';
 
-/* Safe props wrapper - default ensures .data and .links exist */
-const rawProps = defineProps({
-  items: {
-    type: Object,
-    default: () => ({ data: [], links: [] })
-  }
+const props = defineProps({
+    items: { type: Object, default: () => ({ data: [], links: [] }) },
+    filters: { type: Object, default: () => ({ search: '', category: '', filter: '' }) },
+    stats: { type: Object, default: () => ({ total_items: 0, low_stock: 0, value: 0 }) }
 });
-const items = computed(() => rawProps.items || { data: [], links: [] });
 
-/* UI state */
-const searchTerm = ref('');
-const showLowStock = ref(false);
-const selectedType = ref('all');
-const tableLimit = ref(10);
+// --- State ---
+const search = ref(props.filters.search || '');
+const category = ref(props.filters.category || '');
+const statusFilter = ref(props.filters.filter || '');
+const showAdjustModal = ref(false);
+const selectedItem = ref(null);
 const refreshing = ref(false);
-const selectedIds = ref([]); // selected rows for bulk actions
 
-/* Adjust stock modal state */
-const adjustModal = ref({
-  show: false,
-  item: null,
-  operation: 'add', // 'add' or 'remove'
-  amount: 0
+// --- Adjustment Form ---
+const adjustForm = useForm({
+    amount: 1,
+    operation: 'add', // 'add' or 'remove'
+    notes: ''
 });
 
-/* Helpers */
-const formatNumber = (n) => (n === null || n === undefined ? '-' : n);
-const isLowStock = (item) => {
-  if (!item) return false;
-  return Number(item.quantity_in_stock) <= Number(item.reorder_level);
+// --- Search Watcher ---
+watch([search, category, statusFilter], debounce(() => {
+    router.get(route('lab-inventory.index'), {
+        search: search.value,
+        category: category.value,
+        filter: statusFilter.value
+    }, { preserveState: true, preserveScroll: true });
+}, 300));
+
+// --- Actions ---
+const refresh = () => {
+    refreshing.value = true;
+    router.visit(route('lab-inventory.index'), {
+        only: ['items', 'stats'],
+        onFinish: () => refreshing.value = false
+    });
 };
 
-const refresh = async () => {
-  refreshing.value = true;
-  if (typeof route === 'function') {
-    await router.get(route('lab-inventory.index'), {}, { preserveState: true, preserveScroll: true });
-  } else {
-    window.location.reload();
-  }
-  refreshing.value = false;
+const openAdjustModal = (item, op = 'add') => {
+    selectedItem.value = item;
+    adjustForm.operation = op;
+    adjustForm.amount = 1;
+    adjustForm.notes = '';
+    showAdjustModal.value = true;
 };
 
-/* Filtering & searching */
-const normalized = (s) => (s || '').toString().toLowerCase();
-const matchesSearch = (item) => {
-  if (!searchTerm.value) return true;
-  const q = normalized(searchTerm.value);
-  return (
-    normalized(item.name).includes(q) ||
-    normalized(item.item_type).includes(q) ||
-    normalized(String(item.sku)).includes(q)
-  );
+const submitAdjustment = () => {
+    if (!selectedItem.value) return;
+    // Uses the route defined in Controller: adjustStock
+    adjustForm.post(route('lab-inventory.adjust', selectedItem.value.id), {
+        onSuccess: () => showAdjustModal.value = false
+    });
 };
 
-const filteredList = computed(() => {
-  const list = items.value.data || [];
-  return list.filter((it) => {
-    if (!matchesSearch(it)) return false;
-    if (selectedType.value !== 'all' && it.item_type !== selectedType.value) return false;
-    if (showLowStock.value && !isLowStock(it)) return false;
-    return true;
-  });
-});
-
-/* Types for filter dropdown (derived from data) */
-const types = computed(() => {
-  const set = new Set();
-  (items.value.data || []).forEach((i) => i.item_type && set.add(i.item_type));
-  return Array.from(set).sort();
-});
-
-/* Selection helpers */
-const toggleSelect = (id) => {
-  const idx = selectedIds.value.indexOf(id);
-  if (idx === -1) selectedIds.value.push(id);
-  else selectedIds.value.splice(idx, 1);
-};
-const selectAllVisible = (checked) => {
-  if (checked) selectedIds.value = filteredList.value.map(i => i.id);
-  else selectedIds.value = [];
+// --- Helpers ---
+const getStockClass = (item) => {
+    if (item.quantity_in_stock <= 0) return 'text-red-600 font-black';
+    if (item.quantity_in_stock <= item.reorder_level) return 'text-yellow-600 font-bold';
+    return 'text-gray-900 font-bold';
 };
 
-/* Export CSV (simple client-side) */
-const exportCsvFrom = (rows, filename = 'lab-inventory.csv') => {
-  if (!rows || !rows.length) return;
-  const header = ['ID','Name','SKU','Type','In Stock','Reorder Level','Unit','Unit Cost','Description'];
-  const csv = [
-    header.join(','),
-    ...rows.map(r => [
-      r.id,
-      `"${(r.name || '').replace(/"/g,'""')}"`,
-      `"${(r.sku || '').replace(/"/g,'""')}"`,
-      `"${(r.item_type || '').replace(/"/g,'""')}"`,
-      r.quantity_in_stock ?? '',
-      r.reorder_level ?? '',
-      `"${(r.unit || '')}"`,
-      r.unit_cost ?? '',
-      `"${(r.description || '').replace(/"/g,'""')}"`,
-    ].join(','))
-  ].join('\n');
+const getExpiryStatus = (date) => {
+    if (!date) return { text: '-', class: 'text-gray-400' };
+    const days = (new Date(date) - new Date()) / (1000 * 60 * 60 * 24);
 
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+    if (days < 0) return { text: 'EXPIRED', class: 'text-red-600 font-bold bg-red-50 px-2 py-0.5 rounded text-[10px] uppercase' };
+    if (days < 30) return { text: 'Expiring Soon', class: 'text-yellow-600 font-bold' };
+
+    return { text: new Date(date).toLocaleDateString(), class: 'text-gray-600' };
 };
 
-const exportAll = () => exportCsvFrom(items.value.data || [], 'lab-inventory-all.csv');
-const exportSelected = () => {
-  const rows = (items.value.data || []).filter(i => selectedIds.value.includes(i.id));
-  exportCsvFrom(rows, 'lab-inventory-selected.csv');
-};
+/* Client-Side CSV Export (Preserved Feature) */
+const exportCsv = () => {
+    const rows = props.items.data || [];
+    if (!rows.length) return;
 
-/* Adjust stock modal actions */
-const openAdjustModal = (item) => {
-  adjustModal.value.show = true;
-  adjustModal.value.item = { ...item };
-  adjustModal.value.operation = 'add';
-  adjustModal.value.amount = 0;
-};
-const closeAdjustModal = () => {
-  adjustModal.value.show = false;
-  adjustModal.value.item = null;
-  adjustModal.value.amount = 0;
-};
-const submitAdjust = async () => {
-  const item = adjustModal.value.item;
-  const amount = Number(adjustModal.value.amount || 0);
-  const op = adjustModal.value.operation;
-  if (!item?.id || amount <= 0) return;
+    const header = ['Name','SKU','Brand','Category','Type','Stock','Unit','Cost','Expiry','Batch'];
+    const csvContent = [
+        header.join(','),
+        ...rows.map(r => [
+            `"${(r.name || '').replace(/"/g,'""')}"`,
+            r.sku || '',
+            `"${(r.brand || '').replace(/"/g,'""')}"`,
+            r.sub_category || '',
+            r.item_type || '',
+            r.quantity_in_stock,
+            r.unit,
+            r.unit_cost,
+            r.expiry_date || '',
+            `"${(r.batch_number || '').replace(/"/g,'""')}"`
+        ].join(','))
+    ].join('\n');
 
-  if (typeof route === 'function') {
-    try {
-      await router.patch(route('lab-inventory.adjustStock', item.id), { amount, operation: op }, { preserveScroll: true });
-      closeAdjustModal();
-    } catch (e) {
-      console.error('Adjust request failed', e);
-    }
-  } else {
-    console.warn('No route() helper available; cannot perform adjust via Inertia.');
-    closeAdjustModal();
-  }
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `lab_inventory_${new Date().toISOString().slice(0,10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
 };
 </script>
 
 <template>
-  <Head title="Lab Inventory" />
+    <Head title="Lab Inventory" />
 
-  <AuthenticatedLayout>
-    <template #header>
-      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div class="flex items-center gap-3">
-          <CubeIcon class="h-7 w-7 text-indigo-500" />
-          <div>
-            <h2 class="font-semibold text-xl text-gray-900">Laboratory Inventory Management</h2>
-            <p class="text-sm text-gray-500">Track stock, reorder levels and quickly adjust inventory.</p>
-          </div>
-        </div>
-
-        <div class="flex items-center gap-2">
-          <Link :href="route('lab-inventory.create')"
-                class="inline-flex items-center gap-2 px-4 py-2 bg-white border border-gray-200 shadow-sm rounded-md text-sm font-medium hover:shadow-lg transition">
-            <PlusIcon class="h-4 w-4 text-green-600" /> Add New Item
-          </Link>
-
-          <button @click="exportAll" class="inline-flex items-center gap-2 px-4 py-2 bg-white border border-gray-200 shadow-sm rounded-md text-sm hover:bg-gray-50">
-            <ArrowDownTrayIcon class="h-4 w-4 text-gray-600" /> Export CSV
-          </button>
-
-          <button @click="refresh" :disabled="refreshing"
-                  class="inline-flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-indigo-500 to-purple-500 text-white rounded-md text-sm font-medium hover:opacity-95 transition">
-            <ArrowPathIcon class="h-4 w-4" /> <span v-if="!refreshing">Refresh</span><span v-else>Refreshing...</span>
-          </button>
-        </div>
-      </div>
-    </template>
-
-    <div class="py-8">
-      <div class="max-w-7xl mx-auto sm:px-6 lg:px-8 space-y-6">
-
-        <!-- Flash -->
-        <div v-if="$page.props.flash && $page.props.flash.success" class="p-3 bg-green-50 border border-green-100 rounded-lg text-green-700 flex items-center gap-2">
-          <CheckCircleIcon class="h-5 w-5" /> {{ $page.props.flash.success }}
-        </div>
-
-        <!-- Controls -->
-        <div class="bg-white rounded-2xl shadow-md border border-gray-100 p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-          <div class="flex items-center gap-3 w-full md:w-1/2">
-            <div class="relative w-full">
-              <input v-model="searchTerm" type="text" placeholder="Search by name, SKU or type..."
-                     class="w-full pl-10 pr-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200" />
-              <MagnifyingGlassIcon class="h-5 w-5 absolute left-3 top-2.5 text-gray-400" />
-            </div>
-
-            <select v-model="selectedType" class="px-3 py-2 border rounded-md text-sm">
-              <option value="all">All Types</option>
-              <option v-for="t in types" :key="t" :value="t">{{ t }}</option>
-            </select>
-
-            <label class="inline-flex items-center gap-2 text-sm text-gray-600">
-              <input type="checkbox" v-model="showLowStock" class="rounded border-gray-300" /> Show low stock only
-            </label>
-          </div>
-
-          <div class="flex items-center gap-3">
-            <button @click="exportSelected" :disabled="!selectedIds.length"
-                    class="inline-flex items-center gap-2 px-3 py-2 bg-white border rounded-md text-sm hover:bg-gray-50">
-              <DocumentDuplicateIcon class="h-4 w-4" /> Export Selected
-            </button>
-
-            <div class="text-sm text-gray-500">Showing <strong>{{ filteredList.length }}</strong> items</div>
-          </div>
-        </div>
-
-        <!-- Inventory table -->
-        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-          <div class="p-4">
-            <table class="min-w-full divide-y">
-              <thead class="bg-gray-50 sticky top-0">
-                <tr>
-                  <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                    <input type="checkbox" :checked="filteredList.length && selectedIds.length === filteredList.length"
-                           @change="(e) => selectAllVisible(e.target.checked)" />
-                  </th>
-                  <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Item</th>
-                  <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
-                  <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">In Stock</th>
-                  <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Re-order</th>
-                  <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Unit</th>
-                  <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Unit Cost</th>
-                  <th class="px-6 py-3 relative px-6 py-3"><span class="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-
-              <tbody class="bg-white divide-y">
-                <tr v-for="item in filteredList.slice(0, tableLimit)" :key="item.id" class="hover:bg-gray-50 transition">
-                  <td class="px-4 py-4 whitespace-nowrap">
-                    <input type="checkbox" :value="item.id" v-model="selectedIds" />
-                  </td>
-
-                  <td class="px-6 py-4 whitespace-nowrap">
-                    <div class="flex items-center gap-3">
-                      <div class="flex-shrink-0 rounded-md bg-indigo-50 h-10 w-10 flex items-center justify-center text-indigo-600">
-                        <CubeIcon class="h-5 w-5" />
-                      </div>
-                      <div>
-                        <div class="text-sm font-medium text-gray-900">{{ item.name }}</div>
-                        <div class="text-xs text-gray-400">{{ item.sku || '—' }}</div>
-                      </div>
+    <AuthenticatedLayout>
+        <template #header>
+            <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                <div class="flex items-center gap-3">
+                    <div class="p-2 bg-indigo-50 rounded-lg text-indigo-600">
+                        <CubeIcon class="h-6 w-6" />
                     </div>
-                    <div v-if="item.description" class="mt-2 text-xs text-gray-500">{{ item.description }}</div>
-                  </td>
+                    <div>
+                        <h2 class="font-bold text-xl text-gray-900">Inventory Management</h2>
+                        <p class="text-sm text-gray-500">Track reagents, consumables and equipment.</p>
+                    </div>
+                </div>
 
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{{ item.item_type || '—' }}</td>
-
-                  <td class="px-6 py-4 whitespace-nowrap text-sm font-semibold"
-                      :class="isLowStock(item) ? 'text-red-600' : 'text-gray-800'">
-                    {{ formatNumber(item.quantity_in_stock) }}
-                    <span v-if="isLowStock(item)" class="inline-flex items-center gap-1 ml-2 px-2 py-0.5 text-xs font-medium rounded-full bg-red-100 text-red-700">
-                      <ExclamationCircleIcon class="h-4 w-4" /> Low
-                    </span>
-                  </td>
-
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{{ formatNumber(item.reorder_level) }}</td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{{ item.unit || '—' }}</td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{{ item.unit_cost ?? '—' }}</td>
-
-                  <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium flex items-center justify-end gap-2">
-                    <Link :href="route('lab-inventory.edit', item.id)" class="inline-flex items-center gap-2 text-indigo-600 hover:text-indigo-900">
-                      <PencilIcon class="h-4 w-4" /> Edit
+                <div class="flex flex-wrap items-center gap-2">
+                    <Link :href="route('lab-inventory.create')" class="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-bold shadow hover:bg-indigo-700 flex items-center transition">
+                        <PlusIcon class="w-4 h-4 mr-2" /> Add Item
                     </Link>
-
-                    <button @click="openAdjustModal(item)"
-                            class="inline-flex items-center gap-2 px-3 py-1 bg-white border rounded-md text-sm hover:bg-gray-50">
-                      <TruckIcon class="h-4 w-4" /> Adjust
+                    <button @click="exportCsv" class="bg-white border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm font-bold hover:bg-gray-50 flex items-center transition">
+                        <ArrowDownTrayIcon class="w-4 h-4 mr-2" /> Export
                     </button>
-                  </td>
-                </tr>
-
-                <tr v-if="filteredList.length === 0">
-                  <td colspan="8" class="px-6 py-10 text-center text-gray-400">No items matched your filters.</td>
-                </tr>
-              </tbody>
-            </table>
-
-            <!-- pagination + per page -->
-            <div class="mt-6 flex items-center justify-between">
-              <div>
-                <label class="text-sm text-gray-600">Rows per page:</label>
-                <select v-model="tableLimit" class="ml-2 px-2 py-1 border rounded-md text-sm">
-                  <option :value="5">5</option>
-                  <option :value="10">10</option>
-                  <option :value="25">25</option>
-                </select>
-              </div>
-
-              <!-- SAFE: ensure links is always an array -->
-              <Pagination :links="items.links || []" />
+                    <button @click="refresh" :disabled="refreshing" class="bg-white border border-gray-300 text-gray-700 p-2 rounded-lg hover:bg-gray-50 transition" title="Refresh">
+                        <ArrowPathIcon class="w-5 h-5" :class="{ 'animate-spin': refreshing }"/>
+                    </button>
+                </div>
             </div>
-          </div>
+        </template>
+
+        <div class="py-8 max-w-[98%] mx-auto space-y-6">
+
+            <div v-if="$page.props.flash.success" class="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-xl flex items-center shadow-sm">
+                <CheckCircleIcon class="w-5 h-5 mr-2"/> {{ $page.props.flash.success }}
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-4">
+                    <div class="p-3 bg-blue-50 rounded-xl text-blue-600"><ArchiveBoxIcon class="w-8 h-8"/></div>
+                    <div>
+                        <div class="text-xs text-gray-500 font-bold uppercase tracking-wider">Total Items</div>
+                        <div class="text-2xl font-black text-gray-900">{{ stats.total_items }}</div>
+                    </div>
+                </div>
+                <div class="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-4">
+                    <div class="p-3 bg-red-50 rounded-xl text-red-600"><ExclamationTriangleIcon class="w-8 h-8"/></div>
+                    <div>
+                        <div class="text-xs text-gray-500 font-bold uppercase tracking-wider">Low Stock Alerts</div>
+                        <div class="text-2xl font-black text-gray-900">{{ stats.low_stock }}</div>
+                    </div>
+                </div>
+                <div class="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-4">
+                    <div class="p-3 bg-green-50 rounded-xl text-green-600"><CurrencyDollarIcon class="w-8 h-8"/></div>
+                    <div>
+                        <div class="text-xs text-gray-500 font-bold uppercase tracking-wider">Total Value</div>
+                        <div class="text-2xl font-black text-gray-900">${{ stats.value ? stats.value.toLocaleString() : '0' }}</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-white p-4 rounded-2xl shadow-sm border border-gray-200 flex flex-col md:flex-row gap-4 items-center">
+                <div class="relative w-full md:w-96">
+                    <MagnifyingGlassIcon class="w-5 h-5 absolute left-3 top-2.5 text-gray-400"/>
+                    <input v-model="search" type="text" placeholder="Search name, SKU, brand..." class="pl-10 w-full rounded-xl border-gray-300 focus:ring-indigo-500 focus:border-indigo-500">
+                </div>
+                <div class="flex gap-2 w-full md:w-auto">
+                    <select v-model="category" class="rounded-xl border-gray-300 focus:ring-indigo-500 text-sm py-2.5">
+                        <option value="">All Categories</option>
+                        <option>Hematology</option><option>Biochemistry</option><option>Microbiology</option>
+                        <option>Serology</option><option>Consumables</option><option>Reagent</option>
+                    </select>
+                    <select v-model="statusFilter" class="rounded-xl border-gray-300 focus:ring-indigo-500 text-sm py-2.5">
+                        <option value="">All Status</option>
+                        <option value="low_stock">Low Stock</option>
+                        <option value="expired">Expired</option>
+                    </select>
+                </div>
+                <button @click="category=''; statusFilter=''; search=''" class="text-sm text-gray-500 hover:text-indigo-600 underline ml-auto">Reset Filters</button>
+            </div>
+
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm text-left">
+                        <thead class="bg-gray-50 text-gray-500 uppercase font-bold text-xs border-b">
+                            <tr>
+                                <th class="px-6 py-4">Item Details</th>
+                                <th class="px-6 py-4">Category</th>
+                                <th class="px-6 py-4 text-center">Stock Level</th>
+                                <th class="px-6 py-4">Expiry / Batch</th>
+                                <th class="px-6 py-4 text-right">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            <tr v-for="item in items.data" :key="item.id" class="hover:bg-gray-50 transition group">
+                                <td class="px-6 py-4">
+                                    <div class="flex items-center gap-3">
+                                        <div class="h-12 w-12 rounded-lg bg-gray-100 border flex items-center justify-center overflow-hidden flex-shrink-0">
+                                            <img v-if="item.photo_url" :src="item.photo_url" class="h-full w-full object-cover">
+                                            <CubeIcon v-else class="w-6 h-6 text-gray-300"/>
+                                        </div>
+                                        <div>
+                                            <div class="font-bold text-gray-900 text-base">{{ item.name }}</div>
+                                            <div class="text-xs text-gray-500 font-mono flex items-center gap-2">
+                                                <span v-if="item.brand">{{ item.brand }}</span>
+                                                <span v-if="item.sku" class="flex items-center bg-gray-100 px-1.5 rounded"><QrCodeIcon class="w-3 h-3 mr-1"/>{{ item.sku }}</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td class="px-6 py-4">
+                                    <span class="px-2 py-1 bg-indigo-50 text-indigo-700 rounded text-xs font-bold">{{ item.sub_category || 'General' }}</span>
+                                    <div class="text-[10px] text-gray-400 mt-1 uppercase">{{ item.item_type }}</div>
+                                </td>
+                                <td class="px-6 py-4 text-center">
+                                    <div class="inline-flex flex-col items-center">
+                                        <span class="text-xl" :class="getStockClass(item)">
+                                            {{ item.quantity_in_stock }}
+                                        </span>
+                                        <span class="text-[10px] text-gray-400 uppercase font-bold">{{ item.unit }}</span>
+                                    </div>
+                                </td>
+                                <td class="px-6 py-4">
+                                    <div v-if="item.expiry_date">
+                                        <div :class="getExpiryStatus(item.expiry_date).class" class="text-xs font-medium">
+                                            {{ getExpiryStatus(item.expiry_date).text }}
+                                        </div>
+                                        <div class="text-[10px] text-gray-400 font-mono mt-0.5">Batch: {{ item.batch_number || 'N/A' }}</div>
+                                    </div>
+                                    <span v-else class="text-gray-400 text-xs">-</span>
+                                </td>
+                                <td class="px-6 py-4 text-right">
+                                    <div class="flex justify-end gap-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                                        <button @click="openAdjustModal(item, 'remove')" class="p-1.5 text-red-600 hover:bg-red-50 rounded-lg border border-red-200 shadow-sm" title="Record Usage / Waste">
+                                            <MinusIcon class="w-4 h-4"/>
+                                        </button>
+                                        <button @click="openAdjustModal(item, 'add')" class="p-1.5 text-green-600 hover:bg-green-50 rounded-lg border border-green-200 shadow-sm" title="Restock / Add">
+                                            <PlusIcon class="w-4 h-4"/>
+                                        </button>
+                                        <Link :href="route('lab-inventory.edit', item.id)" class="p-1.5 text-gray-600 hover:bg-gray-100 rounded-lg border border-gray-300 shadow-sm" title="Edit Details">
+                                            <PencilIcon class="w-4 h-4"/>
+                                        </Link>
+                                    </div>
+                                </td>
+                            </tr>
+                            <tr v-if="items.data.length === 0">
+                                <td colspan="5" class="p-12 text-center text-gray-400 italic flex flex-col items-center justify-center">
+                                    <CubeIcon class="w-12 h-12 mb-2 opacity-20"/>
+                                    No inventory items found matching your filters.
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="p-4 border-t border-gray-100 bg-gray-50">
+                    <Pagination :links="items.links"/>
+                </div>
+            </div>
         </div>
-      </div>
-    </div>
 
-    <!-- Adjust Stock Modal -->
-    <transition name="fade">
-      <div v-if="adjustModal.show" class="fixed inset-0 z-50 flex items-center justify-center p-4">
-        <div class="absolute inset-0 bg-black/40" @click="closeAdjustModal"></div>
+        <Modal :show="showAdjustModal" @close="showAdjustModal = false" maxWidth="sm">
+            <div class="p-6">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-lg font-bold flex items-center">
+                        <component :is="adjustForm.operation === 'add' ? TruckIcon : ArchiveBoxIcon"
+                                   class="w-5 h-5 mr-2"
+                                   :class="adjustForm.operation === 'add' ? 'text-green-600' : 'text-red-600'"/>
+                        {{ adjustForm.operation === 'add' ? 'Restock Item' : 'Record Usage' }}
+                    </h3>
+                    <div class="text-xs bg-gray-100 px-2 py-1 rounded text-gray-500 font-mono">{{ selectedItem?.sku }}</div>
+                </div>
 
-        <div class="relative bg-white rounded-2xl shadow-lg w-full max-w-md p-6 z-10">
-          <h3 class="text-lg font-semibold mb-2">Adjust Stock — {{ adjustModal.item?.name }}</h3>
-          <p class="text-sm text-gray-500 mb-4">Current: <strong>{{ adjustModal.item?.quantity_in_stock ?? '-' }}</strong> — Reorder: <strong>{{ adjustModal.item?.reorder_level ?? '-' }}</strong></p>
+                <div v-if="selectedItem" class="mb-6 bg-gray-50 p-3 rounded-xl border border-gray-100">
+                    <div class="font-bold text-gray-900">{{ selectedItem.name }}</div>
+                    <div class="flex justify-between items-center mt-1 text-sm">
+                        <span class="text-gray-500">Current Stock:</span>
+                        <span class="font-bold text-gray-800">{{ selectedItem.quantity_in_stock }} {{ selectedItem.unit }}</span>
+                    </div>
+                </div>
 
-          <div class="space-y-3">
-            <div>
-              <label class="block text-sm text-gray-600">Operation</label>
-              <select v-model="adjustModal.operation" class="mt-1 px-3 py-2 border rounded-md w-full">
-                <option value="add">Add to stock</option>
-                <option value="remove">Remove from stock</option>
-              </select>
+                <form @submit.prevent="submitAdjustment" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Quantity to {{ adjustForm.operation }}</label>
+                        <input type="number" v-model="adjustForm.amount" min="1" class="w-full rounded-xl border-gray-300 focus:ring-indigo-500 font-bold text-lg" autofocus>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Reason / Notes</label>
+                        <textarea v-model="adjustForm.notes" rows="2" class="w-full rounded-xl border-gray-300 focus:ring-indigo-500 text-sm" placeholder="e.g. New shipment, Daily usage, Spillage..."></textarea>
+                    </div>
+
+                    <div class="flex justify-end gap-3 pt-2">
+                        <button type="button" @click="showAdjustModal=false" class="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 text-sm font-medium">Cancel</button>
+                        <button type="submit" :class="adjustForm.operation === 'add' ? 'bg-green-600 hover:bg-green-700' : 'bg-red-600 hover:bg-red-700'" class="px-4 py-2 text-white rounded-lg text-sm font-bold shadow transition">
+                            Confirm
+                        </button>
+                    </div>
+                </form>
             </div>
+        </Modal>
 
-            <div>
-              <label class="block text-sm text-gray-600">Amount</label>
-              <input type="number" v-model.number="adjustModal.amount" min="0" class="mt-1 px-3 py-2 border rounded-md w-full" />
-            </div>
-
-            <div class="flex justify-end gap-2 pt-2">
-              <button @click="closeAdjustModal" class="px-4 py-2 rounded-md bg-gray-100 text-sm">Cancel</button>
-              <button @click="submitAdjust" class="px-4 py-2 rounded-md bg-indigo-600 text-white text-sm">Submit</button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </transition>
-  </AuthenticatedLayout>
+    </AuthenticatedLayout>
 </template>
-
-<style scoped>
-/* small niceties */
-input::placeholder { color: rgba(107,114,128,0.9); }
-.fade-enter-active, .fade-leave-active { transition: opacity .15s ease; }
-.fade-enter-from, .fade-leave-to { opacity: 0; }
-thead.sticky th { backdrop-filter: blur(4px); }
-</style>

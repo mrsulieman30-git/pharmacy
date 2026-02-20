@@ -30,4 +30,9 @@ class BillableEvent extends Model
     {
         return $this->belongsTo(Bill::class);
     }
+    // Add inside BillableEvent class
+public function scopePending($query)
+{
+    return $query->where('status', 'pending');
+}
 }

@@ -2,116 +2,250 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Admission; // Added to check IPD status
 use App\Models\Appointment;
+use App\Models\Bill;
 use App\Models\ClinicalNote;
-use App\Models\OrderSet;
+use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Service;
 use App\Models\Template;
 use Illuminate\Http\Request;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
+use Carbon\Carbon;
 
 class ClinicalNoteController extends Controller
 {
     /**
-     * Show the consultation form for an appointment.
-     *
-     * Loads patient vitals, any existing clinical note (and its data),
-     * plus provisional diagnosis code when available. Also loads active
-     * order sets (template-based order bundles) so clinicians can quickly
-     * apply common orders and marks already ordered services.
+     * Show the Consultation Workspace.
      */
     public function create(Appointment $appointment): Response
     {
-        // Eager load required relationships
+        $user = Auth::user();
+
+        // 1. Security Check
+        if (($user->role === 'doctor' || $user->role === 'clinician') && $appointment->clinician_id !== $user->id) {
+            abort(403, 'Unauthorized: This patient is assigned to another doctor.');
+        }
+
+        // 2. Load Context
         $appointment->load([
-            'patient.vitals',
-            'clinicalNote.data',
-            'clinicalNote.provisionalDiagnosisCode',
-            'orders.items',
+            'patient.vitals' => fn($q) => $q->latest()->take(1),
+            'orders.items.service',
+            'clinicalNote'
         ]);
 
-        // Get first active Clinical Note template
-        $template = Template::where('type', 'Clinical Note')
-            ->where('is_active', true)
-            ->with('fields')
-            ->first();
+        // 3. Fetch Templates
+        $templates = Template::where('is_active', true)->get();
+        $defaultTemplate = null;
 
-        // Active services grouped by department
-        $services = Service::where('is_active', true)
-            ->orderBy('department')
-            ->get();
+        if ($appointment->clinicalNote) {
+            $defaultTemplate = $templates->find($appointment->clinicalNote->template_id);
+        } else {
+            $defaultTemplate = $templates->firstWhere('type', 'Consultation') ?? $templates->first();
+        }
 
-        // Active order sets with their items
-        $orderSets = OrderSet::where('is_active', true)
-            ->with('items')
-            ->get();
-
-        // List of service IDs already ordered for this appointment
-        $orderedServiceIds = $appointment->orders
-            ->flatMap(fn($order) => $order->items->pluck('service_id'))
-            ->unique()
-            ->values()
-            ->all();
-
+        // 4. Render View
         return Inertia::render('Appointments/Consultation', [
-            'appointment'        => $appointment,
-            'services'           => $services->groupBy('department'),
-            'template'           => $template,
-            'orderSets'          => $orderSets,
-            'orderedServiceIds'  => $orderedServiceIds,
+            'appointment' => $appointment,
+            'patient' => $appointment->patient,
+            'templates' => $templates,
+            'defaultTemplate' => $defaultTemplate,
+            'existingNote' => $appointment->clinicalNote,
+            'template' => $defaultTemplate, 
+            'services' => [], // Handled via API search
+            'orderSets' => [], 
+            'orderedServiceIds' => $appointment->orders->flatMap(fn($o) => $o->items->pluck('service_id'))->toArray()
         ]);
     }
 
     /**
-     * Store or update clinical notes for an appointment.
-     *
-     * Validates template selection, field values and optional provisional diagnosis code.
-     * Saves note and its data inside a DB transaction and marks the appointment as Completed.
+     * Store Clinical Note AND Process Orders.
      */
-    public function store(Request $request, Appointment $appointment): RedirectResponse
+    public function store(Request $request, Appointment $appointment)
     {
+        $user = Auth::user();
+
         $validated = $request->validate([
-            'template_id'                    => 'required|exists:templates,id',
-            'fields'                         => 'required|array',
-            'fields.*'                       => 'nullable|string',
-            'provisional_diagnosis_code_id'  => 'nullable|exists:diagnosis_codes,id',
+            'template_id' => 'nullable|exists:templates,id',
+            'diagnosis_text' => 'nullable|string',
+            'fields' => 'nullable|array',
+            'complete_visit' => 'boolean',
+            'orders' => 'nullable|array',
+            'orders.lab' => 'nullable|array',
+            'orders.pharmacy' => 'nullable|array',
+            'orders.general' => 'nullable|array',
         ]);
 
-        DB::transaction(function () use ($validated, $appointment) {
-            // Create or update the clinical note
-            $note = ClinicalNote::updateOrCreate(
-                ['appointment_id' => $appointment->id],
-                [
-                    'patient_id'                     => $appointment->patient_id,
-                    'clinician_id'                   => Auth::id(),
-                    'template_id'                    => $validated['template_id'],
-                    'provisional_diagnosis_code_id'  => $validated['provisional_diagnosis_code_id'] ?? null,
-                ]
-            );
+        DB::transaction(function () use ($validated, $appointment, $user, $request) {
 
-            // Remove old data
-            $note->data()->delete();
-
-            // Save only non-empty values (but keep values like "0")
-            foreach ($validated['fields'] as $fieldId => $value) {
-                if ($value !== null && $value !== '') {
-                    $note->data()->create([
-                        'template_field_id' => $fieldId,
-                        'value'             => $value,
-                    ]);
+            // --- 1. SAVE CLINICAL NOTE ---
+            if (!empty($validated['template_id'])) {
+                $data = [];
+                if (isset($validated['fields'])) {
+                    foreach ($validated['fields'] as $fieldId => $value) {
+                        $data[] = ['template_field_id' => $fieldId, 'value' => $value];
+                    }
                 }
+
+                ClinicalNote::updateOrCreate(
+                    ['appointment_id' => $appointment->id],
+                    [
+                        'patient_id' => $appointment->patient_id,
+                        'clinician_id' => $user->id,
+                        'user_id' => $user->id,
+                        'template_id' => $validated['template_id'],
+                        'provisional_diagnosis' => $validated['diagnosis_text'],
+                        'data' => $data
+                    ]
+                );
             }
 
-            // Mark appointment as completed
-            $appointment->update(['status' => 'Completed']);
+            // --- 2. PROCESS ORDERS ---
+            if (!empty($validated['orders'])) {
+                $this->processOrders($validated['orders'], $appointment, $user);
+            }
+
+            // --- 3. UPDATE APPOINTMENT STATUS ---
+            if ($request->input('complete_visit')) {
+                $appointment->update(['status' => 'Completed']);
+            } else {
+                $appointment->update(['status' => 'In Progress']);
+            }
         });
 
-        return redirect()
-            ->route('appointments.index')
-            ->with('success', 'Clinical notes saved and appointment completed.');
+        return redirect()->back()->with('success', 'Consultation saved. Orders sent to billing/departments.');
+    }
+
+    /**
+     * Helper to process orders with IPD/OPD logic.
+     */
+    private function processOrders(array $orders, Appointment $appointment, $user)
+    {
+        // Check if patient is currently Admitted (IPD)
+        $isAdmitted = Admission::where('patient_id', $appointment->patient_id)
+            ->where('status', 'Admitted')
+            ->exists();
+
+        // ---------------------------------------------------------
+        // A. PHARMACY (Always Direct)
+        // ---------------------------------------------------------
+        if (!empty($orders['pharmacy'])) {
+            $rxOrder = Order::create([
+                'patient_id' => $appointment->patient_id,
+                'doctor_id' => $user->id,
+                'appointment_id' => $appointment->id,
+                'order_date' => now(),
+                'status' => 'Pending', // Pharmacy sees Pending immediately
+                'priority' => 'Routine',
+                'notes' => 'Consultation Prescription'
+            ]);
+
+            $bill = Bill::firstOrCreate(
+                ['patient_id' => $appointment->patient_id, 'status' => 'Unpaid'],
+                ['created_by_user_id' => $user->id, 'appointment_id' => $appointment->id]
+            );
+
+            foreach ($orders['pharmacy'] as $item) {
+                $service = Service::find($item['id']);
+                if (!$service) continue;
+
+                $qty = $item['quantity'] ?? 1;
+                $cost = $service->price * $qty;
+
+                OrderItem::create([
+                    'order_id' => $rxOrder->id,
+                    'service_id' => $service->id,
+                    'status' => 'Pending',
+                    'quantity' => $qty,
+                    'cost' => $cost,
+                    'notes' => $item['dose_instruction'] ?? null
+                ]);
+
+                $bill->addService($service, $qty);
+            }
+            $bill->refreshTotal();
+        }
+
+        // ---------------------------------------------------------
+        // B. LAB ORDERS (Hybrid Gate: IPD=Direct, OPD=Bill First)
+        // ---------------------------------------------------------
+        if (!empty($orders['lab'])) {
+            $labOrder = Order::create([
+                'patient_id' => $appointment->patient_id,
+                'doctor_id' => $user->id,
+                'appointment_id' => $appointment->id,
+                'order_date' => now(),
+                'status' => 'Pending', 
+                // NOTE: We set 'Pending' for both. 
+                // The LabController Logic (Check 1 & Check 2) handles visibility.
+                // IPD 'Pending' -> Visible immediately.
+                // OPD 'Pending' -> Hidden until Bill is Paid.
+                'priority' => 'Routine',
+                'notes' => 'Lab Request'
+            ]);
+
+            $bill = Bill::firstOrCreate(
+                ['patient_id' => $appointment->patient_id, 'status' => 'Unpaid'],
+                ['created_by_user_id' => $user->id, 'appointment_id' => $appointment->id]
+            );
+
+            foreach ($orders['lab'] as $item) {
+                $service = Service::find($item['id']);
+                if (!$service) continue;
+
+                OrderItem::create([
+                    'order_id' => $labOrder->id,
+                    'service_id' => $service->id,
+                    'status' => 'Pending',
+                    'quantity' => 1,
+                    'cost' => $service->price,
+                    'notes' => $item['notes'] ?? null
+                ]);
+
+                $bill->addService($service, 1);
+            }
+            $bill->refreshTotal();
+        }
+
+        // ---------------------------------------------------------
+        // C. GENERAL SERVICES (Hybrid Gate: IPD=Direct, OPD=Bill First)
+        // ---------------------------------------------------------
+        if (!empty($orders['general'])) {
+            $genOrder = Order::create([
+                'patient_id' => $appointment->patient_id,
+                'doctor_id' => $user->id,
+                'appointment_id' => $appointment->id,
+                'order_date' => now(),
+                'status' => 'Pending',
+                'priority' => 'Routine',
+                'notes' => 'General Services'
+            ]);
+
+            $bill = Bill::firstOrCreate(
+                ['patient_id' => $appointment->patient_id, 'status' => 'Unpaid'],
+                ['created_by_user_id' => $user->id, 'appointment_id' => $appointment->id]
+            );
+
+            foreach ($orders['general'] as $item) {
+                $service = Service::find($item['id']);
+                if (!$service) continue;
+
+                OrderItem::create([
+                    'order_id' => $genOrder->id,
+                    'service_id' => $service->id,
+                    'status' => 'Pending',
+                    'quantity' => 1,
+                    'cost' => $service->price,
+                    'notes' => $item['notes'] ?? null
+                ]);
+
+                $bill->addService($service, 1);
+            }
+            $bill->refreshTotal();
+        }
     }
 }

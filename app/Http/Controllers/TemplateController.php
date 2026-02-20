@@ -4,96 +4,97 @@ namespace App\Http\Controllers;
 
 use App\Models\Template;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
+use Illuminate\Support\Facades\DB;
 
 class TemplateController extends Controller
 {
-    public function index(): Response
+    /**
+     * Display a listing of the templates.
+     */
+    public function index(Request $request): Response
     {
+        $query = Template::query();
+
+        if ($request->input('search')) {
+            $query->where('name', 'like', "%{$request->search}%");
+        }
+
         return Inertia::render('Admin/Templates/Index', [
-            'templates' => Template::latest()->paginate(10),
+            'templates' => $query->latest()->paginate(10)->withQueryString(),
+            'filters' => $request->only(['search']),
         ]);
     }
 
+    /**
+     * Show the form for creating a new template.
+     */
     public function create(): Response
     {
-        return Inertia::render('Admin/Templates/Builder');
+        return Inertia::render('Admin/Templates/Create'); // Or Builder.vue if you reused it
     }
 
+    /**
+     * Store a newly created template in storage.
+     */
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'name' => 'required|string|max:255|unique:templates,name',
-            'type' => 'required|string|max:255',
-            'fields' => 'required|array|min:1',
-            'fields.*.label' => 'required|string|max:255',
-            'fields.*.type' => 'required|string|in:text,textarea,dropdown,checkbox',
-            'fields.*.options' => 'nullable|string',
+            'name' => 'required|string|max:255|unique:templates',
+            'type' => 'required|string',
+            'is_active' => 'boolean',
+            'fields' => 'nullable|array', // JSON structure passed as array
         ]);
 
         DB::transaction(function () use ($validated) {
-            $template = Template::create([
+            // FIX: Save 'fields' directly as an attribute, not a relationship
+            Template::create([
                 'name' => $validated['name'],
                 'type' => $validated['type'],
+                'is_active' => $validated['is_active'] ?? true,
+                'fields' => $validated['fields'] ?? [], // Laravel casts this to JSON automatically
             ]);
-
-            foreach ($validated['fields'] as $index => $fieldData) {
-                $template->fields()->create([
-                    'label' => $fieldData['label'],
-                    'type' => $fieldData['type'],
-                    'options' => $fieldData['type'] === 'dropdown' ? explode(',', $fieldData['options']) : null,
-                    'order' => $index + 1,
-                ]);
-            }
         });
 
         return redirect()->route('templates.index')->with('success', 'Template created successfully.');
     }
 
+    /**
+     * Show the form for editing the specified template.
+     */
     public function edit(Template $template): Response
     {
-        $template->load('fields');
-
-        return Inertia::render('Admin/Templates/Builder', [
-            'template' => $template,
+        return Inertia::render('Admin/Templates/Edit', [
+            'template' => $template
         ]);
     }
 
+    /**
+     * Update the specified template in storage.
+     */
     public function update(Request $request, Template $template)
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255|unique:templates,name,' . $template->id,
-            'type' => 'required|string|max:255',
-            'fields' => 'required|array|min:1',
-            'fields.*.label' => 'required|string|max:255',
-            'fields.*.type' => 'required|string|in:text,textarea,dropdown,checkbox',
-            'fields.*.options' => 'nullable|string',
+            'type' => 'required|string',
+            'is_active' => 'boolean',
+            'fields' => 'nullable|array',
         ]);
 
-        DB::transaction(function () use ($validated, $template) {
-            $template->update([
-                'name' => $validated['name'],
-                'type' => $validated['type'],
-            ]);
-
-            // Delete old fields and create new ones to ensure order and content is correct
-            $template->fields()->delete();
-
-            foreach ($validated['fields'] as $index => $fieldData) {
-                $template->fields()->create([
-                    'label' => $fieldData['label'],
-                    'type' => $fieldData['type'],
-                    'options' => $fieldData['type'] === 'dropdown' ? explode(',', $fieldData['options']) : null,
-                    'order' => $index + 1,
-                ]);
-            }
-        });
+        $template->update([
+            'name' => $validated['name'],
+            'type' => $validated['type'],
+            'is_active' => $validated['is_active'],
+            'fields' => $validated['fields'] ?? [], // Update JSON column
+        ]);
 
         return redirect()->route('templates.index')->with('success', 'Template updated successfully.');
     }
 
+    /**
+     * Remove the specified template from storage.
+     */
     public function destroy(Template $template)
     {
         $template->delete();

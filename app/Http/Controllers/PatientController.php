@@ -2,11 +2,11 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Claim; // <-- Keep if used elsewhere
-use App\Models\InsuranceProvider;
 use App\Models\Patient;
+use App\Models\InsuranceProvider;
 use App\Models\Setting;
-use App\Models\LabOrderResult;
+use App\Models\LabResult;
+use App\Models\Bill;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -29,7 +29,8 @@ class PatientController extends Controller
         $query->when($request->input('search'), function ($query, $search) {
             $query->where('uhid', 'like', "%{$search}%")
                   ->orWhere('first_name', 'like', "%{$search}%")
-                  ->orWhere('last_name', 'like', "%{$search}%");
+                  ->orWhere('last_name', 'like', "%{$search}%")
+                  ->orWhere('primary_phone', 'like', "%{$search}%");
         });
 
         $patients = $query->latest()->paginate(10)->withQueryString();
@@ -51,6 +52,56 @@ class PatientController extends Controller
     }
 
     /**
+     * Smart Duplicate Check (AJAX)
+     * Triggered when Name + DOB + Phone are present.
+     */
+    public function checkDuplicate(Request $request)
+    {
+        $name = $request->input('full_name');
+        $phone = $request->input('primary_phone'); // e.g. 90777888
+        $dob = $request->input('date_of_birth');
+        $email = $request->input('email');
+
+        $query = Patient::query();
+
+        $query->where(function($q) use ($name, $phone, $dob, $email) {
+            // 1. Strict Phone Match (Strongest indicator)
+            if ($phone) {
+                // Check for phone with or without leading zeros or country code variations
+                $q->orWhere('primary_phone', 'like', '%' . ltrim($phone, '0') . '%');
+            }
+
+            // 2. Email Match
+            if ($email) {
+                $q->orWhere('email', $email);
+            }
+
+            // 3. Smart Name + DOB Match
+            // If Name is fuzzy similar AND Date of Birth matches exactly -> Duplicate
+            if ($name && $dob) {
+                $q->orWhere(function($sub) use ($name, $dob) {
+                    $sub->whereDate('date_of_birth', $dob)
+                        ->where(function($nameSub) use ($name) {
+                            // Split input name into parts
+                            $parts = explode(' ', $name);
+                            foreach($parts as $part) {
+                                if (strlen($part) > 2) {
+                                    // Use SOUNDEX to find phonetic matches (e.g. "Mohamad" vs "Mohammad")
+                                    $nameSub->orWhereRaw("SOUNDEX(first_name) = SOUNDEX(?)", [$part])
+                                            ->orWhereRaw("SOUNDEX(last_name) = SOUNDEX(?)", [$part]);
+                                }
+                            }
+                        });
+                });
+            }
+        });
+
+        $duplicates = $query->limit(5)->get();
+
+        return response()->json(['duplicates' => $duplicates]);
+    }
+
+    /**
      * Store a newly created resource in storage.
      */
     public function store(Request $request)
@@ -66,104 +117,63 @@ class PatientController extends Controller
             'addresses.*.type' => 'required|string',
             'addresses.*.street' => 'required|string|max:255',
             'addresses.*.city' => 'required|string|max:255',
-            'addresses.*.state' => 'nullable|string|max:255',
-            'addresses.*.postal_code' => 'nullable|string|max:255',
             'addresses.*.country' => 'required|string|max:255',
             'insurance_provider_id' => 'nullable|exists:insurance_providers,id',
             'policy_number' => 'nullable|string|max:255',
-            'start_date' => 'nullable|date',
-            'end_date' => 'nullable|date|after_or_equal:start_date',
-            'photo' => 'nullable|image|max:2048',
         ]);
 
+        // Format Phone Number Logic
         $countryCode = Str::startsWith($validatedData['primary_phone_country_code'], '+')
             ? $validatedData['primary_phone_country_code']
             : '+' . $validatedData['primary_phone_country_code'];
 
-        // Use ltrim to remove leading zeros from the local phone number
+        // Strip leading zero from local number if present
         $localPhone = ltrim($validatedData['primary_phone'], '0');
+
+        // Combine for DB storage
         $fullPhoneNumber = $countryCode . $localPhone;
 
-        // Use the local phone number (without country code) for the password
-        $defaultPassword = Hash::make($localPhone);
+        // Default password is local phone number (without country code)
+        // Note: Model uses 'hashed' cast, so we pass plain text here to avoid double hashing.
+        $defaultPassword = $localPhone;
 
-        $addresses = $validatedData['addresses'];
-        foreach ($addresses as &$address) {
-            if (empty($address['postal_code'])) {
-                $address['postal_code'] = 'N/A';
-            }
-        }
-
-        // Handle File Upload
-        $photoPath = null;
-        if ($request->hasFile('photo')) {
-            $photoPath = $request->file('photo')->store('patient_photos', 'public');
-        }
-
+        // Split Full Name
         $nameParts = explode(' ', $validatedData['full_name'], 2);
         $firstName = $nameParts[0];
         $lastName = $nameParts[1] ?? '';
 
-        $patient = DB::transaction(function () use ($validatedData, $firstName, $lastName, $countryCode, $fullPhoneNumber, $addresses, $defaultPassword, $photoPath) {
-            // Lock settings table to prevent race conditions on UHID generation
-            DB::table('settings')->whereIn('key', ['last_uhid_char', 'last_uhid_numeric'])->lockForUpdate()->get();
+        DB::transaction(function () use ($validatedData, $firstName, $lastName, $fullPhoneNumber, $defaultPassword) {
+            // Generate UHID Sequence
+            $lastUhIdNumeric = Setting::where('key', 'last_uhid_numeric')->value('value') ?? 0;
+            $newUhId = 'P' . str_pad($lastUhIdNumeric + 1, 5, '0', STR_PAD_LEFT);
 
-            // Get the last UHID settings, providing defaults if they don't exist
-            $lastUhIdChar = Setting::where('key', 'last_uhid_char')->first();
-            $lastUhIdNumeric = Setting::where('key', 'last_uhid_numeric')->first();
-
-            $char = $lastUhIdChar->value ?? 'A';
-            $numeric = (int) ($lastUhIdNumeric->value ?? 0);
-
-            // Increment the numeric part, and the character if it overflows
-            $numeric++;
-            if ($numeric > 9999) {
-                $numeric = 1;
-                $char++; // e.g., 'A' becomes 'B'
-            }
-
-            // Format the new UHID
-            $newUhId = $char . str_pad($numeric, 4, '0', STR_PAD_LEFT);
-
-            // Create the patient
             $patient = Patient::create([
                 'first_name' => $firstName,
                 'last_name' => $lastName,
                 'date_of_birth' => $validatedData['date_of_birth'],
                 'gender' => $validatedData['gender'],
-                'primary_phone_country_code' => $countryCode,
+                'primary_phone_country_code' => $validatedData['primary_phone_country_code'],
                 'primary_phone' => $fullPhoneNumber,
-                'email' => 'temp@temp.com', // Temporary email
-                'addresses' => $addresses,
+                'email' => $validatedData['email'],
+                'addresses' => $validatedData['addresses'],
                 'patient_portal_password_hash' => $defaultPassword,
-                'photo_capture_path' => $photoPath,
-                'created_by_user_id' => Auth::id(),
-                'updated_by_user_id' => Auth::id(),
                 'uhid' => $newUhId,
+                'created_by_user_id' => Auth::id(),
             ]);
 
-            // Generate and update the final email
-            $hospitalDomain = Setting::where('key', 'hospital_domain')->first()->value ?? 'hospital.com';
-            $age = \Carbon\Carbon::parse($validatedData['date_of_birth'])->age;
-            $uhidLastThree = substr($patient->uhid, -3);
-            $patient->email = strtolower($firstName) . $uhidLastThree . $age . '@' . $hospitalDomain;
-            $patient->save();
+            // Increment UHID Sequence
+            Setting::updateOrCreate(['key' => 'last_uhid_numeric'], ['value' => $lastUhIdNumeric + 1]);
 
-            // Create or update settings with the new UHID values
-            Setting::updateOrCreate(['key' => 'last_uhid_char'], ['value' => $char]);
-            Setting::updateOrCreate(['key' => 'last_uhid_numeric'], ['value' => $numeric]);
-
-            // Create insurance policy if provided
-            if (!empty($validatedData['insurance_provider_id']) && !empty($validatedData['policy_number'])) {
+            // Add Insurance Policy if provided during registration
+            if (!empty($validatedData['insurance_provider_id'])) {
                 $patient->insurancePolicies()->create([
                     'insurance_provider_id' => $validatedData['insurance_provider_id'],
                     'policy_number' => $validatedData['policy_number'],
-                    'start_date' => $validatedData['start_date'] ?? null,
-                    'end_date' => $validatedData['end_date'] ?? null,
+                    'is_primary' => true,
+                    'start_date' => now(),
+                    'end_date' => now()->addYear()
                 ]);
             }
-
-            return $patient;
         });
 
         return redirect()->route('patients.index')->with('success', 'Patient registered successfully.');
@@ -171,20 +181,35 @@ class PatientController extends Controller
 
     /**
      * Display the specified resource.
+     * Used for the Patient Dashboard / Profile View.
      */
     public function show(Patient $patient): Response
     {
+        // Eager load relationships for the dashboard to prevent N+1 queries
         $patient->load([
-            'vitals.recorder',
-            'orders.items.labResult',
-            'orders.items.radiologyReport.reporter',
-            'orders.items.operativeNote.surgeon',
+            // Vitals: Load latest 5 for quick view
+            'vitals' => fn($q) => $q->latest()->take(5),
+            'vitals.recorder', // Who took the vitals
+
+            // Orders & Results
             'orders.items.service',
-            'admissions.nursingNotes.nurse',
-            'admissions.shiftHandovers.outgoingNurse',
+            'orders.items.labResult', // Eager load result to show status inline
+
+            // Admissions History
+            'admissions',
+
+            // Billing History
+            'bills',
+
+            // Insurance Info
             'insurancePolicies.provider',
-            'labOrders.results.test',
+
+            // Clinical History (Past Consultations)
+            'clinicalNotes',
         ]);
+
+        // Note: 'allergies' is a JSON column cast to array in the model,
+        // so it does not need to be loaded as a relationship.
 
         return Inertia::render('Patients/Show', [
             'patient' => $patient,
@@ -197,6 +222,7 @@ class PatientController extends Controller
     public function edit(Patient $patient): Response
     {
         $patient->load('insurancePolicies.provider');
+
         return Inertia::render('Patients/Edit', [
             'patient' => $patient,
             'providers' => InsuranceProvider::where('is_active', true)->orderBy('name')->get(),
@@ -209,60 +235,30 @@ class PatientController extends Controller
     public function update(Request $request, Patient $patient)
     {
         $validatedData = $request->validate([
-            'first_name' => 'required|string|max:100',
-            'last_name' => 'required|string|max:100',
-            'date_of_birth' => 'required|date|before:today',
-            'gender' => 'required|string',
-            'primary_phone_country_code' => 'required|string|max:5',
-            'primary_phone' => 'required|string|max:20',
-            'email' => ['nullable', 'email', Rule::unique('patients')->ignore($patient->id)->whereNull('deleted_at')],
-            'addresses' => 'present|array',
-            'addresses.*.street' => 'required|string|max:255',
-            // ... other address fields
+            'first_name' => 'required|string|max:255',
+            'last_name' => 'required|string|max:255',
+            // Add specific validation rules for update scenarios if needed
             'insurance_provider_id' => 'nullable|exists:insurance_providers,id',
             'policy_number' => 'nullable|string|max:255',
-            'start_date' => 'nullable|date',
-            'end_date' => 'nullable|date|after_or_equal:start_date',
         ]);
 
-        $countryCode = Str::startsWith($validatedData['primary_phone_country_code'], '+')
-            ? $validatedData['primary_phone_country_code']
-            : '+' . $validatedData['primary_phone_country_code'];
-        $localPhone = ltrim($validatedData['primary_phone'], '0');
-        $fullPhoneNumber = $countryCode . $localPhone;
+        $patient->update($request->only(['first_name', 'last_name', 'gender', 'date_of_birth', 'email']));
 
-        $addresses = $validatedData['addresses'];
-        foreach ($addresses as &$address) {
-            if (empty($address['postal_code'])) {
-                $address['postal_code'] = 'N/A';
-            }
-        }
-
-        $patient->update([
-            'first_name' => $validatedData['first_name'],
-            'last_name' => $validatedData['last_name'],
-            'date_of_birth' => $validatedData['date_of_birth'],
-            'gender' => $validatedData['gender'],
-            'primary_phone_country_code' => $countryCode,
-            'primary_phone' => $fullPhoneNumber,
-            'email' => $validatedData['email'] ?? null,
-            'addresses' => $addresses,
-            'updated_by_user_id' => Auth::id(),
-        ]);
-
-        if ($request->input('insurance_provider_id') && $request->input('policy_number')) {
-            $patient->insurancePolicies()->updateOrCreate(
+        // Update or Create Primary Insurance Policy
+        if ($request->input('insurance_provider_id')) {
+             $patient->insurancePolicies()->updateOrCreate(
                 ['is_primary' => true],
                 [
                     'insurance_provider_id' => $request->input('insurance_provider_id'),
                     'policy_number' => $request->input('policy_number'),
-                    'start_date' => $request->input('start_date'),
-                    'end_date' => $request->input('end_date'),
+                    // Ensure dates are set if creating new
+                    'start_date' => $request->input('start_date') ?? now(),
+                    'end_date' => $request->input('end_date') ?? now()->addYear()
                 ]
             );
         }
 
-        return redirect()->route('patients.show', $patient->id)->with('success', 'Patient information updated successfully.');
+        return redirect()->route('patients.show', $patient->id)->with('success', 'Patient record updated.');
     }
 
     /**
@@ -271,126 +267,105 @@ class PatientController extends Controller
     public function destroy(Patient $patient)
     {
         $patient->delete();
-        return redirect()->route('patients.index')->with('success', 'Patient record deleted successfully.');
+        return redirect()->route('patients.index')->with('success', 'Patient record archived.');
     }
+
+    // --- API Methods for AJAX Calls ---
 
     /**
-     * Check for duplicate email or phone number in real-time.
+     * Search Patients for Dropdowns/Selects (AJAX)
      */
-    public function checkDuplicate(Request $request)
-    {
-        $field = $request->input('field');
-        $value = $request->input('value');
-        $patientId = $request->input('patient_id', null);
-
-        if (!$field || !$value) {
-            return response()->json(['is_duplicate' => false]);
-        }
-
-        // Only allow certain fields for safety
-        if (!in_array($field, ['email', 'primary_phone', 'uhid'])) {
-            return response()->json(['is_duplicate' => false]);
-        }
-
-        $query = Patient::where($field, $value)->whereNull('deleted_at');
-
-        if ($patientId) {
-            $query->where('id', '!=', $patientId);
-        }
-
-        return response()->json(['is_duplicate' => $query->exists()]);
-    }
-
-    /**
-     * Simple patient search endpoint used by the frontend autocomplete.
-     * GET /patients/search?query=...
-     */
-    public function getAbnormalSummary(Patient $patient)
-    {
-        $abnormalResults = LabOrderResult::where('is_abnormal', true)
-            ->whereHas('labOrder', function ($query) use ($patient) {
-                $query->where('patient_id', $patient->id);
-            })
-            ->with('test')
-            ->orderBy('created_at')
-            ->get();
-
-        $summary = [];
-        $groupedResults = $abnormalResults->groupBy('lab_test_id');
-
-        foreach ($groupedResults as $testId => $results) {
-            if (count($results) > 2) { // Only summarize if there are more than 2 abnormal results
-                $firstAbnormal = $results->first();
-                $lastAbnormal = $results->last();
-
-                // Simple direction check, can be improved
-                $direction = $lastAbnormal->result > $firstAbnormal->result ? 'increased' : 'decreased';
-
-                $summary[] = [
-                    'test' => $firstAbnormal->test,
-                    'direction' => $direction,
-                    'first_abnormal_date' => $firstAbnormal->created_at,
-                ];
-            }
-        }
-
-        return response()->json($summary);
-    }
-
     public function search(Request $request)
     {
-        // validate to avoid unexpected types / large payloads
-        $data = $request->validate([
-            'query' => 'nullable|string|max:100',
-        ]);
+         $query = $request->input('query');
 
-        $raw = $data['query'] ?? '';
-        // remove control chars, collapse whitespace, trim
-        $query = trim(preg_replace('/\s+/', ' ', preg_replace('/[\x00-\x1F\x7F]+/', ' ', $raw)));
+         if (empty($query)) {
+             return response()->json([]);
+         }
 
+         $patients = Patient::where('first_name', 'like', "%{$query}%")
+             ->orWhere('last_name', 'like', "%{$query}%")
+             ->orWhere('uhid', 'like', "%{$query}%")
+             ->orWhere('primary_phone', 'like', "%{$query}%")
+             ->limit(20)
+             ->get();
+
+         return response()->json($patients);
+    }
+
+    /**
+     * Get Invoice History (API)
+     * Used by InvoiceHistoryModal.vue
+     */
+    public function invoiceHistory(Patient $patient)
+    {
         try {
-            if ($query === '') {
-                return response()->json([], 200);
+            $bills = $patient->bills()
+                ->orderBy('created_at', 'desc')
+                ->get();
+            return response()->json($bills);
+        } catch (\Exception $e) {
+            Log::error("Invoice History Error: " . $e->getMessage());
+            return response()->json(['error' => 'Failed to load invoices'], 500);
+        }
+    }
+
+    /**
+     * Get Abnormal Summary (API)
+     * Used by AbnormalResultsSummary.vue to show red flags
+     */
+    public function abnormalSummary(Patient $patient)
+    {
+        try {
+            // 1. Latest Vitals Check
+            $latestVital = $patient->vitals()->latest()->first();
+            $vitalAlerts = [];
+
+            if ($latestVital) {
+                if ($latestVital->bp_systolic > 140 || $latestVital->bp_systolic < 90) $vitalAlerts[] = 'Abnormal BP';
+                if ($latestVital->heart_rate > 100 || $latestVital->heart_rate < 60) $vitalAlerts[] = 'Abnormal HR';
+                if ($latestVital->temperature_celsius > 37.5) $vitalAlerts[] = 'Fever';
+                if ($latestVital->oxygen_saturation < 95) $vitalAlerts[] = 'Low SpO2';
             }
 
-            // Escape backslash, percent and underscore for safe LIKE queries
-            $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $query);
-            $searchTerms = array_filter(explode(' ', $escaped), fn($t) => $t !== '');
+            // 2. Critical Lab Results Check
+            // We query LabResults linked to this patient via Order Items
+            $criticalLabs = LabResult::whereHas('orderItem.order', function($q) use ($patient) {
+                    $q->where('patient_id', $patient->id);
+                })
+                ->where(function($q) {
+                    $q->where('flag', 'like', '%High%')
+                      ->orWhere('flag', 'like', '%Low%')
+                      ->orWhere('flag', 'like', '%Critical%');
+                })
+                ->with(['test', 'orderItem.service']) // Eager load names
+                ->latest()
+                ->take(5)
+                ->get();
 
-            $patientsQuery = Patient::query()
-                ->where(function ($q) use ($escaped, $searchTerms) {
-                    // Full string searches against UHID and phone using ESCAPE '\' (works in MySQL)
-                    $q->whereRaw("uhid LIKE ? ESCAPE '\\\\'", ["%{$escaped}%"])
-                      ->orWhereRaw("primary_phone LIKE ? ESCAPE '\\\\'", ["%{$escaped}%"]);
+            // Transform for frontend consistency
+            $labAlerts = $criticalLabs->map(function($res) {
+                $testName = $res->test ? $res->test->name : ($res->orderItem->service->name ?? 'Unknown Test');
+                return [
+                    'id' => $res->id,
+                    'test_name' => $testName,
+                    // Added nested object to satisfy frontend expectation: lab.test.name
+                    'test' => ['name' => $testName],
+                    'result_value' => $res->result_value,
+                    'units' => $res->units,
+                    'reference_range' => $res->reference_range,
+                    'flag' => $res->flag
+                ];
+            });
 
-                    // For names: require each term (AND) to match either first_name or last_name
-                    if (count($searchTerms) > 0) {
-                        $q->orWhere(function ($nameQuery) use ($searchTerms) {
-                            foreach ($searchTerms as $term) {
-                                $nameQuery->where(function ($sub) use ($term) {
-                                    $sub->whereRaw("first_name LIKE ? ESCAPE '\\\\'", ["%{$term}%"])
-                                        ->orWhereRaw("last_name LIKE ? ESCAPE '\\\\'", ["%{$term}%"]);
-                                });
-                            }
-                        });
-                    }
-                });
-
-            $patients = $patientsQuery
-                ->limit(30)
-                ->get(['id', 'first_name', 'last_name', 'uhid', 'primary_phone']);
-
-            return response()->json($patients, 200);
-        } catch (\Throwable $e) {
-            // log full exception so you can inspect stacktrace in storage/logs/laravel.log
-            Log::error('Patient search failed', [
-                'query_raw' => $raw ?? null,
-                'query_sanitized' => $query ?? null,
-                'exception' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
+            return response()->json([
+                'vitals_alert' => $vitalAlerts,
+                'critical_labs' => $labAlerts
             ]);
 
-            return response()->json(['message' => 'Server error while searching patients.'], 500);
+        } catch (\Exception $e) {
+            Log::error("Abnormal Summary Error: " . $e->getMessage());
+            return response()->json(['error' => 'Failed to load summary'], 500);
         }
     }
 }

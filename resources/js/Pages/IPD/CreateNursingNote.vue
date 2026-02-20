@@ -11,7 +11,8 @@ const form = useForm({
 });
 
 const submit = () => {
-    form.post(route('nursing-notes.store', props.admission.id));
+    // Add 'ipd.' prefix to match your web.php route group name
+    form.post(route('ipd.nursing-notes.store', props.admission.id));
 };
 </script>
 
@@ -33,7 +34,7 @@ const submit = () => {
                                 <textarea id="note" v-model="form.note" rows="10" class="block mt-1 w-full rounded-md" required></textarea>
                             </div>
                             <div class="flex items-center justify-end mt-6">
-                                <Link :href="route('nursing.index')" class="text-sm text-gray-600 hover:underline">Cancel</Link>
+                                <Link :href="route('ipd.nursing.index')" class="text-sm text-gray-600 hover:underline">Cancel</Link>
                                 <button type="submit" :disabled="form.processing" class="ml-4 px-4 py-2 bg-blue-600 text-white rounded-md">Save Note</button>
                             </div>
                         </form>

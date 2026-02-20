@@ -19,13 +19,23 @@ class HandleInertiaRequests extends Middleware
     public function share(Request $request): array
     {
         return array_merge(parent::share($request), [
+            // --- UPDATED AUTH SECTION ---
             'auth' => [
-                'user' => $request->user(),
+                'user' => $request->user() ? [
+                    'id' => $request->user()->id,
+                    'name' => $request->user()->name,
+                    'email' => $request->user()->email,
+                    // Explicitly pass these so the frontend knows your permissions
+                    'role' => $request->user()->role,
+                    'department' => $request->user()->department,
+                ] : null,
             ],
+
             'ziggy' => fn () => [
                 ...(new Ziggy)->toArray(),
                 'location' => $request->url(),
             ],
+
             // Add this for i18n
             'locale' => function () {
                 return app()->getLocale();
@@ -36,11 +46,15 @@ class HandleInertiaRequests extends Middleware
                 }
                 return [];
             },
+
             // Add this to handle flash messages
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),
+                'warning' => fn () => $request->session()->get('warning'), // Added warning support
+                'info' => fn () => $request->session()->get('info'),       // Added info support
             ],
+
             'hospital_name' => fn () => Setting::where('key', 'hospital_name')->first()->value ?? 'My Hospital',
         ]);
     }

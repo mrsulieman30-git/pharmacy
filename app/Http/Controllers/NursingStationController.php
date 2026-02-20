@@ -9,16 +9,31 @@ use Inertia\Response;
 
 class NursingStationController extends Controller
 {
-    /**
-     * Display the nursing station dashboard.
-     */
     public function index(): Response
     {
-        // Fetch all current admissions and eager load patient and bed details
         $admissions = Admission::where('status', 'Admitted')
-            ->with(['patient', 'bed'])
+            ->with([
+                'patient',
+                'bed',
+                // Fetch last recorded vital
+                'patient.vitals' => function($q) {
+                    $q->latest()->limit(1);
+                },
+                // Fetch next scheduled medication that hasn't been given
+                'medicationAdministrations' => function($q) {
+                    $q->where('status', 'Scheduled')
+                      ->where('scheduled_time', '>=', now())
+                      ->orderBy('scheduled_time', 'asc')
+                      ->limit(1);
+                }
+            ])
             ->latest('admission_time')
-            ->get();
+            ->get()
+            ->map(function ($adm) {
+                // Flatten specific fields for easier frontend usage
+                $adm->next_medication_time = $adm->medicationAdministrations->first()?->scheduled_time;
+                return $adm;
+            });
 
         return Inertia::render('IPD/NursingStation', [
             'admissions' => $admissions,

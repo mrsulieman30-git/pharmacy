@@ -4,184 +4,232 @@ namespace App\Http\Controllers;
 
 use App\Models\Appointment;
 use App\Models\Bill;
-use App\Models\InsuranceContract;
+use App\Models\BillItem;
 use App\Models\Service;
+use App\Models\OrderItem;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class BillController extends Controller
 {
-    public function index(): Response
+    /**
+     * Display a listing of bills.
+     * Supports filtering by Patient Name, UHID, or Lab Partner Name.
+     */
+    public function index(Request $request): Response
     {
-        $unbilledAppointments = Appointment::where('status', 'Completed')
-            ->whereDoesntHave('bill')
-            ->with('patient', 'clinician')
-            ->latest('appointment_time')
-            ->get();
+        $query = Bill::with(['patient', 'labPartner']);
 
-        $bills = Bill::with(['patient'])->latest()->paginate(10);
+        if ($request->has('search')) {
+            $term = $request->search;
+            $query->where(function($q) use ($term) {
+                $q->where('id', 'like', "%$term%")
+                  ->orWhereHas('patient', function($p) use ($term) {
+                      $p->where('first_name', 'like', "%$term%")
+                        ->orWhere('last_name', 'like', "%$term%")
+                        ->orWhere('uhid', 'like', "%$term%");
+                  })
+                  ->orWhereHas('labPartner', function($l) use ($term) {
+                      $l->where('name', 'like', "%$term%");
+                  });
+            });
+        }
+
+        if ($request->has('status') && $request->status !== 'all') {
+            $query->where('status', $request->status);
+        }
 
         return Inertia::render('Billing/Index', [
-            'unbilledAppointments' => $unbilledAppointments,
-            'bills' => $bills,
+            'bills' => $query->latest()->paginate(10)->withQueryString(),
         ]);
     }
 
+    /**
+     * Display the specified bill details.
+     */
     public function show(Bill $bill): Response
     {
-        $bill->load(['patient', 'items.service']);
+        $bill->load(['patient', 'items.service', 'insuranceProvider', 'labPartner']);
         return Inertia::render('Billing/Show', ['bill' => $bill]);
     }
 
+    /**
+     * Generate or Update a Bill based on an Appointment context.
+     * Handles Consultation Fee Override per Doctor.
+     */
     public function store(Request $request, Appointment $appointment)
     {
-        $appointment->load(['patient.insurancePolicies.provider', 'orders.items.service']);
+        $appointment->load(['orders.items.service', 'clinician']);
 
-        if ($appointment->bill) {
-            return redirect()->back()->with('error', 'A bill already exists for this appointment.');
-        }
+        DB::transaction(function () use ($appointment) {
+            // 1. Create or Retrieve Bill
+            $bill = Bill::firstOrCreate(
+                ['appointment_id' => $appointment->id],
+                [
+                    'patient_id' => $appointment->patient_id,
+                    'status'     => 'Unpaid',
+                    'created_by_user_id' => Auth::id()
+                ]
+            );
 
-        $primaryPolicy = $appointment->patient->insurancePolicies->firstWhere('is_primary', true);
-        $totalAmount = 0;
-        $totalInsuranceAmount = 0;
-        $totalPatientCoPay = 0;
-        $billItemsData = [];
+            // 2. Add Consultation Fee
+            $consultationService = Service::where('name', 'Consultation')->first();
 
-        $servicesToBill = $appointment->orders->flatMap(fn ($order) => $order->items->pluck('service'));
-        $consultationService = Service::where('name', 'Consultation')->first();
-        if ($consultationService) {
-            $servicesToBill->push($consultationService);
-        }
+            if ($consultationService) {
+                // Only add if not already present
+                if (!$bill->items()->where('service_id', $consultationService->id)->exists()) {
 
-        foreach ($servicesToBill as $service) {
-            $itemPrice = $service->price;
-            $itemInsuranceAmount = 0;
-            $itemPatientCoPay = $itemPrice;
+                    // Add service using model helper (handles defaults)
+                    $item = $bill->addService($consultationService, 1);
 
-            if ($primaryPolicy) {
-                $contract = InsuranceContract::where('insurance_provider_id', $primaryPolicy->insurance_provider_id)
-                    ->where('service_id', $service->id)
-                    ->first();
+                    // Check for Doctor Specific Fee Override
+                    $docFee = $appointment->clinician->consultation_fee ?? null;
 
-                if ($contract) {
-                    $itemInsuranceAmount = $itemPrice * ($contract->coverage_percentage / 100);
-                    $itemPatientCoPay = $itemPrice - $itemInsuranceAmount;
+                    if ($item && $docFee !== null && $docFee > 0) {
+                        // Update price to match doctor's rate
+                        // Note: This assumes self-pay for the difference, or recalculates based on insurance rules.
+                        // For simplicity, we update the unit price and assume standard co-pay calculation logic applies.
+                        $item->update([
+                            'unit_price' => $docFee,
+                            'total_price' => $docFee,
+                            // Reset co-pay/insurance split based on new total if needed,
+                            // but usually consultation is fixed. Here we set patient pay to fee if no insurance.
+                            'patient_co_pay' => $bill->insurance_provider_id ? $item->patient_co_pay : $docFee
+                        ]);
+
+                        // Trigger total recalculation
+                        $bill->recalculateTotals();
+                    }
                 }
             }
 
-            $totalAmount += $itemPrice;
-            $totalInsuranceAmount += $itemInsuranceAmount;
-            $totalPatientCoPay += $itemPatientCoPay;
-
-            $billItemsData[] = [
-                'service_id' => $service->id,
-                'quantity' => 1,
-                'unit_price' => $itemPrice,
-                'total_price' => $itemPrice,
-                'insurance_amount' => $itemInsuranceAmount,
-                'patient_co_pay' => $itemPatientCoPay,
-            ];
-        }
-
-        DB::transaction(function () use ($appointment, $totalAmount, $totalInsuranceAmount, $totalPatientCoPay, $billItemsData) {
-            $bill = Bill::create([
-                'patient_id' => $appointment->patient_id,
-                'appointment_id' => $appointment->id,
-                'total_amount' => $totalAmount,
-                'insurance_amount' => $totalInsuranceAmount,
-                'patient_co_pay' => $totalPatientCoPay,
-                'status' => 'Unpaid',
-            ]);
-
-            if (!empty($billItemsData)) {
-                $bill->items()->createMany($billItemsData);
+            // 3. Add Ordered Services (CPOE)
+            if ($appointment->orders) {
+                foreach ($appointment->orders as $order) {
+                    foreach ($order->items as $item) {
+                        if ($item->service) {
+                            // Avoid duplicates in bill
+                            if (!$bill->items()->where('service_id', $item->service->id)->exists()) {
+                                $bill->addService($item->service, 1);
+                            }
+                        }
+                    }
+                }
             }
         });
 
-        return redirect()->route('billing.index')->with('success', 'Bill generated successfully.');
+        return redirect()->route('billing.show', $appointment->bill->id ?? 0)
+            ->with('success', 'Bill generated successfully.');
     }
 
+    /**
+     * Record a payment against the bill.
+     * Triggers unlocking of Lab/Pharmacy orders if paid.
+     */
     public function recordPayment(Request $request, Bill $bill)
-{
-    // Re-evaluate balance in case something changed on the client
-    $balanceDue = $bill->balance_due;
+    {
+        $validated = $request->validate(['paid_amount' => 'required|numeric|min:0.01']);
 
-    $validated = $request->validate([
-        'paid_amount' => 'required|numeric|min:0.01|max:' . $balanceDue,
-    ]);
+        DB::transaction(function () use ($bill, $validated) {
+            $bill->paid_amount += $validated['paid_amount'];
+            $bill->save();
 
-    try {
-        $bill->paid_amount = (float) $bill->paid_amount + (float) $validated['paid_amount'];
+            // Recalculate status
+            $bill->recalculateTotals();
 
-        // Update status using balance_due accessor
-        if ($bill->balance_due <= 0) {
-            $bill->status = 'Paid';
-        } else {
-            $bill->status = 'Unpaid';
-        }
+            // UNLOCK ORDERS: If status is Paid or Partial, release to departments
+            // (Adjust condition based on hospital policy - usually require full payment or significant partial)
+            if ($bill->status === 'Paid' || $bill->status === 'Partial') {
+                $this->unlockOrders($bill);
+            }
+        });
 
-        $bill->save();
-    } catch (\Throwable $e) {
-        // For AJAX return JSON, else redirect back with error
-        if ($request->wantsJson()) {
-            return response()->json(['success' => false, 'message' => 'Failed to record payment.', 'error' => $e->getMessage()], 500);
-        }
-
-        return redirect()->back()->with('error', 'Failed to record payment: ' . $e->getMessage());
+        return back()->with('success', 'Payment recorded. Services unlocked if applicable.');
     }
 
-    // Return JSON for AJAX, or redirect for normal form
-    if ($request->wantsJson()) {
-        return response()->json([
-            'success' => true,
-            'message' => 'Payment recorded successfully.',
-            'balance_due' => $bill->balance_due,
-            'status' => $bill->status,
-            'redirect' => route('billing.show', $bill->id),
-        ]);
+    /**
+     * Helper: Move orders from 'Payment Pending' to 'Pending'.
+     * This makes them visible to Lab/Pharmacy dashboards.
+     */
+    private function unlockOrders(Bill $bill)
+    {
+        if ($bill->appointment_id) {
+            // Find order items linked to this appointment
+            // Updates status from 'Payment Pending' -> 'Pending'
+            OrderItem::whereHas('order', function($q) use ($bill) {
+                    $q->where('appointment_id', $bill->appointment_id);
+                })
+                ->where('status', 'Payment Pending')
+                ->update(['status' => 'Pending']);
+        }
     }
 
-    return redirect()->route('billing.show', $bill->id)->with('success', 'Payment recorded successfully.');
-}
-
+    /**
+     * Apply a global discount to the bill.
+     */
     public function applyDiscount(Request $request, Bill $bill)
     {
         $validated = $request->validate([
-            'discount_amount' => 'required|numeric|min:0|max:' . $bill->balance_due,
+            'discount_amount' => 'required|numeric|min:0',
             'discount_reason' => 'required|string|max:255',
         ]);
 
         $bill->update($validated);
+        $bill->recalculateTotals();
 
-        // Update status using balance_due accessor
-        if ($bill->balance_due <= 0) {
-            $bill->status = 'Paid';
-        } else {
-            $bill->status = 'Unpaid';
-        }
-
-        $bill->save();
-
-return redirect()->route('billing.show', $bill->id)
-    ->with('success', 'Discount applied successfully.');
+        return back()->with('success', 'Discount applied.');
     }
 
+    /**
+     * Void a bill (Soft Delete).
+     */
     public function destroy(Bill $bill)
     {
         if ($bill->status === 'Paid') {
-            return redirect()->back()->with('error', 'Cannot void a bill that has been paid.');
+            return back()->with('error', 'Cannot void a fully paid bill.');
         }
 
+        $bill->update(['status' => 'Void']);
         $bill->delete();
 
-        return redirect()->route('billing.index')->with('success', 'Bill has been voided successfully.');
+        return redirect()->route('billing.index')->with('success', 'Bill voided.');
     }
 
-    public function getInvoiceHistory(Patient $patient)
+    /**
+     * Bulk Pay multiple bills (e.g., Admin settling multiple accounts).
+     */
+    public function bulkPay(Request $request) {
+        $request->validate(['ids' => 'required|array']);
+
+        DB::transaction(function () use ($request) {
+            $bills = Bill::whereIn('id', $request->ids)->where('status', '!=', 'Paid')->get();
+            foreach($bills as $bill) {
+                // Pay remaining balance
+                $bill->paid_amount += $bill->balance_due;
+                $bill->recalculateTotals();
+
+                // Unlock services
+                $this->unlockOrders($bill);
+            }
+        });
+
+        return back()->with('success', 'Selected bills marked as paid and services unlocked.');
+    }
+
+    /**
+     * Print the Invoice (PDF/HTML View).
+     */
+    public function printInvoice(Bill $bill)
     {
-        $bills = $patient->bills()->latest()->get();
-        return response()->json($bills);
+        $bill->load(['patient', 'items.service', 'insuranceProvider', 'creator', 'labPartner']);
+
+        return view('reports.bill_invoice', [
+            'bill' => $bill,
+            'title' => 'Invoice #' . str_pad($bill->id, 6, '0', STR_PAD_LEFT),
+            'patient' => $bill->patient
+        ]);
     }
 }

@@ -10,47 +10,74 @@ class Vital extends Model
 {
     use HasFactory;
 
-    /**
-     * The attributes that are mass assignable.
-     *
-     * @var array<int, string>
-     */
     protected $fillable = [
+        // IDs
         'patient_id',
         'appointment_id',
+        'entered_by_user_id', // Standardized for new logic
+        'recorded_by_user_id', // Kept for backward compatibility
+
+        // Metadata
+        'source',             // e.g., 'Emergency', 'IPD', 'Triage'
+        'recorded_at',
+
+        // Clinical Data
         'bp_systolic',
         'bp_diastolic',
         'heart_rate',
         'respiratory_rate',
-        'temperature_celsius',
+        'temperature',        // Controller sends 'temperature'
+        'temperature_celsius',// DB column might be this
         'oxygen_saturation',
+        'spo2',               // Alias for oxygen_saturation
+
+        // Anthropometry
+        'weight',
+        'height',
         'weight_kg',
         'height_cm',
+
+        // Other
         'pain_score',
-        'recorded_by_user_id',
+        'notes',
     ];
 
     /**
-     * Get the patient associated with this vitals record.
+     * Mutator to handle 'spo2' input and save it to 'oxygen_saturation' column
+     * This fixes the mismatch between the Form (spo2) and Database (oxygen_saturation)
      */
+    public function setSpo2Attribute($value)
+    {
+        $this->attributes['oxygen_saturation'] = $value;
+    }
+
+    /**
+     * Mutator to handle 'temperature' input and save it to 'temperature_celsius' column
+     */
+    public function setTemperatureAttribute($value)
+    {
+        $this->attributes['temperature_celsius'] = $value;
+    }
+
+    // --- Relationships ---
+
     public function patient(): BelongsTo
     {
         return $this->belongsTo(Patient::class);
     }
 
-    /**
-     * Get the appointment (encounter) associated with this vitals record.
-     */
-    public function appointment(): BelongsTo
+    public function user(): BelongsTo
     {
-        return $this->belongsTo(Appointment::class);
+        // Tries 'entered_by' first (new logic), falls back to 'recorded_by' (old logic)
+        return $this->belongsTo(User::class, 'entered_by_user_id')
+            ->withDefault(function ($user, $vital) {
+                return User::find($vital->recorded_by_user_id);
+            });
     }
 
-    /**
-     * Get the user who recorded the vitals.
-     */
+    // Alias for existing code that might use recorder()
     public function recorder(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'recorded_by_user_id');
+        return $this->user();
     }
 }

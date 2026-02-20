@@ -10,13 +10,9 @@ class BillItem extends Model
     use HasFactory;
 
     protected $fillable = [
-        'bill_id',
-        'service_id',
-        'quantity',
-        'unit_price',
-        'total_price',
-        'insurance_amount',
-        'patient_co_pay',
+        'bill_id', 'service_id', 'quantity',
+        'unit_price', 'total_price',
+        'insurance_amount', 'patient_co_pay',
     ];
 
     protected $casts = [
@@ -27,19 +23,6 @@ class BillItem extends Model
         'patient_co_pay'   => 'float',
     ];
 
-    /**
-     * Belongs to service
-     */
-    public function service()
-    {
-        return $this->belongsTo(\App\Models\Service::class);
-    }
-
-    /**
-     * Belongs to bill
-     */
-    public function bill()
-    {
-        return $this->belongsTo(\App\Models\Bill::class);
-    }
+    public function service() { return $this->belongsTo(Service::class); }
+    public function bill() { return $this->belongsTo(Bill::class); }
 }

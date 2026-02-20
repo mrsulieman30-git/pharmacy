@@ -1,209 +1,196 @@
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import Pagination from '@/Components/Pagination.vue';
-import { Head, Link, router } from '@inertiajs/vue3';
-import { ref, computed } from 'vue';
+import Modal from '@/Components/Modal.vue';
+import InputLabel from '@/Components/InputLabel.vue';
+import TextInput from '@/Components/TextInput.vue';
+import InputError from '@/Components/InputError.vue';
+import PrimaryButton from '@/Components/PrimaryButton.vue';
+import SecondaryButton from '@/Components/SecondaryButton.vue';
+import { Head, useForm, router } from '@inertiajs/vue3';
+import { ref } from 'vue';
+import {
+    CircleStackIcon,
+    PlusIcon,
+    PencilSquareIcon,
+    TrashIcon,
+    MagnifyingGlassIcon
+} from '@heroicons/vue/24/outline';
 
 const props = defineProps({
-  services: { type: Object, default: () => ({ data: [], links: [] }) },
+    services: Object,
 });
 
-// UI state
-const query = ref('');
-const departmentFilter = ref('all');
-const perPage = ref(10);
+const showModal = ref(false);
+const isEditing = ref(false);
+const search = ref('');
 
-// Defensive access
-const servicesPage = computed(() => props.services || { data: [], links: [] });
-const servicesList = computed(() => Array.isArray(servicesPage.value.data) ? servicesPage.value.data : []);
-
-// Department color mapping (solid colors)
-const deptColors = {
-  'Laboratory': 'bg-indigo-600 text-white',
-  'Radiology': 'bg-green-600 text-white',
-  'Pharmacy': 'bg-yellow-600 text-white',
-  'Surgery': 'bg-red-600 text-white',
-  'Outpatient': 'bg-blue-600 text-white',
-  'Default': 'bg-gray-700 text-white',
-};
-
-// derive unique departments present on the current page
-const departments = computed(() => {
-  const set = new Set();
-  servicesList.value.forEach(s => {
-    if (s?.department) set.add(s.department);
-  });
-  return ['all', ...Array.from(set)];
+const form = useForm({
+    id: null,
+    name: '',
+    department: 'General',
+    price: 0,
+    code: '', // CPT/Billing Code
+    is_active: true,
 });
 
-// client-side filtering (filters current page only)
-const filtered = computed(() => {
-  const q = (query.value || '').toLowerCase().trim();
-  return servicesList.value.filter(s => {
-    if (departmentFilter.value !== 'all' && s.department !== departmentFilter.value) return false;
-    if (!q) return true;
-    return (s.name || '').toLowerCase().includes(q) || (s.department || '').toLowerCase().includes(q);
-  }).slice(0, perPage.value);
-});
-
-// format price
-const fmtPrice = (v) => {
-  try {
-    if (v === null || v === undefined || v === '') return '—';
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(Number(v));
-  } catch {
-    return v;
-  }
+const openCreateModal = () => {
+    isEditing.value = false;
+    form.reset();
+    form.department = 'General';
+    showModal.value = true;
 };
 
-// map department -> tailwind classes (solid)
-const badgeClassFor = (dept) => {
-  return deptColors[dept] || deptColors.Default;
+const openEditModal = (service) => {
+    isEditing.value = true;
+    form.id = service.id;
+    form.name = service.name;
+    form.department = service.department;
+    form.price = service.price;
+    form.code = service.code;
+    form.is_active = !!service.is_active;
+    showModal.value = true;
 };
 
-// Delete handler (confirm + Inertia delete)
-const confirmDelete = (service) => {
-  if (!service) return;
-  const ok = confirm(`Delete service "${service.name}"? This action cannot be undone.`);
-  if (!ok) return;
-  // Use Ziggy route if available, otherwise attempt typical named route
-  let url;
-  try {
-    url = typeof route === 'function' ? route('services.destroy', service.id) : `/services/${service.id}`;
-  } catch {
-    url = `/services/${service.id}`;
-  }
-  router.delete(url, {
-    preserveState: true,
-    onSuccess: () => {
-      // optionally show toast; Inertia flash will handle it from backend
+const submit = () => {
+    if (isEditing.value) {
+        form.put(route('services.update', form.id), {
+            onSuccess: () => showModal.value = false
+        });
+    } else {
+        form.post(route('services.store'), {
+            onSuccess: () => showModal.value = false
+        });
     }
-  });
+};
+
+const deleteService = (id) => {
+    if (confirm('Are you sure? This might affect historical records.')) {
+        router.delete(route('services.destroy', id));
+    }
+};
+
+// Simple client-side filter for the current page (Server-side search is better for large datasets)
+const handleSearch = () => {
+    router.get(route('services.index'), { search: search.value }, { preserveState: true });
 };
 </script>
 
 <template>
-  <Head title="Service Catalogue" />
+    <Head title="Service Catalogue" />
 
-  <AuthenticatedLayout>
-    <template #header>
-      <h2 class="font-semibold text-lg text-gray-900 truncate">Service Catalogue Management</h2>
-    </template>
+    <AuthenticatedLayout>
+        <template #header>
+            <h2 class="font-semibold text-xl text-gray-800 leading-tight">Service Catalogue</h2>
+        </template>
 
-    <div class="py-8">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="py-6">
+            <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
 
-        <!-- Controls -->
-        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
-          <div class="flex items-center gap-3 w-full md:w-auto">
-            <div class="relative flex items-center bg-white border rounded-lg px-3 py-2">
-              <svg class="h-5 w-5 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35" /><circle cx="11" cy="11" r="6" stroke-width="2"/></svg>
-              <input v-model="query" placeholder="Search services or departments" class="ml-2 w-64 md:w-96 outline-none text-sm" />
+                <div class="flex justify-between items-center mb-6">
+                    <div class="relative w-72">
+                        <input v-model="search" @keyup.enter="handleSearch" type="text" placeholder="Search services..." class="w-full pl-10 pr-4 py-2 border rounded-lg focus:ring-indigo-500">
+                        <MagnifyingGlassIcon class="w-5 h-5 absolute left-3 top-2.5 text-gray-400"/>
+                    </div>
+                    <PrimaryButton @click="openCreateModal">
+                        <PlusIcon class="w-4 h-4 mr-2"/> Add Service
+                    </PrimaryButton>
+                </div>
+
+                <div class="bg-white shadow-sm rounded-lg overflow-hidden">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Code</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Name</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Department</th>
+                                <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Price</th>
+                                <th class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase">Status</th>
+                                <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody class="bg-white divide-y divide-gray-200">
+                            <tr v-for="service in services.data" :key="service.id" class="hover:bg-gray-50">
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500 font-mono">{{ service.code || '-' }}</td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{{ service.name }}</td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                    <span class="px-2 py-1 rounded text-xs font-bold"
+                                        :class="{
+                                            'bg-purple-100 text-purple-800': service.department === 'Laboratory',
+                                            'bg-green-100 text-green-800': service.department === 'Pharmacy',
+                                            'bg-blue-100 text-blue-800': service.department === 'Radiology',
+                                            'bg-gray-100 text-gray-800': service.department === 'General',
+                                        }">
+                                        {{ service.department }}
+                                    </span>
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-bold text-gray-900">${{ service.price }}</td>
+                                <td class="px-6 py-4 whitespace-nowrap text-center">
+                                    <span v-if="service.is_active" class="text-green-600 text-xs uppercase font-bold">Active</span>
+                                    <span v-else class="text-red-500 text-xs uppercase font-bold">Inactive</span>
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                                    <button @click="openEditModal(service)" class="text-indigo-600 hover:text-indigo-900 mr-3"><PencilSquareIcon class="w-5 h-5"/></button>
+                                    <button @click="deleteService(service.id)" class="text-red-600 hover:text-red-900"><TrashIcon class="w-5 h-5"/></button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <div class="p-4 border-t">
+                        <Pagination :links="services.links" />
+                    </div>
+                </div>
+
             </div>
-
-            <select v-model="departmentFilter" class="rounded-lg border px-3 py-2 text-sm bg-white">
-              <option v-for="d in departments" :key="d" :value="d">{{ d === 'all' ? 'All departments' : d }}</option>
-            </select>
-          </div>
-
-          <div class="flex items-center gap-3">
-            <Link :href="typeof route === 'function' ? route('services.create') : '/services/create'" class="inline-flex items-center px-4 py-2 rounded-md text-white bg-indigo-700 hover:bg-indigo-800 text-sm">
-              Add New Service
-            </Link>
-            <div class="text-sm text-gray-600">Showing <span class="font-medium text-gray-900">{{ filtered.length }}</span> of <span class="font-medium text-gray-900">{{ servicesList.length }}</span></div>
-          </div>
         </div>
 
-        <!-- Card / Table -->
-        <div class="bg-white shadow rounded-lg overflow-hidden">
-          <div class="px-4 py-4 border-b">
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-3">
-                <h3 class="text-lg font-semibold text-gray-800">All Services</h3>
-                <span class="text-sm text-gray-500">Manage catalogue items and pricing</span>
-              </div>
-            </div>
-          </div>
+        <Modal :show="showModal" @close="showModal = false">
+            <div class="p-6">
+                <h2 class="text-lg font-medium text-gray-900 mb-4">{{ isEditing ? 'Edit Service' : 'Create Service' }}</h2>
+                <form @submit.prevent="submit" class="space-y-4">
 
-          <div class="overflow-x-auto">
-            <table class="min-w-full text-left">
-              <thead class="bg-gray-50">
-                <tr>
-                  <th class="px-6 py-3 text-xs font-semibold text-gray-600 uppercase">Name</th>
-                  <th class="px-6 py-3 text-xs font-semibold text-gray-600 uppercase">Department</th>
-                  <th class="px-6 py-3 text-xs font-semibold text-gray-600 uppercase">Price</th>
-                  <th class="px-6 py-3 text-xs font-semibold text-gray-600 uppercase">Code</th>
-                  <th class="px-6 py-3 text-xs font-semibold text-gray-600 uppercase text-right">Actions</th>
-                </tr>
-              </thead>
-
-              <tbody class="divide-y">
-                <template v-if="filtered.length">
-                  <tr v-for="service in filtered" :key="service.id" class="hover:bg-white">
-                    <td class="px-6 py-4 align-middle">
-                      <div class="flex items-center gap-3">
-                        <div class="w-9 h-9 flex items-center justify-center rounded-md bg-gray-100 text-gray-800 font-semibold text-sm">
-                          {{ (service.name || '?').slice(0,2).toUpperCase() }}
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <InputLabel value="Department" />
+                            <select v-model="form.department" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm">
+                                <option value="General">General / Consultation</option>
+                                <option value="Laboratory">Laboratory</option>
+                                <option value="Pharmacy">Pharmacy</option>
+                                <option value="Radiology">Radiology</option>
+                                <option value="Procedure">Procedure / Surgery</option>
+                            </select>
                         </div>
                         <div>
-                          <div class="font-medium text-gray-800">{{ service.name }}</div>
-                          <div class="text-xs text-gray-500 mt-0.5">{{ service.description || '' }}</div>
+                            <InputLabel value="Billing Code (Optional)" />
+                            <TextInput v-model="form.code" type="text" class="mt-1 block w-full" placeholder="e.g. 99213"/>
                         </div>
-                      </div>
-                    </td>
-
-                    <td class="px-6 py-4 align-middle">
-                      <span :class="['inline-flex items-center px-2 py-1 rounded text-xs font-semibold', badgeClassFor(service.department)]">
-                        {{ service.department || 'Unassigned' }}
-                      </span>
-                    </td>
-
-                    <td class="px-6 py-4 align-middle">
-                      <div class="font-medium text-gray-800">{{ fmtPrice(service.price) }}</div>
-                      <div class="text-xs text-gray-500 mt-0.5">{{ service.billing_type || '' }}</div>
-                    </td>
-
-                    <td class="px-6 py-4 align-middle text-sm text-gray-600">{{ service.code || '—' }}</td>
-
-                    <td class="px-6 py-4 align-middle text-right whitespace-nowrap">
-                      <div class="inline-flex items-center gap-2">
-                        <Link :href="typeof route === 'function' ? route('services.show', service.id) : `/services/${service.id}`" class="px-3 py-1 rounded-md text-white bg-green-600 hover:bg-green-700 text-sm">
-                          View
-                        </Link>
-
-                        <Link :href="typeof route === 'function' ? route('services.edit', service.id) : `/services/${service.id}/edit`" class="px-3 py-1 rounded-md text-white bg-blue-600 hover:bg-blue-700 text-sm">
-                          Edit
-                        </Link>
-
-                        <button @click="confirmDelete(service)" class="px-3 py-1 rounded-md text-white bg-red-600 hover:bg-red-700 text-sm">
-                          Delete
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                </template>
-
-                <tr v-else>
-                  <td class="px-6 py-12 text-center text-gray-500" colspan="5">
-                    No services found on this page.
-                    <div class="mt-3">
-                      <Link :href="typeof route === 'function' ? route('services.create') : '/services/create'" class="inline-block px-4 py-2 bg-indigo-700 text-white rounded-md text-sm">Create a service</Link>
                     </div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
 
-          <div class="px-4 py-4 border-t bg-white">
-            <Pagination :links="servicesPage.links" />
-          </div>
-        </div>
-      </div>
-    </div>
-  </AuthenticatedLayout>
+                    <div>
+                        <InputLabel value="Service Name" />
+                        <TextInput v-model="form.name" type="text" class="mt-1 block w-full" required />
+                        <InputError :message="form.errors.name" />
+                    </div>
+
+                    <div>
+                        <InputLabel value="Price ($)" />
+                        <TextInput v-model="form.price" type="number" step="0.01" class="mt-1 block w-full" required />
+                    </div>
+
+                    <div class="flex items-center">
+                        <input type="checkbox" v-model="form.is_active" id="is_active" class="rounded border-gray-300 text-indigo-600 shadow-sm focus:ring-indigo-500">
+                        <label for="is_active" class="ml-2 text-sm text-gray-600">Service is Active</label>
+                    </div>
+
+                    <div class="flex justify-end gap-2 mt-6">
+                        <SecondaryButton @click="showModal = false">Cancel</SecondaryButton>
+                        <PrimaryButton :class="{ 'opacity-25': form.processing }" :disabled="form.processing">
+                            {{ isEditing ? 'Update' : 'Save' }}
+                        </PrimaryButton>
+                    </div>
+                </form>
+            </div>
+        </Modal>
+
+    </AuthenticatedLayout>
 </template>
-
-<style scoped>
-/* keep badges solid (no shades) — any additional CSS tweaks can go here */
-</style>

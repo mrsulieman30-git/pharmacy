@@ -1,41 +1,17 @@
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
-import { Head, Link, usePage } from '@inertiajs/vue3';
-import { computed } from 'vue';
+import { Head } from '@inertiajs/vue3';
 import {
     UsersIcon,
-    CalendarIcon,
-    BuildingOfficeIcon,
-    ClipboardDocumentListIcon,
+    CalendarDaysIcon,
     BeakerIcon,
-    ArchiveBoxIcon,
-    FilmIcon,
-    CreditCardIcon,
-    CogIcon,
-    CircleStackIcon,
-} from '@heroicons/vue/24/outline';
-
+    ShoppingBagIcon,
+    ArrowTrendingUpIcon
+} from '@heroicons/vue/24/solid';
 
 const props = defineProps({
     stats: Object,
 });
-
-const page = usePage();
-const userRole = computed(() => page.props.auth.user?.role ?? '');
-
-const allDashboardItems = [
-    { name: 'Patient Registration', route: 'patients.index', icon: UsersIcon, roles: ['admin', 'clerk', 'clinician'], color: 'text-blue-500' },
-    { name: 'Appointments', route: 'appointments.index', icon: CalendarIcon, roles: ['admin', 'clerk', 'clinician'], color: 'text-teal-500' },
-    { name: 'Inpatient (IPD)', route: 'ipd.index', icon: BuildingOfficeIcon, roles: ['admin', 'clerk', 'nurse'], color: 'text-indigo-500' },
-    { name: 'Nursing Station', route: 'nursing.index', icon: ClipboardDocumentListIcon, roles: ['admin', 'nurse'], color: 'text-pink-500' },
-    { name: 'Laboratory', route: 'lab.index', icon: BeakerIcon, roles: ['admin', 'lab'], color: 'text-purple-500' },
-    { name: 'Pharmacy', route: 'pharmacy.index', icon: ArchiveBoxIcon, roles: ['admin', 'pharmacy'], color: 'text-green-500' },
-    { name: 'Radiology', route: 'radiology.index', icon: FilmIcon, roles: ['admin', 'radiology'], color: 'text-gray-600' },
-    { name: 'Billing', route: 'billing.index', icon: CreditCardIcon, roles: ['admin', 'clerk'], color: 'text-orange-500' },
-    { name: 'User Management', route: 'users.index', icon: UsersIcon, roles: ['admin'], color: 'text-red-500' },
-    { name: 'Service Catalogue', route: 'services.index', icon: CircleStackIcon, roles: ['admin'], color: 'text-cyan-500' },
-    { name: 'Settings', route: 'admin.settings.index', icon: CogIcon, roles: ['admin'], color: 'text-gray-500' },
-];
 </script>
 
 <template>
@@ -43,47 +19,86 @@ const allDashboardItems = [
 
     <AuthenticatedLayout>
         <template #header>
-            <h2 class="font-semibold text-xl text-gray-800 leading-tight">Dashboard</h2>
+            <h2 class="font-bold text-2xl text-gray-800 leading-tight">Dashboard Overview</h2>
         </template>
 
-        <div class="py-12">
-            <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
-                <!-- Stats Cards -->
-                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
-                    <div class="bg-white p-6 rounded-lg shadow">
-                        <h4 class="text-gray-500">Total Patients</h4>
-                        <p class="text-3xl font-bold">{{ stats.total_patients }}</p>
+        <div class="py-6 max-w-[98%] mx-auto">
+
+            <!-- Stats Grid -->
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+
+                <!-- Total Patients -->
+                <div class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                    <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
+                        <UsersIcon class="w-24 h-24 text-blue-600"/>
                     </div>
-                    <div class="bg-white p-6 rounded-lg shadow">
-                        <h4 class="text-gray-500">Upcoming Appointments</h4>
-                        <p class="text-3xl font-bold">{{ stats.upcoming_appointments }}</p>
+                    <div class="flex items-center gap-4 mb-2">
+                        <div class="p-3 bg-blue-50 text-blue-600 rounded-xl">
+                            <UsersIcon class="w-6 h-6"/>
+                        </div>
+                        <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">Patients</span>
                     </div>
-                    <div class="bg-white p-6 rounded-lg shadow">
-                        <h4 class="text-gray-500">Pending Lab Orders</h4>
-                        <p class="text-3xl font-bold">{{ stats.pending_lab_orders }}</p>
-                    </div>
-                     <div class="bg-white p-6 rounded-lg shadow">
-                        <h4 class="text-gray-500">Pending Prescriptions</h4>
-                        <p class="text-3xl font-bold">{{ stats.pending_pharmacy_orders }}</p>
+                    <div class="text-3xl font-black text-gray-900">{{ stats?.total_patients || 0 }}</div>
+                    <div class="text-xs text-green-600 font-bold mt-1 flex items-center">
+                        <ArrowTrendingUpIcon class="w-3 h-3 mr-1"/> Active Records
                     </div>
                 </div>
 
-                <!-- Navigation Grid -->
-                <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
-                    <div class="p-6 bg-white border-b border-gray-200">
-                        <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-6">
-                            <template v-for="item in allDashboardItems" :key="item.route">
-                                <div v-if="item.roles.includes(userRole)">
-                                    <Link :href="route(item.route)" class="flex flex-col items-center justify-center p-4 border rounded-lg hover:bg-gray-100 hover:shadow-md transition-shadow">
-                                        <component :is="item.icon" class="h-10 w-10 mb-2" :class="item.color" />
-                                        <span class="text-sm font-medium text-center">{{ item.name }}</span>
-                                    </Link>
-                                </div>
-                            </template>
-                        </div>
+                <!-- Appointments -->
+                <div class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                    <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
+                        <CalendarDaysIcon class="w-24 h-24 text-purple-600"/>
                     </div>
+                    <div class="flex items-center gap-4 mb-2">
+                        <div class="p-3 bg-purple-50 text-purple-600 rounded-xl">
+                            <CalendarDaysIcon class="w-6 h-6"/>
+                        </div>
+                        <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">Appointments</span>
+                    </div>
+                    <div class="text-3xl font-black text-gray-900">{{ stats?.upcoming_appointments || 0 }}</div>
+                    <div class="text-xs text-purple-600 font-bold mt-1">Upcoming</div>
                 </div>
+
+                <!-- Lab Orders -->
+                <div class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                    <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
+                        <BeakerIcon class="w-24 h-24 text-indigo-600"/>
+                    </div>
+                    <div class="flex items-center gap-4 mb-2">
+                        <div class="p-3 bg-indigo-50 text-indigo-600 rounded-xl">
+                            <BeakerIcon class="w-6 h-6"/>
+                        </div>
+                        <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">Lab Pending</span>
+                    </div>
+                    <div class="text-3xl font-black text-gray-900">{{ stats?.pending_lab_orders || 0 }}</div>
+                    <div class="text-xs text-indigo-600 font-bold mt-1">Tests Processing</div>
+                </div>
+
+                <!-- Pharmacy -->
+                <div class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                    <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
+                        <ShoppingBagIcon class="w-24 h-24 text-emerald-600"/>
+                    </div>
+                    <div class="flex items-center gap-4 mb-2">
+                        <div class="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
+                            <ShoppingBagIcon class="w-6 h-6"/>
+                        </div>
+                        <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">Pharmacy</span>
+                    </div>
+                    <div class="text-3xl font-black text-gray-900">{{ stats?.pending_pharmacy_orders || 0 }}</div>
+                    <div class="text-xs text-emerald-600 font-bold mt-1">Orders Queue</div>
+                </div>
+
             </div>
+
+            <!-- Welcome Section -->
+            <div class="bg-gradient-to-br from-gray-900 to-gray-800 rounded-3xl p-8 text-white shadow-xl">
+                <h1 class="text-3xl font-bold mb-2">Welcome to HMS Dashboard</h1>
+                <p class="text-gray-400 max-w-2xl">
+                    Monitor hospital operations, patient flow, and departmental performance in real-time. Use the sidebar to navigate to specific modules.
+                </p>
+            </div>
+
         </div>
     </AuthenticatedLayout>
 </template>

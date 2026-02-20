@@ -1,8 +1,7 @@
 <script setup>
-import { ref, onMounted, watch } from 'vue';
+import { ref, onMounted, watch, computed } from 'vue';
 import { Link, router, usePage } from '@inertiajs/vue3';
 import NotificationBell from '@/Components/NotificationBell.vue';
-import { usePermissions } from '@/Composables/usePermissions';
 import {
     HomeIcon,
     UsersIcon,
@@ -20,248 +19,326 @@ import {
     CreditCardIcon,
     ShieldCheckIcon,
     ExclamationTriangleIcon,
+    Bars3Icon,
+    XMarkIcon,
+    ChevronRightIcon,
+    BanknotesIcon,
+    BuildingStorefrontIcon
 } from '@heroicons/vue/24/outline';
 
-const { hasRole } = usePermissions();
+const page = usePage();
 const isSidebarCollapsed = ref(true);
 
+// --- SAFE USER DATA ---
+const user = computed(() => page.props.auth?.user || {});
+const userRole = computed(() => user.value.role || 'Guest');
+
+// --- ROBUST ROLE CHECKER ---
+// This replaces the external composable to guarantee it works with your new Middleware
+const checkRole = (allowedRoles) => {
+    // 1. Admin sees everything
+    if (userRole.value === 'Admin') return true;
+
+    // 2. Check specific roles
+    if (Array.isArray(allowedRoles)) {
+        return allowedRoles.includes(userRole.value);
+    }
+    return userRole.value === allowedRoles;
+};
+
+// Specific helper for External Labs (Partner Portal)
+const isExternalLab = computed(() => userRole.value === 'external_lab');
+
 onMounted(() => {
-  // Set document direction if the html lang attribute is set to 'ar'
-  document.documentElement.dir = document.documentElement.lang === 'ar' ? 'rtl' : 'ltr';
+    document.documentElement.dir = document.documentElement.lang === 'ar' ? 'rtl' : 'ltr';
 });
 
 const switchLanguage = (lang) => {
-  router.get(`/language/${lang}`, {}, {
-    onSuccess: () => {
-      // reload so backend-provided locale and translations are applied
-      window.location.reload();
-    },
-  });
+    router.get(`/language/${lang}`, {}, {
+        onSuccess: () => window.location.reload(),
+    });
 };
 
-// --- START: Global Flash Message Logic ---
-const page = usePage(); // still used by the watcher
+// --- FLASH MESSAGES ---
 const showFlash = ref(false);
 const flashMessage = ref('');
 const flashType = ref('success');
 
 watch(
-  () => [page.props.value?.flash?.success, page.props.value?.flash?.error],
-  ([success, error]) => {
-    if (success) {
-      flashMessage.value = success;
-      flashType.value = 'success';
-      showFlash.value = true;
-    } else if (error) {
-      flashMessage.value = error;
-      flashType.value = 'error';
-      showFlash.value = true;
-    } else {
-      showFlash.value = false;
-    }
+    () => [page.props.flash?.success, page.props.flash?.error, page.props.flash?.warning],
+    ([success, error, warning]) => {
+        if (success) {
+            flashMessage.value = success;
+            flashType.value = 'success';
+            showFlash.value = true;
+        } else if (error) {
+            flashMessage.value = error;
+            flashType.value = 'error';
+            showFlash.value = true;
+        } else if (warning) {
+            flashMessage.value = warning;
+            flashType.value = 'warning';
+            showFlash.value = true;
+        } else {
+            showFlash.value = false;
+        }
 
-    if (showFlash.value) {
-      // auto-hide after 5s
-      setTimeout(() => {
-        showFlash.value = false;
-      }, 5000);
-    }
-  },
-  { deep: true }
+        if (showFlash.value) {
+            setTimeout(() => showFlash.value = false, 5000);
+        }
+    },
+    { deep: true }
 );
-// --- END: Global Flash Message Logic ---
+
+const isActive = (routeName) => {
+    return route().current(routeName + '*');
+};
 </script>
 
 <template>
-  <div class="flex h-screen bg-gray-100">
-    <!-- Sidebar -->
-    <aside
-      class="flex-shrink-0 bg-white border-r rtl:border-r-0 rtl:border-l transition-all duration-300 ease-in-out flex flex-col"
-      :class="isSidebarCollapsed ? 'w-20' : 'w-64'"
-      @mouseenter="isSidebarCollapsed = false"
-      @mouseleave="isSidebarCollapsed = true"
-    >
-      <div class="h-16 flex items-center justify-center border-b flex-shrink-0 sticky top-0 bg-white z-10">
-        <h1 class="text-2xl font-bold text-blue-600 transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">HMS</h1>
-        <h1 class="text-2xl font-bold text-blue-600 transition-opacity duration-200 absolute" :class="isSidebarCollapsed ? 'opacity-100' : 'opacity-0'">H</h1>
-      </div>
+    <div class="flex h-screen bg-slate-50 overflow-hidden font-sans antialiased text-gray-900">
 
-      <nav class="mt-4 flex-1 overflow-y-auto">
-        <div class="px-6 pt-4 pb-2 text-xs font-semibold text-gray-400 uppercase whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">Main Menu</div>
-
-        <Link :href="route('dashboard')" class="flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200">
-          <HomeIcon class="h-6 w-6 flex-shrink-0" />
-          <span class="ml-3 whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">{{ $t('Dashboard') }}</span>
-        </Link>
-
-        <Link :href="route('patients.index')" class="flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200">
-          <UsersIcon class="h-6 w-6 flex-shrink-0" />
-          <span class="ml-3 whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">{{ $t('Patient Registration') }}</span>
-        </Link>
-
-        <Link :href="route('appointments.index')" class="flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200">
-          <CalendarIcon class="h-6 w-6 flex-shrink-0" />
-          <span class="ml-3 whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">Appointments</span>
-        </Link>
-
-        <Link v-if="hasRole(['admin', 'clerk', 'nurse'])" :href="route('ipd.index')" class="flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200">
-          <BuildingOfficeIcon class="h-6 w-6 flex-shrink-0" />
-          <span class="ml-3 whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">Inpatient (IPD)</span>
-        </Link>
-
-        <Link v-if="hasRole(['admin', 'nurse'])" :href="route('nursing.index')" class="flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200">
-          <ClipboardDocumentListIcon class="h-6 w-6 flex-shrink-0" />
-          <span class="ml-3 whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">Nursing Station</span>
-        </Link>
-
-        <Link v-if="hasRole(['admin', 'clerk', 'nurse', 'emergency'])" :href="route('emergency.index')" class="flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200">
-          <ExclamationTriangleIcon class="h-6 w-6 flex-shrink-0" />
-          <span class="ml-3 whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">Emergency</span>
-        </Link>
-
-        <div class="px-6 pt-4 pb-2 text-xs font-semibold text-gray-400 uppercase whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">Departments</div>
-
-        <Link v-if="hasRole(['admin', 'lab'])" :href="route('lab.index')" class="flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200">
-          <BeakerIcon class="h-6 w-6 flex-shrink-0" />
-          <span class="ml-3 whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">Laboratory</span>
-        </Link>
-
-        <Link v-if="hasRole(['admin', 'pharmacy'])" :href="route('pharmacy.index')" class="flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200">
-          <ArchiveBoxIcon class="h-6 w-6 flex-shrink-0" />
-          <span class="ml-3 whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">Pharmacy</span>
-        </Link>
-
-        <Link v-if="hasRole(['admin', 'radiology'])" :href="route('radiology.index')" class="flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200">
-          <FilmIcon class="h-6 w-6 flex-shrink-0" />
-          <span class="ml-3 whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">Radiology</span>
-        </Link>
-
-        <Link v-if="hasRole(['admin', 'ot_manager', 'clinician'])" :href="route('ot.index')" class="flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200">
-          <DocumentTextIcon class="h-6 w-6 flex-shrink-0" />
-          <span class="ml-3 whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">Operating Theater</span>
-        </Link>
-
-        <Link v-if="hasRole(['admin', 'clerk'])" :href="route('billing.index')" class="flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200">
-          <CreditCardIcon class="h-6 w-6 flex-shrink-0" />
-          <span class="ml-3 whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">Billing</span>
-        </Link>
-
-        <div class="px-6 pt-4 pb-2 text-xs font-semibold text-gray-400 uppercase whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">Admin</div>
-
-        <Link v-if="hasRole('admin')" :href="route('users.index')" class="flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200">
-          <UsersIcon class="h-6 w-6 flex-shrink-0" />
-          <span class="ml-3 whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">User Management</span>
-        </Link>
-
-        <Link v-if="hasRole('admin')" :href="route('services.index')" class="flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200">
-          <CircleStackIcon class="h-6 w-6 flex-shrink-0" />
-          <span class="ml-3 whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">Service Catalogue</span>
-        </Link>
-
-        <Link v-if="hasRole('admin')" :href="route('test-catalogue.index')" class="flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200">
-          <BeakerIcon class="h-6 w-6 flex-shrink-0" />
-          <span class="ml-3 whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">Test Catalogue</span>
-        </Link>
-
-        <Link v-if="hasRole('admin')" :href="route('templates.index')" class="flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200">
-          <DocumentDuplicateIcon class="h-6 w-6 flex-shrink-0" />
-          <span class="ml-3 whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">Template Builder</span>
-        </Link>
-
-        <Link v-if="hasRole('admin')" :href="route('audit.index')" class="flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200">
-          <ShieldCheckIcon class="h-6 w-6 flex-shrink-0" />
-          <span class="ml-3 whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">Audit Trail</span>
-        </Link>
-
-        <Link v-if="hasRole('admin')" :href="route('formulary.index')" class="flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200">
-          <ArchiveBoxIcon class="h-6 w-6 flex-shrink-0" />
-          <span class="ml-3 whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">Formulary Mgt.</span>
-        </Link>
-
-        <Link v-if="hasRole('admin')" :href="route('order-sets.index')" class="flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200">
-          <DocumentTextIcon class="h-6 w-6 flex-shrink-0" />
-          <span class="ml-3 whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">Order Set Builder</span>
-        </Link>
-
-        <Link v-if="hasRole('admin')" :href="route('insurance-providers.index')" class="flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200">
-          <ShieldCheckIcon class="h-6 w-6 flex-shrink-0" />
-          <span class="ml-3 whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">Insurance Providers</span>
-        </Link>
-
-        <Link v-if="hasRole('admin')" :href="route('analytics.index')" class="flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200">
-          <ChartBarIcon class="h-6 w-6 flex-shrink-0" />
-          <span class="ml-3 whitespace-nowrap transition-opacity duration-200" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100'">Analytics</span>
-        </Link>
-      </nav>
-    </aside>
-
-    <div class="flex-1 flex flex-col overflow-hidden">
-      <header class="h-16 bg-white border-b rtl:border-r-0 rtl:border-l flex items-center justify-between px-6 flex-shrink-0">
-        <div>
-          <h2 v-if="$slots.header" class="font-semibold text-xl text-gray-800 leading-tight">
-            <slot name="header" />
-          </h2>
-        </div>
-
-        <div class="flex items-center space-x-4 rtl:space-x-reverse">
-          <div class="relative">
-            <select @change="switchLanguage($event.target.value)" class="block appearance-none w-full bg-white border border-gray-300 hover:border-gray-500 px-4 py-2 pr-8 rounded shadow leading-tight focus:outline-none focus:shadow-outline">
-              <option value="en" :selected="$page.props?.locale === 'en'">English</option>
-              <option value="ar" :selected="$page.props?.locale === 'ar'">العربية</option>
-            </select>
-          </div>
-
-          <!-- Notification Bell -->
-          <NotificationBell />
-
-          <div class="relative flex items-center">
-            <span class="text-gray-700">{{ $page.props?.auth?.user?.name }}</span>
-            <Link :href="route('logout')" method="post" as="button" class="text-sm text-gray-600 hover:text-gray-900 ml-2 rtl:mr-2">
-              ({{ $t('Log Out') }})
-            </Link>
-          </div>
-        </div>
-      </header>
-
-      <!-- START: Main Content Area Wrapper -->
-      <div class="relative flex-1 flex flex-col overflow-hidden">
-        <!-- START: Global Flash Message -->
-        <transition
-          enter-active-class="transition ease-out duration-300"
-          enter-from-class="transform opacity-0 translate-y-2"
-          enter-to-class="transform opacity-100 translate-y-0"
-          leave-active-class="transition ease-in duration-200"
-          leave-from-class="transform opacity-100 translate-y-0"
-          leave-to-class="transform opacity-0 translate-y-2"
+        <aside
+            class="flex-shrink-0 z-30 flex flex-col transition-all duration-500 cubic-bezier"
+            :class="[
+                isSidebarCollapsed ? 'w-[80px]' : 'w-[280px]',
+                'bg-white/80 backdrop-blur-xl border-r border-white/50 shadow-[4px_0_24px_rgba(0,0,0,0.02)]'
+            ]"
+            @mouseenter="isSidebarCollapsed = false"
+            @mouseleave="isSidebarCollapsed = true"
         >
-          <div v-if="showFlash" class="absolute top-4 right-4 z-50 max-w-sm w-full">
-            <div
-              class="rounded-lg shadow-lg p-4 border-l-4"
-              :class="{
-                'bg-green-100 border-green-500 text-green-700': flashType === 'success',
-                'bg-red-100 border-red-500 text-red-700': flashType === 'error'
-              }"
-            >
-              <div class="flex justify-between items-start">
-                <p class="pr-2">{{ flashMessage }}</p>
-                <button @click="showFlash = false" class="ml-2 -mt-1 -mr-1 p-1 rounded-md" :class="{ 'hover:bg-green-200': flashType === 'success', 'hover:bg-red-200': flashType === 'error' }">
-                  <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
-                </button>
-              </div>
+            <div class="h-20 flex items-center justify-center relative z-10">
+                <Link :href="route('dashboard')" class="flex items-center gap-3 overflow-hidden whitespace-nowrap transition-all duration-300">
+                    <div class="h-10 w-10 bg-gradient-to-br from-indigo-600 to-blue-500 rounded-xl shadow-lg flex items-center justify-center text-white font-black text-xl transform transition-transform duration-300" :class="{'rotate-0': !isSidebarCollapsed, 'rotate-12': isSidebarCollapsed}">
+                        H
+                    </div>
+                    <span class="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-indigo-600 to-blue-600 transition-opacity duration-300"
+                          :class="isSidebarCollapsed ? 'opacity-0 w-0' : 'opacity-100 w-auto'">
+                        HMS
+                    </span>
+                </Link>
             </div>
-          </div>
-        </transition>
-        <!-- END: Global Flash Message -->
 
-        <main class="flex-1 overflow-x-hidden overflow-y-auto bg-gray-200 p-6">
-          <Transition name="page" mode="out-in">
-            <div :key="$page.url">
-              <slot />
-            </div>
-          </Transition>
-        </main>
-      </div>
-      <!-- END: Main Content Area Wrapper -->
+            <nav class="flex-1 overflow-y-auto py-4 space-y-1 scrollbar-hide">
+
+                <template v-if="isExternalLab">
+                    <div class="px-4 mb-2 mt-2">
+                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider transition-opacity duration-300" :class="isSidebarCollapsed ? 'opacity-0 text-center' : 'opacity-100 px-2'">
+                            Partner Menu
+                        </p>
+                    </div>
+                    <Link :href="route('lab-partner.portal')" class="nav-item group" :class="{ 'active': isActive('lab-partner.portal') }">
+                        <HomeIcon class="icon" />
+                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">My Dashboard</span>
+                    </Link>
+                    <Link :href="route('lab-partner.createOrder')" class="nav-item group" :class="{ 'active': isActive('lab-partner.createOrder') }">
+                        <BeakerIcon class="icon" />
+                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">New Request</span>
+                    </Link>
+                </template>
+
+                <template v-else>
+                    <div class="px-4 mb-2 mt-2">
+                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider transition-opacity duration-300" :class="isSidebarCollapsed ? 'opacity-0 text-center' : 'opacity-100 px-2'">
+                            Main
+                        </p>
+                    </div>
+
+                    <Link :href="route('dashboard')" class="nav-item group" :class="{ 'active': isActive('dashboard') }">
+                        <HomeIcon class="icon" />
+                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">{{ $t('Dashboard') }}</span>
+                    </Link>
+
+                    <template v-if="checkRole(['clerk', 'reception'])">
+                        <Link :href="route('patients.index')" class="nav-item group" :class="{ 'active': isActive('patients') }">
+                            <UsersIcon class="icon" />
+                            <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">{{ $t('Patient Registration') }}</span>
+                        </Link>
+                        <Link :href="route('appointments.index')" class="nav-item group" :class="{ 'active': isActive('appointments') }">
+                            <CalendarIcon class="icon" />
+                            <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">Appointments</span>
+                        </Link>
+                    </template>
+
+                    <div class="px-4 mb-2 mt-6" v-if="checkRole(['Doctor', 'Nurse', 'Emergency'])">
+                        <div class="h-px w-full bg-gray-100 mb-2" v-if="isSidebarCollapsed"></div>
+                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider transition-opacity duration-300" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100 px-2'">
+                            Clinical
+                        </p>
+                    </div>
+
+                    <Link v-if="checkRole(['Doctor', 'Nurse'])" :href="route('ipd.index')" class="nav-item group" :class="{ 'active': isActive('ipd.index') }">
+                        <BuildingOfficeIcon class="icon" />
+                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">Inpatient (IPD)</span>
+                    </Link>
+
+                    <Link v-if="checkRole(['Nurse'])" :href="route('ipd.nursing.index')" class="nav-item group" :class="{ 'active': isActive('ipd.nursing') }">
+                        <ClipboardDocumentListIcon class="icon" />
+                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">Nursing Station</span>
+                    </Link>
+
+                    <Link v-if="checkRole(['Doctor', 'Nurse', 'Emergency'])" :href="route('emergency.index')" class="nav-item group" :class="{ 'active': isActive('emergency') }">
+                        <ExclamationTriangleIcon class="icon" />
+                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">Emergency</span>
+                    </Link>
+
+                    <div class="px-4 mb-2 mt-6" v-if="checkRole(['Lab', 'Pharmacy', 'Radiology'])">
+                        <div class="h-px w-full bg-gray-100 mb-2" v-if="isSidebarCollapsed"></div>
+                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider transition-opacity duration-300" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100 px-2'">
+                            Departments
+                        </p>
+                    </div>
+
+                    <Link v-if="checkRole(['Lab', 'Technician'])" :href="route('lab.index')" class="nav-item group" :class="{ 'active': isActive('lab') }">
+                        <BeakerIcon class="icon" />
+                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">Laboratory</span>
+                    </Link>
+
+                    <Link v-if="checkRole(['Pharmacy', 'Pharmacist'])" :href="route('pharmacy.index')" class="nav-item group" :class="{ 'active': isActive('pharmacy') }">
+                        <ArchiveBoxIcon class="icon" />
+                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">Pharmacy</span>
+                    </Link>
+
+                    <Link v-if="checkRole(['Radiology', 'Technician'])" :href="route('radiology.index')" class="nav-item group" :class="{ 'active': isActive('radiology') }">
+                        <FilmIcon class="icon" />
+                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">Radiology</span>
+                    </Link>
+
+                    <Link v-if="checkRole(['Clerk', 'Accountant'])" :href="route('billing.index')" class="nav-item group" :class="{ 'active': isActive('billing') }">
+                        <CreditCardIcon class="icon" />
+                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">Billing</span>
+                    </Link>
+
+                    <div class="px-4 mb-2 mt-6" v-if="checkRole('Admin')">
+                        <div class="h-px w-full bg-gray-100 mb-2" v-if="isSidebarCollapsed"></div>
+                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider transition-opacity duration-300" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100 px-2'">
+                            Administration
+                        </p>
+                    </div>
+
+                    <Link v-if="checkRole('Admin')" :href="route('finance.index')" class="nav-item group" :class="{ 'active': isActive('finance') }">
+                        <BanknotesIcon class="icon" />
+                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">Finance</span>
+                    </Link>
+
+                    <Link v-if="checkRole('Admin')" :href="route('users.index')" class="nav-item group" :class="{ 'active': isActive('users') }">
+                        <UsersIcon class="icon" />
+                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">User Management</span>
+                    </Link>
+
+                    <Link v-if="checkRole('Admin')" :href="route('services.index')" class="nav-item group" :class="{ 'active': isActive('services') }">
+                        <CircleStackIcon class="icon" />
+                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">Services</span>
+                    </Link>
+
+                    <Link v-if="checkRole('Admin')" :href="route('analytics.index')" class="nav-item group" :class="{ 'active': isActive('analytics') }">
+                        <ChartBarIcon class="icon" />
+                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">Analytics</span>
+                    </Link>
+
+                </template>
+
+            </nav>
+        </aside>
+
+        <div class="flex-1 flex flex-col overflow-hidden bg-slate-50 relative">
+
+            <div class="absolute top-0 left-0 w-full h-64 bg-gradient-to-b from-indigo-50/50 to-transparent pointer-events-none z-0"></div>
+
+            <header class="h-16 z-20 flex items-center justify-between px-6 sticky top-0 transition-all duration-300 bg-white/70 backdrop-blur-lg border-b border-white/20 shadow-sm">
+
+                <div class="flex items-center gap-4">
+                    <h2 v-if="$slots.header" class="font-bold text-lg text-gray-800 leading-tight tracking-tight">
+                        <slot name="header" />
+                    </h2>
+                </div>
+
+                <div class="flex items-center space-x-4 rtl:space-x-reverse">
+
+                    <span class="hidden md:inline-block px-3 py-1 bg-indigo-50 text-indigo-700 text-[10px] font-bold rounded-full border border-indigo-100 uppercase tracking-wider">
+                        {{ userRole }}
+                    </span>
+
+                    <div class="relative">
+                        <select @change="switchLanguage($event.target.value)"
+                                class="appearance-none bg-white/50 border border-gray-200 text-gray-700 text-xs font-bold py-1.5 pl-3 pr-8 rounded-full hover:bg-white hover:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all cursor-pointer">
+                            <option value="en" :selected="$page.props?.locale === 'en'">🇺🇸 EN</option>
+                            <option value="ar" :selected="$page.props?.locale === 'ar'">🇸🇦 AR</option>
+                        </select>
+                        <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-500">
+                            <svg class="h-3 w-3 fill-current" viewBox="0 0 20 20"><path d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z"/></svg>
+                        </div>
+                    </div>
+
+                    <NotificationBell />
+
+                    <div class="flex items-center gap-3 pl-4 border-l border-gray-200">
+                        <div class="text-right hidden md:block">
+                            <div class="text-sm font-bold text-gray-800">{{ user.name }}</div>
+                            <div class="text-[10px] text-gray-500 uppercase tracking-wide font-bold">{{ user.department || 'General' }}</div>
+                        </div>
+                        <Link :href="route('logout')" method="post" as="button" class="group relative h-9 w-9 rounded-full bg-gray-100 flex items-center justify-center hover:bg-red-50 transition-colors" title="Logout">
+                             <span class="font-bold text-gray-600 group-hover:text-red-600">
+                                {{ user.name?.charAt(0) || 'U' }}
+                             </span>
+                        </Link>
+                    </div>
+                </div>
+            </header>
+
+            <main class="flex-1 overflow-x-hidden overflow-y-auto relative z-10 scroll-smooth">
+
+                <transition
+                    enter-active-class="transform ease-out duration-300 transition"
+                    enter-from-class="translate-y-2 opacity-0 sm:translate-y-0 sm:translate-x-2"
+                    enter-to-class="translate-y-0 opacity-100 sm:translate-x-0"
+                    leave-active-class="transition ease-in duration-100"
+                    leave-from-class="opacity-100"
+                    leave-to-class="opacity-0"
+                >
+                    <div v-if="showFlash" class="fixed top-20 right-6 z-50 max-w-sm w-full">
+                        <div class="rounded-2xl shadow-2xl p-4 border border-white/50 backdrop-blur-md flex items-start gap-3"
+                             :class="{
+                                 'bg-emerald-50/90 text-emerald-800': flashType === 'success',
+                                 'bg-red-50/90 text-red-800': flashType === 'error',
+                                 'bg-yellow-50/90 text-yellow-800': flashType === 'warning'
+                             }">
+                            <div class="flex-shrink-0">
+                                <ShieldCheckIcon v-if="flashType === 'success'" class="h-6 w-6 text-emerald-500" />
+                                <ExclamationTriangleIcon v-else-if="flashType === 'warning'" class="h-6 w-6 text-yellow-500" />
+                                <XMarkIcon v-else class="h-6 w-6 text-red-500" />
+                            </div>
+                            <div class="flex-1 pt-0.5">
+                                <p class="text-sm font-bold capitalize">{{ flashType }}</p>
+                                <p class="text-sm mt-1 opacity-90">{{ flashMessage }}</p>
+                            </div>
+                            <button @click="showFlash = false" class="text-gray-400 hover:text-gray-600 transition">
+                                <XMarkIcon class="h-5 w-5" />
+                            </button>
+                        </div>
+                    </div>
+                </transition>
+
+                <Transition name="page" mode="out-in" appear>
+                    <div :key="$page.url" class="min-h-full p-6">
+                        <slot />
+                    </div>
+                </Transition>
+            </main>
+        </div>
     </div>
-  </div>
 </template>
+
+<style scoped>
+.cubic-bezier { transition-timing-function: cubic-bezier(0.25, 0.8, 0.25, 1); }
+.nav-item { @apply flex items-center px-4 py-3 my-1 mx-3 rounded-xl text-gray-500 hover:bg-gray-50 hover:text-gray-900 transition-all duration-200 relative overflow-hidden; }
+.nav-item.active { @apply bg-indigo-50 text-indigo-600 font-semibold shadow-sm ring-1 ring-indigo-100; }
+.nav-item .icon { @apply h-6 w-6 flex-shrink-0 transition-colors duration-200; }
+.nav-item.active .icon { @apply text-indigo-600; }
+.nav-item .label { @apply ml-3 whitespace-nowrap text-sm transition-all duration-300; }
+.page-enter-active, .page-leave-active { transition: opacity 0.2s ease, transform 0.2s ease; }
+.page-enter-from { opacity: 0; transform: translateY(10px); }
+.page-leave-to { opacity: 0; transform: translateY(-10px); }
+.scrollbar-hide::-webkit-scrollbar { display: none; }
+.scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+</style>

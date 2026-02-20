@@ -1,10 +1,10 @@
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import Pagination from '@/Components/Pagination.vue';
-import ConfirmationModal from '@/Components/ConfirmationModal.vue';
-import { Head, Link, router, usePage } from '@inertiajs/vue3';
-import { ref, watch, computed } from 'vue';
-import throttle from 'lodash/throttle';
+import { Head, Link, router } from '@inertiajs/vue3';
+import { ref, watch } from 'vue';
+import { MagnifyingGlassIcon, UserPlusIcon, EyeIcon, PencilSquareIcon } from '@heroicons/vue/24/outline';
+import debounce from 'lodash/debounce';
 
 const props = defineProps({
     patients: Object,
@@ -12,90 +12,90 @@ const props = defineProps({
 });
 
 const search = ref(props.filters.search);
-const page = usePage();
-const showSuccessModal = ref(false);
-const successMessage = computed(() => page.props.flash.success);
 
-watch(successMessage, (newValue) => {
-    if (newValue) {
-        showSuccessModal.value = true;
-    }
-});
-
-watch(search, throttle(function (value) {
-    router.get(route('patients.index'), { search: value }, {
-        preserveState: true,
-        replace: true,
-    });
+watch(search, debounce((value) => {
+    router.get(route('patients.index'), { search: value }, { preserveState: true, replace: true });
 }, 300));
 </script>
 
 <template>
-    <Head title="Patient List" />
+    <Head title="Patients" />
 
     <AuthenticatedLayout>
         <template #header>
-            <h2 class="font-semibold text-xl text-gray-800 leading-tight">
-                Patient Management
-            </h2>
+            <h2 class="font-semibold text-xl text-gray-800 leading-tight">Patient Registry</h2>
         </template>
 
-        <div class="py-12">
+        <div class="py-6">
             <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+                <div class="flex flex-col md:flex-row justify-between items-center mb-6 gap-4">
+                    <div class="relative w-full md:w-1/2">
+                        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                            <MagnifyingGlassIcon class="h-5 w-5 text-gray-400" />
+                        </div>
+                        <input v-model="search" type="text" class="block w-full pl-10 border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500" placeholder="Search by Name, UHID, or Phone..." />
+                    </div>
+                    <Link :href="route('patients.create')" class="inline-flex items-center px-4 py-2 bg-blue-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-blue-700 focus:bg-blue-700 active:bg-blue-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition ease-in-out duration-150">
+                        <UserPlusIcon class="h-4 w-4 mr-2" />
+                        Register New Patient
+                    </Link>
+                </div>
+
                 <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
-                    <div class="p-6 bg-white border-b border-gray-200">
-                        <div class="flex justify-between items-center mb-6">
-                            <div class="w-1/2">
-                                <input
-                                    type="text"
-                                    v-model="search"
-                                    placeholder="Search by name or UHID..."
-                                    class="w-full px-4 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
-                                />
-                            </div>
-                            <Link :href="route('patients.create')" class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700">
-                                Register New Patient
-                            </Link>
+                    <div class="p-6 bg-white border-b border-gray-200 overflow-x-auto">
+                        <table class="min-w-full divide-y divide-gray-200">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Patient Info</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">UHID / MRN</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Contact</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Age / Gender</th>
+                                    <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody class="bg-white divide-y divide-gray-200">
+                                <tr v-for="patient in patients.data" :key="patient.id" class="hover:bg-gray-50 transition">
+                                    <td class="px-6 py-4 whitespace-nowrap">
+                                        <div class="flex items-center">
+                                            <div class="flex-shrink-0 h-10 w-10">
+                                                <img class="h-10 w-10 rounded-full object-cover border" :src="patient.photo_url" alt="" />
+                                            </div>
+                                            <div class="ml-4">
+                                                <div class="text-sm font-medium text-gray-900">{{ patient.first_name }} {{ patient.last_name }}</div>
+                                                <div class="text-xs text-gray-500">Reg: {{ new Date(patient.created_at).toLocaleDateString() }}</div>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap">
+                                        <div class="text-sm text-gray-900 font-bold">{{ patient.uhid }}</div>
+                                        <div class="text-xs text-gray-500">{{ patient.mrn || '-' }}</div>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap">
+                                        <div class="text-sm text-gray-900">{{ patient.primary_phone }}</div>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap">
+                                        <span class="text-sm text-gray-900">{{ patient.age_display }}</span>
+                                        <span class="ml-2 px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-gray-100 text-gray-800">
+                                            {{ patient.gender }}
+                                        </span>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                                        <Link :href="route('patients.show', patient.id)" class="text-indigo-600 hover:text-indigo-900 mr-3 inline-flex items-center">
+                                            <EyeIcon class="h-4 w-4 mr-1" /> View
+                                        </Link>
+                                        <Link :href="route('patients.edit', patient.id)" class="text-blue-600 hover:text-blue-900 inline-flex items-center">
+                                            <PencilSquareIcon class="h-4 w-4 mr-1" /> Edit
+                                        </Link>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <div class="mt-4">
+                            <Pagination :links="patients.links" />
                         </div>
-
-                        <div class="overflow-x-auto">
-                            <table class="min-w-full divide-y divide-gray-200">
-                                <thead class="bg-gray-50">
-                                    <tr>
-                                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">UHID</th>
-                                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Full Name</th>
-                                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Age</th>
-                                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Gender</th>
-                                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Phone Number</th>
-                                        <th scope="col" class="relative px-6 py-3">
-                                            <span class="sr-only">Actions</span>
-                                        </th>
-                                    </tr>
-                                </thead>
-                                <tbody class="bg-white divide-y divide-gray-200">
-                                    <tr v-for="patient in patients.data" :key="patient.id">
-                                        <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{{ patient.uhid }}</td>
-                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{{ patient.first_name }} {{ patient.last_name }}</td>
-                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{{ patient.age }} yrs</td>
-                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{{ patient.gender }}</td>
-                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{{ patient.primary_phone }}</td>
-                                        <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                                            <Link :href="route('patients.show', patient.id)" class="text-indigo-600 hover:text-indigo-900">View</Link>
-                                        </td>
-                                    </tr>
-                                    <tr v-if="patients.data.length === 0">
-                                        <td colspan="6" class="px-6 py-4 text-center text-gray-500">No patients found.</td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
-
-                        <Pagination class="mt-6" :links="patients.links" />
-
                     </div>
                 </div>
             </div>
         </div>
-        <ConfirmationModal :show="showSuccessModal" @confirm="showSuccessModal = false" @cancel="showSuccessModal = false" :message="successMessage" title="Success" />
     </AuthenticatedLayout>
 </template>

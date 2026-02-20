@@ -6,7 +6,18 @@ import InvoiceHistoryModal from '@/Components/InvoiceHistoryModal.vue';
 import AbnormalResultsSummary from '@/Components/AbnormalResultsSummary.vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import { ref, computed } from 'vue';
-import { BeakerIcon, HeartIcon, ClipboardDocumentListIcon, ArrowsRightLeftIcon, DocumentTextIcon, FilmIcon } from '@heroicons/vue/24/outline';
+import {
+    BeakerIcon,
+    HeartIcon,
+    ClipboardDocumentListIcon,
+    ArrowsRightLeftIcon,
+    DocumentTextIcon,
+    FilmIcon,
+    PencilIcon,
+    TrashIcon,
+    PrinterIcon,
+    BanknotesIcon
+} from '@heroicons/vue/24/outline';
 
 const props = defineProps({
   patient: Object,
@@ -21,7 +32,7 @@ const safeRoute = (name, ...params) => {
   }
 };
 
-// Modal / toggle state (one toggle per section controls showing history)
+// Modal / toggle state
 const showConfirmModal = ref(false);
 const showPreviousOpNotes = ref(false);
 const showPreviousRadReports = ref(false);
@@ -31,13 +42,15 @@ const showPreviousNursingNotes = ref(false);
 const showPreviousVitals = ref(false);
 const showInvoiceHistoryModal = ref(false);
 
-// Print modal state (from code 2)
+// Print modal state
 const showPrintModal = ref(false);
 const pdfToPrint = ref('');
-const openPrintModal = (labResultId) => {
-  const url = safeRoute('print.lab-result', labResultId);
+
+const openPrintModal = () => {
+  // FIX: Use the correct route for lab review based on patient ID
+  const url = safeRoute('lab.review', props.patient.id);
   if (!url) {
-    console.warn("Route 'print.lab-result' not found. Cannot open print modal.");
+    console.warn("Route 'lab.review' not found. Cannot open print modal.");
     return;
   }
   pdfToPrint.value = url;
@@ -87,6 +100,35 @@ const formatPolicyDate = (startDate, endDate) => {
   return `${formattedStart} to ${formattedEnd} (${monthsRemaining} months remaining)`;
 };
 
+// Display age
+const displayAge = computed(() => {
+  if (props.patient?.age_display) return props.patient.age_display;
+  const dob = props.patient?.date_of_birth;
+  if (!dob) return 'N/A';
+  const b = new Date(dob);
+  const now = new Date();
+  const ms = now - b;
+  if (isNaN(ms) || ms < 0) return 'N/A';
+  const MS_IN_DAY = 1000 * 60 * 60 * 24;
+  const daysFloat = ms / MS_IN_DAY;
+  const days = Math.floor(daysFloat);
+  if (days < 31) return `${days} day${days !== 1 ? 's' : ''}`;
+  const monthsFloat = daysFloat / 30.44;
+  const months = Math.floor(monthsFloat);
+  if (months < 12) return `${months} month${months !== 1 ? 's' : ''}`;
+  const yearsFloat = daysFloat / 365.25;
+  const years = Math.floor(yearsFloat);
+  return `${years} year${years !== 1 ? 's' : ''}`;
+});
+
+// FIX: Computed property to safely get the primary insurance
+const primaryInsurance = computed(() => {
+    if (props.patient.insurance_policies && props.patient.insurance_policies.length > 0) {
+        return props.patient.insurance_policies[0];
+    }
+    return null;
+});
+
 // utility to check recentness (24 hours)
 const MS_24_HOURS = 24 * 60 * 60 * 1000;
 const isWithin24Hours = (dateStr) => {
@@ -95,12 +137,12 @@ const isWithin24Hours = (dateStr) => {
   return (Date.now() - d.getTime()) <= MS_24_HOURS;
 };
 
-// helper to pick a good timestamp for an item (ordered, item created, or report created)
+// helper to pick a good timestamp for an item
 const itemTimestamp = (item) => {
   return item?.ordered_at || item?.created_at || item?.lab_result?.created_at || item?.radiology_report?.created_at || item?.operative_note?.created_at || null;
 };
 
-// --- Computed collections (robust, with fallback sorting) ---
+// --- Computed collections ---
 const allHandovers = computed(() => {
   if (!props.patient?.admissions) return [];
   return props.patient.admissions.flatMap(a => a.shift_handovers || []).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
@@ -121,24 +163,29 @@ const previousVitals = computed(() => allVitals.value.slice(1));
 
 const allLabResults = computed(() => {
   if (!props.patient?.orders) return [];
-  return props.patient.orders.flatMap(o => o.items || []).filter(i => i.lab_result || i.service?.category === 'lab').sort((a, b) => (new Date(itemTimestamp(b)) - new Date(itemTimestamp(a))));
+  return props.patient.orders.flatMap(o => o.items || []).filter(i => i.lab_result || i.service?.category === 'Laboratory').sort((a, b) => (new Date(itemTimestamp(b)) - new Date(itemTimestamp(a))));
 });
 const latestLabResult = computed(() => allLabResults.value[0] || null);
 const previousLabResults = computed(() => allLabResults.value.slice(1));
 
 const allRadReports = computed(() => {
   if (!props.patient?.orders) return [];
-  return props.patient.orders.flatMap(o => o.items || []).filter(i => i.radiology_report || i.service?.category === 'radiology').sort((a, b) => (new Date(itemTimestamp(b)) - new Date(itemTimestamp(a))));
+  return props.patient.orders.flatMap(o => o.items || []).filter(i => i.radiology_report || i.service?.category === 'Radiology').sort((a, b) => (new Date(itemTimestamp(b)) - new Date(itemTimestamp(a))));
 });
 const latestRadReport = computed(() => allRadReports.value[0] || null);
 const previousRadReports = computed(() => allRadReports.value.slice(1));
 
 const allOpNotes = computed(() => {
   if (!props.patient?.orders) return [];
-  return props.patient.orders.flatMap(o => o.items || []).filter(i => i.operative_note || i.service?.category === 'operative').sort((a, b) => (new Date(itemTimestamp(b)) - new Date(itemTimestamp(a))));
+  return props.patient.orders.flatMap(o => o.items || []).filter(i => i.operative_note || i.service?.category === 'Operative').sort((a, b) => (new Date(itemTimestamp(b)) - new Date(itemTimestamp(a))));
 });
 const latestOpNote = computed(() => allOpNotes.value[0] || null);
 const previousOpNotes = computed(() => allOpNotes.value.slice(1));
+
+// FIX: Added computed property for labOrders to ensure safety
+const labOrders = computed(() => {
+  return props.patient?.labOrders || props.patient?.lab_orders || [];
+});
 
 // convenience booleans
 const hasLabResults = computed(() => allLabResults.value.length > 0);
@@ -148,21 +195,13 @@ const hasNursingNotes = computed(() => allNursingNotes.value.length > 0);
 const hasHandovers = computed(() => allHandovers.value.length > 0);
 const hasVitals = computed(() => allVitals.value.length > 0);
 
-// --- "new since last 24 hours" flags for collapsed indicator ---
+// --- "new since last 24 hours" flags ---
 const hasRecentLab = computed(() => allLabResults.value.some(i => isWithin24Hours(itemTimestamp(i))));
 const hasRecentRad = computed(() => allRadReports.value.some(i => isWithin24Hours(itemTimestamp(i))));
 const hasRecentOp = computed(() => allOpNotes.value.some(i => isWithin24Hours(itemTimestamp(i))));
 const hasRecentHandovers = computed(() => allHandovers.value.some(h => isWithin24Hours(h.created_at)));
 const hasRecentNursing = computed(() => allNursingNotes.value.some(n => isWithin24Hours(n.created_at)));
 const hasRecentVitals = computed(() => allVitals.value.some(v => isWithin24Hours(v.created_at)));
-
-// primary address
-const primaryAddress = computed(() => {
-  if (props.patient?.addresses && props.patient.addresses.length > 0) {
-    return props.patient.addresses[0];
-  }
-  return null;
-});
 </script>
 
 <template>
@@ -177,44 +216,54 @@ const primaryAddress = computed(() => {
         </div>
 
         <div class="flex items-center space-x-2">
-          <Link :href="route('patients.edit', patient.id)" class="px-3 py-2 bg-yellow-500 text-white text-sm font-medium rounded-md hover:bg-yellow-600">Edit</Link>
+          <Link :href="route('patients.edit', patient.id)" class="px-3 py-2 bg-yellow-500 text-white text-sm font-medium rounded-md hover:bg-yellow-600 flex items-center">
+            <PencilIcon class="w-4 h-4 mr-2"/> Edit
+          </Link>
+
+          <button @click="openPrintModal()" class="px-3 py-2 bg-gray-600 text-white text-sm font-medium rounded-md hover:bg-gray-700 flex items-center">
+             <PrinterIcon class="w-4 h-4 mr-2"/> Print Lab
+          </button>
+
+          <button @click="showInvoiceHistoryModal = true" class="px-3 py-2 bg-blue-600 text-white text-sm font-medium rounded-md hover:bg-blue-700 flex items-center">
+              <BanknotesIcon class="w-4 h-4 mr-2"/> Invoice History
+          </button>
 
           <a v-if="safeRoute('print.patient', patient.id)" :href="safeRoute('print.patient', patient.id)" target="_blank" class="px-3 py-2 bg-gray-600 text-white text-sm font-medium rounded-md hover:bg-gray-700">Print Profile</a>
 
-          <button @click="showInvoiceHistoryModal = true" class="px-3 py-2 bg-blue-600 text-white text-sm font-medium rounded-md hover:bg-blue-700">Invoice History</button>
-
-          <Link :href="route('patients.index')" class="px-3 py-2 text-sm text-blue-600 hover:underline">Back to Patients</Link>
+          <button @click="showConfirmModal = true" class="px-3 py-2 bg-red-600 text-white text-sm font-medium rounded-md hover:bg-red-700 flex items-center">
+             <TrashIcon class="w-4 h-4 mr-2"/> Delete
+          </button>
         </div>
       </div>
     </template>
 
     <div class="py-12">
       <div class="max-w-7xl mx-auto sm:px-6 lg:px-8 space-y-6">
+
         <div v-if="$page.props.flash && $page.props.flash.success" class="p-4 bg-green-100 text-green-700 rounded">
           {{ $page.props.flash.success }}
         </div>
 
-        <!-- Profile Card -->
+        <!-- Patient Banner -->
         <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
           <div class="p-6 bg-white border-b border-gray-200">
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-              <!-- Left: Avatar + quick identifiers -->
               <div class="flex items-center gap-4">
-                <div class="w-24 h-24 bg-gray-100 rounded-full flex items-center justify-center text-2xl font-semibold text-gray-600">
-                  {{ (patient.first_name || '').charAt(0) }}{{ (patient.last_name || '').charAt(0) }}
+                <div class="w-24 h-24 bg-gray-100 rounded-full flex items-center justify-center text-2xl font-semibold text-gray-600 overflow-hidden">
+                   <img v-if="patient.photo_url" :src="patient.photo_url" class="w-full h-full object-cover" />
+                   <span v-else>{{ (patient.first_name || '').charAt(0) }}{{ (patient.last_name || '').charAt(0) }}</span>
                 </div>
                 <div>
                   <div class="text-lg font-semibold">{{ patient.first_name }} {{ patient.last_name }}</div>
                   <div class="text-sm text-gray-500">UHID: <span class="font-mono">{{ patient.uhid }}</span></div>
-                  <div class="mt-2 flex items-center gap-2">
-                    <span class="text-sm px-2 py-1 bg-gray-100 rounded">Age: {{ patient.age || 'N/A' }}</span>
+                    <div class="mt-2 flex items-center gap-2">
+                    <span class="text-sm px-2 py-1 bg-gray-100 rounded">Age: {{ displayAge }}</span>
                     <span class="text-sm px-2 py-1 bg-gray-100 rounded">Gender: {{ patient.gender || 'N/A' }}</span>
                     <span v-if="hasRecentLab || hasRecentRad || hasRecentNursing || hasRecentVitals" class="text-sm px-2 py-1 bg-red-50 text-red-700 rounded">New updates</span>
                   </div>
                 </div>
               </div>
 
-              <!-- Middle: Summary details -->
               <div class="lg:col-span-1">
                 <h3 class="text-md font-medium text-gray-700 mb-2">Summary</h3>
                 <dl class="grid grid-cols-1 gap-2 text-sm text-gray-700">
@@ -225,24 +274,29 @@ const primaryAddress = computed(() => {
                 </dl>
               </div>
 
-              <!-- Right: Actions & insurance -->
               <div class="lg:col-span-1 space-y-3">
                 <div class="bg-gray-50 p-3 rounded">
                   <div class="text-sm font-medium text-gray-600">Insurance</div>
-                  <div class="text-sm text-gray-800 mt-1">{{ patient.insurance?.provider || 'Not Provided' }}</div>
-                  <div v-if="patient.insurance" class="text-xs text-gray-500 mt-1">{{ formatPolicyDate(patient.insurance.start_date, patient.insurance.end_date) }}</div>
+                  <!-- FIX: Use computed primaryInsurance to avoid null access -->
+                  <div class="text-sm text-gray-800 mt-1">{{ primaryInsurance?.provider?.name || 'Not Provided' }}</div>
+                  <div v-if="primaryInsurance" class="text-xs text-gray-500 mt-1">
+                      #{{ primaryInsurance.policy_number }} <br>
+                      {{ formatPolicyDate(primaryInsurance.start_date, primaryInsurance.end_date) }}
+                  </div>
                 </div>
 
                 <div class="flex gap-2">
-                  <button @click="openPrintModal(patient.latest_lab_id)" class="flex-1 px-3 py-2 bg-gray-600 text-white rounded-md text-sm hover:bg-gray-700">Print Latest Lab</button>
-                  <button @click="showConfirmModal = true" class="px-3 py-2 bg-red-600 text-white rounded-md text-sm hover:bg-red-700">Delete</button>
+                  <button @click="openPrintModal()" class="flex-1 px-3 py-2 bg-gray-600 text-white rounded-md text-sm hover:bg-gray-700">Print Latest Lab</button>
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- Radiology -->
+        <!-- Abnormal Results Section -->
+        <AbnormalResultsSummary :patient-id="patient.id" />
+
+        <!-- Radiology Section -->
         <section class="bg-white overflow-hidden shadow-sm sm:rounded-lg p-4">
           <header class="flex items-center justify-between mb-3 relative">
             <h4 class="flex items-center text-lg font-semibold">
@@ -277,7 +331,7 @@ const primaryAddress = computed(() => {
           <div v-else class="text-center text-gray-500 py-4">No radiology reports found.</div>
         </section>
 
-        <!-- Lab (summary + history) -->
+        <!-- Lab Results Section -->
         <section class="bg-white overflow-hidden shadow-sm sm:rounded-lg p-4">
           <header class="flex items-center justify-between mb-3">
             <h4 class="flex items-center text-lg font-semibold">
@@ -297,7 +351,10 @@ const primaryAddress = computed(() => {
                 <p class="text-sm text-gray-500">{{ formatDateTime(latestLabResult?.lab_result?.created_at || itemTimestamp(latestLabResult)) }}</p>
               </div>
               <div>
-                <p class="text-lg font-mono bg-gray-100 p-2 rounded">{{ latestLabResult?.lab_result?.result_value || 'Pending' }}</p>
+                <p class="text-lg font-mono bg-gray-100 p-2 rounded">
+                    {{ latestLabResult?.lab_result?.result_value || 'Pending' }}
+                    <span class="text-sm text-gray-500 ml-1">{{ latestLabResult?.lab_result?.units }}</span>
+                </p>
                 <p v-if="latestLabResult?.lab_result?.notes" class="text-sm mt-2 whitespace-pre-wrap">{{ latestLabResult.lab_result.notes }}</p>
               </div>
             </div>
@@ -308,7 +365,10 @@ const primaryAddress = computed(() => {
                   <p class="font-medium">{{ item.service?.name || 'Lab Test' }}</p>
                   <p class="text-xs text-gray-500">{{ formatDateTime(item.lab_result?.created_at || itemTimestamp(item)) }}</p>
                 </div>
-                <p class="text-lg font-mono bg-gray-100 p-2 rounded">{{ item.lab_result?.result_value || 'Pending' }}</p>
+                <p class="text-lg font-mono bg-gray-100 p-2 rounded">
+                    {{ item.lab_result?.result_value || 'Pending' }}
+                    <span class="text-xs text-gray-500 ml-1">{{ item.lab_result?.units }}</span>
+                </p>
                 <p v-if="item.lab_result?.notes" class="text-sm mt-2 whitespace-pre-wrap">{{ item.lab_result.notes }}</p>
               </div>
             </div>
@@ -316,52 +376,7 @@ const primaryAddress = computed(() => {
           <div v-else class="text-center text-gray-500 py-4">No lab results found.</div>
         </section>
 
-        <!-- AI Assistant Summary -->
-        <AbnormalResultsSummary :patient-id="patient.id" />
-
-        <!-- Enhanced Lab Results Card: per-order listing with Print button -->
-        <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
-            <div class="p-6 bg-white border-b border-gray-200">
-                <h3 class="flex items-center text-lg font-semibold mb-4">
-                  <DocumentTextIcon class="h-6 w-6 mr-2 text-gray-500" />
-                  Lab Reports
-                </h3>
-                <div v-if="patient.labOrders && patient.labOrders.length > 0" class="space-y-4">
-                    <div v-for="labOrder in patient.labOrders" :key="labOrder.id" class="p-4 border rounded-lg">
-                        <div class="flex justify-between items-center mb-2">
-                            <div>
-                                <p class="font-semibold">Order #{{ labOrder.order_id }}</p>
-                                <p class="text-sm text-gray-500">{{ formatDateTime(labOrder.created_at) }}</p>
-                            </div>
-                            <a :href="route('print.labResult', labOrder.id)" target="_blank" class="px-3 py-1 bg-gray-600 text-white text-xs rounded-md hover:bg-gray-700">
-                                Print Report
-                            </a>
-                        </div>
-                        <table class="w-full text-sm text-left text-gray-500 mt-2">
-                            <thead class="text-xs text-gray-700 uppercase bg-gray-50">
-                                <tr>
-                                    <th scope="col" class="py-3 px-6">Test</th>
-                                    <th scope="col" class="py-3 px-6">Result</th>
-                                    <th scope="col" class="py-3 px-6">Comment</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr v-for="result in labOrder.results" :key="result.id" class="bg-white border-b">
-                                    <td class="py-4 px-6">{{ result.test.name }}</td>
-                                    <td class="py-4 px-6">{{ result.result }}</td>
-                                    <td class="py-4 px-6">{{ result.comment }}</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-                <div v-else class="text-center text-gray-500 py-4">
-                    No lab reports found for this patient.
-                </div>
-            </div>
-        </div>
-
-        <!-- Operative Notes -->
+        <!-- Operative Notes Section -->
         <section class="bg-white overflow-hidden shadow-sm sm:rounded-lg p-4">
           <header class="flex items-center justify-between mb-3">
             <h4 class="flex items-center text-lg font-semibold">
@@ -405,7 +420,7 @@ const primaryAddress = computed(() => {
           <div v-else class="text-center text-gray-500 py-4">No operative notes found.</div>
         </section>
 
-        <!-- Shift Handovers -->
+        <!-- Shift Handovers Section -->
         <section class="bg-white overflow-hidden shadow-sm sm:rounded-lg p-4">
           <header class="flex items-center justify-between mb-3">
             <h4 class="flex items-center text-lg font-semibold">
@@ -440,7 +455,7 @@ const primaryAddress = computed(() => {
           <div v-else class="text-center text-gray-500 py-4">No shift handovers found.</div>
         </section>
 
-        <!-- Nursing Notes -->
+        <!-- Nursing Notes Section -->
         <section class="bg-white overflow-hidden shadow-sm sm:rounded-lg p-4">
           <header class="flex items-center justify-between mb-3">
             <h4 class="flex items-center text-lg font-semibold">
@@ -475,7 +490,7 @@ const primaryAddress = computed(() => {
           <div v-else class="text-center text-gray-500 py-4">No nursing notes found.</div>
         </section>
 
-        <!-- Vitals History -->
+        <!-- Vitals Section -->
         <section class="bg-white overflow-hidden shadow-sm sm:rounded-lg p-4">
           <header class="flex items-center justify-between mb-3">
             <h4 class="flex items-center text-lg font-semibold">
@@ -520,25 +535,36 @@ const primaryAddress = computed(() => {
           <div v-else class="text-center text-gray-500 py-4">No vitals have been recorded.</div>
         </section>
 
-        <!-- Danger zone -->
-        <div class="mt-6 bg-white overflow-hidden shadow-sm sm:rounded-lg">
-          <div class="p-6 border-t border-red-200 bg-red-50">
-            <div class="flex justify-between items-center">
-              <div>
-                <h3 class="text-lg font-semibold text-red-800">Danger Zone</h3>
-                <p class="text-sm text-red-600 mt-1">Deleting a patient record will hide it from view.</p>
-              </div>
-              <button @click="showConfirmModal = true" class="px-4 py-2 bg-red-600 text-white rounded-md hover:bg-red-700">
-                Delete Patient Record
-              </button>
+        <!-- Lab Reports (Summary) -->
+        <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
+            <div class="p-6 bg-white border-b border-gray-200">
+                <h3 class="flex items-center text-lg font-semibold mb-4">
+                  <DocumentTextIcon class="h-6 w-6 mr-2 text-gray-500" />
+                  Lab Reports List
+                </h3>
+                <div v-if="labOrders && labOrders.length > 0" class="space-y-4">
+                    <div v-for="labOrder in labOrders" :key="labOrder.id" class="p-4 border rounded-lg">
+                        <div class="flex justify-between items-center mb-2">
+                            <div>
+                                <p class="font-semibold">Order #{{ labOrder.order_id }}</p>
+                                <p class="text-sm text-gray-500">{{ formatDateTime(labOrder.created_at) }}</p>
+                            </div>
+                            <!-- Safe Route Fix -->
+                            <a v-if="safeRoute('print.lab-result', labOrder.id)" :href="safeRoute('print.lab-result', labOrder.id)" target="_blank" class="px-3 py-1 bg-gray-600 text-white text-xs rounded-md hover:bg-gray-700">
+                                Print Report
+                            </a>
+                        </div>
+                    </div>
+                </div>
+                <div v-else class="text-center text-gray-500 py-4">
+                    No specific lab reports listed.
+                </div>
             </div>
-          </div>
         </div>
 
       </div>
     </div>
 
-    <!-- Print Modal -->
     <PrintModal
       :show="showPrintModal"
       :pdfUrl="pdfToPrint"
@@ -562,10 +588,7 @@ const primaryAddress = computed(() => {
 </template>
 
 <style scoped>
-/* indicator alignment tweaks */
-section header { min-height: 36px; }
-
-/* fade transitions for history areas (used where v-show + transitions may be applied) */
+/* transitions */
 .fade-enter-active, .fade-leave-active {
   transition: opacity 0.3s ease;
 }

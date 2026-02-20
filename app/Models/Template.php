@@ -4,7 +4,6 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Template extends Model
 {
@@ -12,12 +11,22 @@ class Template extends Model
 
     protected $fillable = [
         'name',
-        'type',
+        'type',      // e.g., 'Consultation', 'Surgery', 'Discharge'
+        'fields',    // JSON structure defining the form fields
         'is_active',
     ];
 
-    public function fields(): HasMany
+    protected $casts = [
+        'fields' => 'array', // Automatically convert JSON to PHP Array
+        'is_active' => 'boolean',
+    ];
+
+    /**
+     * Relationships can be added here if needed.
+     * For example, linking templates to specific departments or users.
+     */
+    public function clinicalNotes()
     {
-        return $this->hasMany(TemplateField::class)->orderBy('order');
+        return $this->hasMany(ClinicalNote::class);
     }
 }

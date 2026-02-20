@@ -4,25 +4,22 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class NursingNote extends Model
 {
     use HasFactory;
 
-    protected $fillable = [
-        'admission_id',
-        'nurse_id',
-        'note',
-    ];
+    protected $fillable = ['admission_id', 'nurse_id', 'note'];
 
-    public function admission(): BelongsTo
+    // --- ADD THIS METHOD ---
+    public function user()
     {
-        return $this->belongsTo(Admission::class);
+        // Links the 'nurse_id' column to the 'users' table
+        return $this->belongsTo(User::class, 'nurse_id');
     }
 
-    public function nurse(): BelongsTo
+    public function admission()
     {
-        return $this->belongsTo(User::class, 'nurse_id');
+        return $this->belongsTo(Admission::class);
     }
 }

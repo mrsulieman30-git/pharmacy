@@ -1,6 +1,10 @@
 <script setup>
-import { computed, onMounted, onBeforeUnmount } from 'vue';
+import { computed, onMounted, onBeforeUnmount, ref } from 'vue';
 import { router, Link } from '@inertiajs/vue3';
+import { 
+    CalendarIcon, UserIcon, BanknotesIcon, HeartIcon, ClockIcon, 
+    MapPinIcon, XMarkIcon, ExclamationTriangleIcon 
+} from '@heroicons/vue/24/outline';
 
 const props = defineProps({
   show: { type: Boolean, default: false },
@@ -8,142 +12,196 @@ const props = defineProps({
 });
 const emit = defineEmits(['close']);
 
-// safeRoute helper (prevents Ziggy runtime throws if a route isn't registered)
-const safeRoute = (name, ...params) => {
-  try {
-    return route(name, ...params);
-  } catch (e) {
-    return null;
-  }
-};
+const showCancelConfirmation = ref(false);
+
+const safeRoute = (name, ...params) => { try { return route(name, ...params); } catch (e) { return null; } };
 
 const formattedTime = computed(() => {
-  const t = props.appointment?.appointment_time || props.appointment?.datetime || props.appointment?.time;
+  const t = props.appointment?.appointment_time;
   if (!t) return '';
-  const d = new Date(t);
-  if (isNaN(d)) return '';
-  return d.toLocaleString('en-US', {
-    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit',
-  });
+  return new Date(t).toLocaleString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 });
 
 const statusClass = (status) => {
-  return {
-    Completed: 'bg-green-100 text-green-800',
-    Scheduled: 'bg-blue-100 text-blue-800',
-    Cancelled: 'bg-red-100 text-red-800',
-  }[status] || 'bg-gray-100 text-gray-800';
+  const map = {
+    Completed: 'bg-green-100 text-green-800 border-green-200',
+    Scheduled: 'bg-blue-100 text-blue-800 border-blue-200',
+    Cancelled: 'bg-red-100 text-red-800 border-red-200',
+    'In Progress': 'bg-yellow-100 text-yellow-800 border-yellow-200',
+  };
+  return map[status] || 'bg-gray-100 text-gray-800 border-gray-200';
 };
+
+const billStatus = computed(() => {
+    if (!props.appointment?.bill) return 'No Bill';
+    return props.appointment.bill.status; 
+});
+
+const billClass = computed(() => {
+    if (billStatus.value === 'Paid') return 'bg-green-100 text-green-800';
+    if (billStatus.value === 'Unpaid') return 'bg-red-100 text-red-800';
+    return 'bg-gray-100 text-gray-800';
+});
 
 const updateStatus = (status) => {
   if (!props.appointment?.id) return;
-  const url = safeRoute('appointments.updateStatus', props.appointment.id);
-  if (!url) {
-    console.warn("Route 'appointments.updateStatus' not found. Status update aborted.");
-    return;
-  }
-  router.patch(url, { status }, {
-    preserveScroll: true,
-    onSuccess: () => emit('close'),
+  router.patch(route('appointments.updateStatus', props.appointment.id), { status }, { 
+      preserveScroll: true, 
+      onSuccess: () => {
+          showCancelConfirmation.value = false;
+          emit('close');
+      } 
   });
 };
 
 const generateBill = () => {
   if (!props.appointment?.id) return;
-  // backend route is named 'billing.store' (not 'bills.store')
-  const url = safeRoute('billing.store', props.appointment.id);
-  if (!url) {
-    console.warn("Route 'billing.store' not found. Cannot generate bill.");
-    return;
-  }
-  // optional: confirm before creating a bill
+  const url = safeRoute('billing.store', props.appointment.id); // Adjusted to billing.store based on context
+  if (!url) return;
+  
   if (!confirm('Generate bill for this appointment?')) return;
+  
   router.post(url, {}, {
     preserveScroll: true,
     onSuccess: () => emit('close'),
   });
 };
 
-// Accessibility: close on ESC
-const onKeyDown = (e) => {
-  if (e.key === 'Escape') emit('close');
+const confirmCancel = () => {
+    showCancelConfirmation.value = true;
 };
 
+const abortCancel = () => {
+    showCancelConfirmation.value = false;
+};
+
+const onKeyDown = (e) => { if (e.key === 'Escape') emit('close'); };
 onMounted(() => document.addEventListener('keydown', onKeyDown));
 onBeforeUnmount(() => document.removeEventListener('keydown', onKeyDown));
 </script>
 
 <template>
   <div v-if="show" class="fixed inset-0 z-50 flex items-center justify-center px-4 py-6">
-    <div class="absolute inset-0 bg-black opacity-50" @click="emit('close')" aria-hidden="true"></div>
+    <div class="absolute inset-0 bg-gray-900 bg-opacity-60 backdrop-blur-sm transition-opacity" @click="emit('close')"></div>
 
-    <div
-      role="dialog"
-      aria-modal="true"
-      class="relative z-10 bg-white rounded-lg shadow-xl w-full max-w-2xl mx-auto overflow-hidden"
-    >
-      <header class="flex items-start justify-between p-5 border-b">
-        <div>
-          <h3 class="text-lg font-semibold text-gray-900">Appointment Details</h3>
-          <p class="text-sm text-gray-500 mt-1">Quick actions and appointment info</p>
+    <div class="relative z-10 bg-white rounded-2xl shadow-2xl w-full max-w-2xl mx-auto overflow-hidden transform transition-all scale-100 flex flex-col max-h-[90vh] animate-pop-up">
+      
+      <!-- Header -->
+      <div class="flex items-start justify-between p-6 border-b bg-gray-50 flex-shrink-0">
+        <div class="flex items-center">
+            <div class="h-12 w-12 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center text-xl font-bold mr-4 border border-blue-200 shadow-sm">
+                {{ appointment.patient?.first_name?.charAt(0) }}
+            </div>
+            <div>
+                <h3 class="text-xl font-bold text-gray-900">{{ appointment.patient?.first_name }} {{ appointment.patient?.last_name }}</h3>
+                <p class="text-sm text-gray-500 flex items-center mt-0.5">
+                    <span class="font-mono bg-white border rounded px-1.5 mr-2 text-xs font-bold text-gray-700">{{ appointment.patient?.uhid }}</span>
+                    {{ appointment.patient?.gender }} <span class="mx-1">•</span> {{ appointment.patient?.age_display || 'Unknown Age' }}
+                </p>
+            </div>
         </div>
-
-        <button @click="emit('close')" class="text-gray-400 hover:text-gray-600 text-2xl leading-none" aria-label="Close">&times;</button>
-      </header>
-
-      <div class="p-6">
-        <div v-if="appointment && appointment.id" class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div class="space-y-3">
-            <div>
-              <dt class="text-sm font-medium text-gray-500">Patient</dt>
-              <dd class="mt-1 text-lg text-gray-900 font-semibold">{{ appointment.patient?.first_name }} {{ appointment.patient?.last_name }}</dd>
-            </div>
-
-            <div>
-              <dt class="text-sm font-medium text-gray-500">Clinician</dt>
-              <dd class="mt-1 text-sm text-gray-900">{{ appointment.clinician?.name || appointment.clinician_name || '—' }}</dd>
-            </div>
-
-            <div>
-              <dt class="text-sm font-medium text-gray-500">Date & Time</dt>
-              <dd class="mt-1 text-sm text-gray-900">{{ formattedTime }}</dd>
-            </div>
-          </div>
-
-          <div class="space-y-3">
-            <div>
-              <dt class="text-sm font-medium text-gray-500">Status</dt>
-              <dd class="mt-1">
-                <span :class="`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${statusClass(appointment.status)}`">{{ appointment.status }}</span>
-              </dd>
-            </div>
-
-            <div>
-              <dt class="text-sm font-medium text-gray-500">Reason</dt>
-              <dd class="mt-1 text-sm text-gray-700">{{ appointment.reason || appointment.notes || '—' }}</dd>
-            </div>
-
-            <div v-if="appointment.room || appointment.location" class="text-sm text-gray-600">
-              <div v-if="appointment.room">Room: {{ appointment.room }}</div>
-              <div v-if="appointment.location">Location: {{ appointment.location }}</div>
-            </div>
-          </div>
-        </div>
-
-        <div v-else class="text-center text-gray-500 py-6">No appointment selected.</div>
+        <button @click="emit('close')" class="text-gray-400 hover:text-gray-600 p-2 rounded-full hover:bg-gray-200 transition"><XMarkIcon class="w-6 h-6"/></button>
       </div>
 
-      <footer class="flex items-center justify-between p-4 border-t bg-gray-50">
-        <div class="flex items-center gap-2">
-          <button @click="emit('close')" class="px-4 py-2 bg-white border rounded text-sm">Close</button>
-          <button v-if="appointment.status === 'Scheduled'" @click="updateStatus('Completed')" class="px-4 py-2 bg-green-600 text-white rounded text-sm">Mark Completed</button>
-          <button v-if="appointment.status === 'Scheduled'" @click="updateStatus('Cancelled')" class="px-4 py-2 bg-red-600 text-white rounded text-sm">Cancel</button>
+      <div class="p-6 space-y-6 overflow-y-auto relative">
+        
+        <!-- Status Bar -->
+        <div class="flex flex-wrap gap-4">
+            <div class="flex-1 bg-white border rounded-xl p-3 flex items-center shadow-sm">
+                <div class="p-2 bg-blue-50 rounded-lg mr-3"><ClockIcon class="w-5 h-5 text-blue-600"/></div>
+                <div>
+                    <div class="text-[10px] text-gray-500 uppercase font-bold tracking-wide">Time</div>
+                    <div class="text-sm font-medium text-gray-900">{{ formattedTime }}</div>
+                </div>
+            </div>
+            <div class="flex-1 bg-white border rounded-xl p-3 flex items-center shadow-sm">
+                <div class="p-2 bg-purple-50 rounded-lg mr-3"><UserIcon class="w-5 h-5 text-purple-600"/></div>
+                <div>
+                    <div class="text-[10px] text-gray-500 uppercase font-bold tracking-wide">Doctor</div>
+                    <div class="text-sm font-medium text-gray-900">{{ appointment.clinician?.name || 'Unassigned' }}</div>
+                </div>
+            </div>
         </div>
 
-        <div class="flex items-center gap-2">
-          <Link v-if="appointment.status === 'Scheduled' && safeRoute('consultation.create', appointment.id)" :href="safeRoute('consultation.create', appointment.id)" class="px-4 py-2 bg-indigo-600 text-white rounded text-sm">Start Consultation</Link>
-          <Link v-if="appointment.status === 'Scheduled' && safeRoute('appointments.vitals.create', appointment.id)" :href="safeRoute('appointments.vitals.create', appointment.id)" class="px-4 py-2 bg-blue-600 text-white rounded text-sm">Record Vitals</Link>
-          <button v-if="appointment.status === 'Completed' && appointment.id" @click="generateBill" class="px-4 py-2 bg-purple-600 text-white rounded text-sm">Generate Bill</button>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <!-- Details -->
+            <div class="space-y-4">
+                <div>
+                    <h4 class="text-sm font-bold text-gray-900 mb-2 uppercase tracking-wide">Visit Details</h4>
+                    <div class="bg-gray-50 rounded-xl p-4 border border-gray-100">
+                        <div class="mb-3">
+                            <span class="text-xs text-gray-500 block mb-1">Status</span>
+                            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold border" :class="statusClass(appointment.status)">{{ appointment.status }}</span>
+                        </div>
+                        <div>
+                            <span class="text-xs text-gray-500 block mb-1">Reason for Visit</span>
+                            <p class="text-sm text-gray-800 leading-relaxed">{{ appointment.reason_for_visit || 'No reason provided.' }}</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Financial & Vitals -->
+            <div class="space-y-4">
+                <div>
+                    <h4 class="text-sm font-bold text-gray-900 mb-2 uppercase tracking-wide">Financial</h4>
+                    <div class="flex items-center justify-between bg-white border rounded-xl p-3 shadow-sm">
+                        <div class="flex items-center">
+                            <BanknotesIcon class="w-5 h-5 text-gray-400 mr-2"/>
+                            <span class="text-sm text-gray-600">Bill Status</span>
+                        </div>
+                        <span class="px-2.5 py-0.5 text-xs font-bold rounded-md uppercase" :class="billClass">{{ billStatus }}</span>
+                    </div>
+                </div>
+                
+                <!-- Vitals Mini Preview (If data exists) -->
+                 <div v-if="appointment.patient?.vitals?.length > 0">
+                    <h4 class="text-sm font-bold text-gray-900 mb-2 uppercase tracking-wide">Latest Vitals</h4>
+                    <div class="bg-rose-50 border border-rose-100 rounded-xl p-3 flex items-center justify-between">
+                        <div class="flex items-center text-rose-800">
+                            <HeartIcon class="w-5 h-5 mr-2"/>
+                            <span class="text-sm font-bold">{{ appointment.patient.vitals[0].bp_systolic }}/{{ appointment.patient.vitals[0].bp_diastolic }}</span>
+                        </div>
+                        <span class="text-xs font-bold text-rose-600 bg-rose-100 px-2 py-0.5 rounded">{{ appointment.patient.vitals[0].heart_rate }} BPM</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Cancellation Overlay -->
+        <div v-if="showCancelConfirmation" class="absolute inset-0 bg-white/95 backdrop-blur-sm z-20 flex flex-col items-center justify-center p-6 animate-fade-in">
+            <div class="bg-red-50 p-4 rounded-full mb-4">
+                <ExclamationTriangleIcon class="w-8 h-8 text-red-600"/>
+            </div>
+            <h3 class="text-xl font-bold text-gray-900 mb-2">Cancel Appointment?</h3>
+            <p class="text-sm text-gray-500 text-center max-w-xs mb-8">
+                Are you sure you want to cancel this appointment? This action cannot be undone.
+            </p>
+            <div class="flex gap-3 w-full max-w-xs">
+                <button @click="abortCancel" class="flex-1 px-4 py-2 bg-white border border-gray-300 rounded-lg text-gray-700 font-bold hover:bg-gray-50 transition">
+                    No, Keep It
+                </button>
+                <button @click="updateStatus('Cancelled')" class="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg font-bold hover:bg-red-700 shadow-lg transition transform hover:-translate-y-0.5">
+                    Yes, Cancel
+                </button>
+            </div>
+        </div>
+
+      </div>
+
+      <footer class="flex flex-col sm:flex-row items-center justify-between p-4 border-t bg-gray-50 gap-3 flex-shrink-0">
+        <button @click="emit('close')" class="w-full sm:w-auto px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium hover:bg-gray-50 transition text-gray-700">Close</button>
+        
+        <div class="flex gap-2 w-full sm:w-auto" v-if="!showCancelConfirmation">
+            <button v-if="appointment.status === 'Scheduled'" @click="confirmCancel" class="flex-1 sm:flex-none px-4 py-2 bg-white border border-red-200 text-red-600 rounded-lg text-sm font-bold hover:bg-red-50 transition">Cancel</button>
+            
+            <Link v-if="appointment.status === 'Scheduled'" :href="safeRoute('consultation.create', appointment.id)" class="flex-1 sm:flex-none px-5 py-2 bg-indigo-600 text-white rounded-lg text-sm font-bold hover:bg-indigo-700 shadow-md transition flex justify-center items-center">
+                Start Consult
+            </Link>
+            
+            <button v-if="appointment.status === 'Scheduled'" @click="updateStatus('Completed')" class="flex-1 sm:flex-none px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-bold hover:bg-green-700 shadow-md transition">Mark Done</button>
+            
+            <button v-if="appointment.status === 'Completed' && appointment.id" @click="generateBill" class="flex-1 sm:flex-none px-4 py-2 bg-purple-600 text-white rounded-lg text-sm font-bold hover:bg-purple-700 shadow-md transition">Generate Bill</button>
         </div>
       </footer>
     </div>
@@ -151,5 +209,19 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeyDown));
 </template>
 
 <style scoped>
-/* subtle improvements */
+@keyframes pop-up {
+    0% { opacity: 0; transform: scale(0.9) translateY(10px); }
+    100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+.animate-pop-up {
+    animation: pop-up 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+}
+
+@keyframes fade-in {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-in {
+    animation: fade-in 0.2s ease-out forwards;
+}
 </style>

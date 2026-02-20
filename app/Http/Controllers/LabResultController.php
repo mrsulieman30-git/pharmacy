@@ -37,11 +37,16 @@ class LabResultController extends Controller
 
         if (isset($validated['result_numeric'])) {
             $resultValue = (float) $validated['result_numeric'];
-            $matchingRange = $service->referenceRanges->first(function ($range) use ($patient) {
-                return $patient->age >= $range->age_min
-                    && $patient->age <= $range->age_max
-                    && ($range->gender === 'All' || $range->gender === $patient->gender);
-            });
+
+            // Find matching range based on age/gender
+            $matchingRange = null;
+            if ($service->referenceRanges) {
+                 $matchingRange = $service->referenceRanges->first(function ($range) use ($patient) {
+                    return $patient->age >= $range->age_min
+                        && $patient->age <= $range->age_max
+                        && ($range->gender === 'All' || $range->gender === $patient->gender);
+                });
+            }
 
             if ($matchingRange) {
                 $referenceRangeText = "{$matchingRange->range_low} - {$matchingRange->range_high}";
@@ -78,7 +83,7 @@ class LabResultController extends Controller
     /**
      * Verify a lab result.
      */
-    public function verify(Request $request, LabResult $labResult)
+    public function verifyResult(Request $request, LabResult $labResult)
     {
         DB::transaction(function () use ($labResult) {
             $labResult->update([
@@ -89,6 +94,29 @@ class LabResultController extends Controller
             $labResult->orderItem->update(['status' => 'Completed']);
         });
 
-        return redirect()->route('lab.index')->with('success', 'Result verified successfully.');
+        return back()->with('success', 'Result verified successfully.');
+    }
+
+    /**
+     * Reject a lab result (Return to processing/collected status).
+     */
+    public function rejectResult(Request $request, LabResult $labResult)
+    {
+        $validated = $request->validate([
+            'reason' => 'nullable|string'
+        ]);
+
+        DB::transaction(function () use ($labResult, $validated) {
+            // Log rejection notes if you have an audit trail or notes field
+            // $labResult->update(['notes' => $labResult->notes . "\nREJECTED: " . $validated['reason']]);
+
+            // Delete the bad result so it can be re-entered
+            $labResult->delete();
+
+            // Revert status to 'Sample Collected' so it appears in Entry queue again
+            $labResult->orderItem->update(['status' => 'Sample Collected']);
+        });
+
+        return back()->with('warning', 'Result rejected and sent back for re-entry.');
     }
 }

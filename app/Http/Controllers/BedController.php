@@ -14,14 +14,21 @@ class BedController extends Controller
      */
     public function index(): Response
     {
-        // Eager load the current admission and the patient's details for occupied beds
         $beds = Bed::with(['currentAdmission.patient'])
             ->orderBy('ward')
             ->orderBy('bed_number')
             ->get();
 
+        $stats = [
+            'total_beds' => $beds->count(),
+            'occupied' => $beds->where('status', 'Occupied')->count(),
+            'maintenance' => $beds->where('status', 'Maintenance')->count(),
+        ];
+
         return Inertia::render('IPD/Index', [
             'bedsByWard' => $beds->groupBy('ward'),
+            'stats' => $stats
         ]);
     }
+
 }

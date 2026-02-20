@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HemeLab Pro: Ultra Edition</title>
+
+    <!-- LIBRARIES -->
+    <script async src="https://unpkg.com/es-module-shims@1.6.3/dist/es-module-shims.js"></script>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.150.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.150.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+
+    <style>
+        body { margin: 0; overflow: hidden; background: #0b0f19; color: white; font-family: 'Segoe UI', Roboto, sans-serif; user-select: none; }
+
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+
+        /* SIDEBAR */
+        #sidebar {
+            pointer-events: auto; width: 360px; height: 100%; background: rgba(15, 23, 42, 0.90);
+            backdrop-filter: blur(10px); border-right: 1px solid rgba(255,255,255,0.1);
+            padding: 25px; display: flex; flex-direction: column; gap: 20px; box-sizing: border-box;
+            box-shadow: 10px 0 30px rgba(0,0,0,0.5);
+        }
+
+        h1 { margin: 0; background: linear-gradient(90deg, #38bdf8, #818cf8); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font-size: 1.8rem; font-weight: 800; letter-spacing: -1px; }
+        .section-title { font-size: 0.75rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 1.5px; font-weight: 700; margin-bottom: 5px; }
+
+        .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+        .btn {
+            background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.1); color: #cbd5e1;
+            padding: 10px 0; border-radius: 6px; cursor: pointer; transition: all 0.2s ease; font-weight: 600; text-align: center; font-size: 0.9rem;
+        }
+        .btn:hover { background: rgba(255,255,255,0.1); transform: translateY(-1px); }
+        .btn.active-p { background: #0ea5e9; color: white; border-color: #0ea5e9; box-shadow: 0 0 15px rgba(14, 165, 233, 0.4); }
+        .btn.active-d { background: #ef4444; color: white; border-color: #ef4444; box-shadow: 0 0 15px rgba(239, 68, 68, 0.4); }
+
+        .action-btn {
+            padding: 16px; border: none; border-radius: 8px; color: white; font-weight: 700; cursor: pointer; width: 100%;
+            text-transform: uppercase; letter-spacing: 1px; font-size: 0.9rem; transition: transform 0.1s;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+        }
+        .action-btn:active { transform: scale(0.98); }
+        .btn-primary { background: linear-gradient(135deg, #3b82f6, #2563eb); }
+        .btn-manual { background: linear-gradient(135deg, #8b5cf6, #6d28d9); }
+        .btn-danger { background: linear-gradient(135deg, #ef4444, #b91c1c); display: none; }
+        .action-btn:disabled { background: #334155; opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
+
+        /* LOG BOX */
+        #log-box {
+            font-family: 'Consolas', monospace; font-size: 0.85rem; color: #64748b;
+            background: rgba(0,0,0,0.3); padding: 10px; border-radius: 6px; border-left: 3px solid #3b82f6;
+            min-height: 40px; display: flex; align-items: center;
+        }
+
+        /* OVERLAYS */
+        #instruction-overlay {
+            position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(5px);
+            padding: 10px 25px; border-radius: 30px; border: 1px solid rgba(255,255,255,0.2);
+            font-size: 1rem; color: #e2e8f0; pointer-events: none; display: none;
+        }
+
+        #cent-panel {
+            pointer-events: auto; position: absolute; bottom: 40px; left: 50%; transform: translateX(-50%);
+            background: rgba(15, 23, 42, 0.95); padding: 25px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.1);
+            display: none; flex-direction: column; align-items: center; gap: 15px;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.5); backdrop-filter: blur(10px);
+        }
+        #rpm-display {
+            background: #000; color: #22c55e; font-family: 'Courier New', monospace; font-size: 2.5rem;
+            padding: 5px 30px; border: 4px inset #333; border-radius: 6px; text-shadow: 0 0 10px rgba(34, 197, 94, 0.5);
+            min-width: 140px; text-align: center;
+        }
+        .controls-row { display: flex; gap: 15px; align-items: center; }
+        .ctrl-btn {
+            width: 50px; height: 50px; border-radius: 50%; border: none; background: #334155; color: white;
+            cursor: pointer; font-size: 1.5rem; transition: background 0.2s;
+        }
+        .ctrl-btn:hover { background: #475569; }
+        #spin-btn { background: #eab308; color: black; border: none; padding: 12px 40px; border-radius: 30px; font-weight: 800; cursor: pointer; text-transform: uppercase; }
+        #spin-btn:hover { background: #facc15; box-shadow: 0 0 20px rgba(234, 179, 8, 0.4); }
+
+        #reset-btn {
+            background: #ef4444; color: white; border: none; padding: 10px 20px; border-radius: 20px;
+            font-weight: bold; cursor: pointer; display: none; margin-top: 10px;
+        }
+
+        #microscope-view {
+            pointer-events: auto; position: absolute; top: 30px; right: 30px; width: 320px; height: 320px;
+            background: black; border-radius: 50%; border: 8px solid #1e293b; overflow: hidden;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.5); display: none;
+        }
+        #micro-label { position: absolute; bottom: 20px; width: 100%; text-align: center; color: rgba(255,255,255,0.5); font-weight: bold; font-size: 0.8rem; pointer-events: none; }
+
+    </style>
+</head>
+<body>
+
+    <div id="ui-layer">
+        <div id="sidebar">
+            <h1>HemeLab Ultra</h1>
+
+            <div class="section-title">1. Patient Serum</div>
+            <div class="grid" id="p-grid"></div>
+
+            <div class="section-title">2. Donor RBCs</div>
+            <div class="grid" id="d-grid"></div>
+
+            <div id="log-box">Select samples to initialize system.</div>
+
+            <button id="prep-btn" class="action-btn btn-primary" disabled>Auto-Prepare (IS)</button>
+            <button id="manual-btn" class="action-btn btn-manual" style="display:none;">Manual Wash Mode</button>
+        </div>
+
+        <div id="instruction-overlay">Drag Saline to Tube &middot; Balance Rotor &middot; Spin</div>
+
+        <div id="cent-panel">
+            <div class="section-title">Centrifuge RPM</div>
+            <div id="rpm-display">3500</div>
+            <div class="controls-row">
+                <button class="ctrl-btn" id="rpm-down">-</button>
+                <button class="ctrl-btn" id="rpm-up">+</button>
+            </div>
+            <button id="spin-btn">Start Cycle</button>
+            <button id="reset-btn">RESET ROTOR</button>
+        </div>
+
+        <div id="microscope-view">
+            <canvas id="micro-canvas"></canvas>
+            <div id="micro-label">Microscope (400x)</div>
+        </div>
+    </div>
+
+    <canvas id="gl"></canvas>
+
+<script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // =========================================================================
+    // 1. APP STATE & LOGIC
+    // =========================================================================
+    const state = {
+        p: null, d: null, rpm: 3500, phase: 'IDLE',
+        holding: null, // Object currently being dragged
+        rotorSlots: [null, null, null, null, null, null],
+        lidOpen: false,
+        sampleColor: 0xaa0000 // Default red
+    };
+
+    // DOM Elements
+    const dom = {
+        log: document.getElementById('log-box'),
+        prepBtn: document.getElementById('prep-btn'),
+        manualBtn: document.getElementById('manual-btn'),
+        centPanel: document.getElementById('cent-panel'),
+        rpmDisplay: document.getElementById('rpm-display'),
+        overlay: document.getElementById('instruction-overlay'),
+        micro: document.getElementById('microscope-view'),
+        resetBtn: document.getElementById('reset-btn'),
+        spinBtn: document.getElementById('spin-btn')
+    };
+
+    // UI Initialization
+    const types = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+
+    function createGrid(id, type) {
+        const p = document.getElementById(id);
+        types.forEach(t => {
+            const b = document.createElement('div');
+            b.className = 'btn'; b.innerText = t;
+            b.onclick = () => selectSample(type, t, b);
+            p.appendChild(b);
+        });
+    }
+    createGrid('p-grid', 'p');
+    createGrid('d-grid', 'd');
+
+    function selectSample(type, val, btn) {
+        if(state.phase !== 'IDLE') return;
+        state[type] = val;
+
+        // Visual toggle
+        const gridId = type === 'p' ? 'p-grid' : 'd-grid';
+        const cls = type === 'p' ? 'active-p' : 'active-d';
+        document.querySelectorAll(`#${gridId} .btn`).forEach(b => b.classList.remove(cls));
+        btn.classList.add(cls);
+
+        if(type === 'p') {
+            state.sampleColor = 0xffcc00; // Serum Yellow
+            animDropper(0xffcc00);
+        } else {
+            state.sampleColor = 0xef4444; // Blood Red
+            animDropper(0xef4444);
+        }
+
+        if(state.p && state.d) {
+            dom.prepBtn.disabled = false;
+            dom.log.innerText = "Samples ready. Click Auto-Prepare.";
+        }
+    }
+
+    // Button Listeners
+    dom.prepBtn.onclick = () => runAutoSequence();
+    dom.manualBtn.onclick = () => startManualMode();
+    document.getElementById('rpm-up').onclick = () => adjRPM(500);
+    document.getElementById('rpm-down').onclick = () => adjRPM(-500);
+    dom.spinBtn.onclick = () => spinCentrifuge();
+    dom.resetBtn.onclick = () => resetCentrifugePosture();
+
+    function adjRPM(delta) {
+        state.rpm = Math.max(0, Math.min(10000, state.rpm + delta));
+        dom.rpmDisplay.innerText = state.rpm;
+    }
+
+    // =========================================================================
+    // 2. THREE.JS ENGINE SETUP
+    // =========================================================================
+    const canvas = document.getElementById('gl');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b0f19);
+    scene.fog = new THREE.FogExp2(0x0b0f19, 0.015);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth/window.innerHeight, 0.1, 100);
+    camera.position.set(0, 25, 40);
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 5, 0);
+    controls.enableDamping = true;
+
+    // Lighting
+    const ambi = new THREE.AmbientLight(0xffffff, 0.4);
+    scene.add(ambi);
+
+    const spot = new THREE.SpotLight(0xffffff, 1.5);
+    spot.position.set(20, 50, 20);
+    spot.castShadow = true;
+    spot.shadow.bias = -0.0001;
+    scene.add(spot);
+
+    const blueRim = new THREE.PointLight(0x3b82f6, 2, 50);
+    blueRim.position.set(-20, 10, -20);
+    scene.add(blueRim);
+
+    // =========================================================================
+    // 3. ASSET GENERATION
+    // =========================================================================
+
+    // Materials
+    const matGlass = new THREE.MeshPhysicalMaterial({
+        color: 0xffffff, transmission: 1.0, opacity: 1, roughness: 0, metalness: 0,
+        thickness: 1, ior: 1.5, side: THREE.DoubleSide
+    });
+    const matMetal = new THREE.MeshStandardMaterial({color: 0x475569, roughness: 0.3, metalness: 0.8});
+    const matPlastic = new THREE.MeshStandardMaterial({color: 0x1e293b, roughness: 0.6});
+    const matLiquidBase = new THREE.MeshPhysicalMaterial({color: 0xffffff, transmission: 0.8, thickness: 0.5});
+    const matLiquidClear = new THREE.MeshPhysicalMaterial({color: 0xaecce8, transmission: 0.9, thickness: 0.5});
+
+    // --- Lab Bench ---
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(100, 2, 80), new THREE.MeshStandardMaterial({color: 0x0f172a, roughness: 0.8}));
+    bench.position.y = -1;
+    bench.receiveShadow = true;
+    scene.add(bench);
+
+    // --- Sample Tube (Initial Empty) ---
+    const tubeGroup = new THREE.Group();
+    tubeGroup.userData = { type: 'sample', slot: null, home: new THREE.Vector3(-10, 3.5, 8) };
+    const tGeo = new THREE.CylinderGeometry(1, 1, 7, 32);
+    const tMesh = new THREE.Mesh(tGeo, matGlass); tMesh.castShadow = true;
+
+    // Create unique liquid material for this tube so we can change its color
+    const liqMat = matLiquidBase.clone();
+    liqMat.color.setHex(0xffffff); // Start neutral
+    const lMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.1, 32), liqMat);
+    lMesh.position.y = -3.4; // Start very low/empty
+    lMesh.scale.y = 0.1; // Start empty
+    lMesh.name = "liquid";
+
+    tubeGroup.add(tMesh, lMesh);
+    tubeGroup.position.copy(tubeGroup.userData.home);
+    scene.add(tubeGroup);
+
+    // --- Balance Tube ---
+    const balGroup = tubeGroup.clone();
+    balGroup.userData = { type: 'balance', slot: null, home: new THREE.Vector3(-6, 3.5, 8) };
+    // Balance tube has water, so distinct material
+    balGroup.children[1].material = matLiquidClear;
+    balGroup.children[1].scale.y = 30; // Pre-filled
+    balGroup.children[1].position.y = -1.5;
+    balGroup.position.copy(balGroup.userData.home);
+    scene.add(balGroup);
+
+    // --- Saline Bottle ---
+    const salineGroup = new THREE.Group();
+    const sBody = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 8, 32), matPlastic);
+    const sNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 2, 32), matPlastic); sNeck.position.y = 5;
+    const sCap = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 32), new THREE.MeshStandardMaterial({color: 0x3b82f6})); sCap.position.y = 6;
+    const sLabel = new THREE.Mesh(new THREE.PlaneGeometry(3, 4), new THREE.MeshBasicMaterial({color:0xffffff}));
+    sLabel.position.set(0, 0, 2.6);
+    salineGroup.add(sBody, sNeck, sCap, sLabel);
+    salineGroup.position.set(-18, 4, 5);
+    salineGroup.userData = { type: 'saline', home: new THREE.Vector3(-18, 4, 5) };
+    scene.add(salineGroup);
+
+    // --- Centrifuge ---
+    const centGroup = new THREE.Group();
+    const cBase = new THREE.Mesh(new THREE.CylinderGeometry(10, 11, 6, 64), matMetal); cBase.castShadow = true; cBase.receiveShadow = true;
+    const cLip = new THREE.Mesh(new THREE.TorusGeometry(10, 0.5, 16, 64), matMetal); cLip.rotation.x = Math.PI/2; cLip.position.y = 3;
+    const cInterior = new THREE.Mesh(new THREE.CylinderGeometry(9.5, 9.5, 5, 32), new THREE.MeshStandardMaterial({color: 0x111111})); cInterior.position.y = 0.5;
+
+    const rotor = new THREE.Group();
+    const rBase = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 2, 32), new THREE.MeshStandardMaterial({color: 0x334155}));
+    rotor.add(rBase);
+
+    // Slots (Hitboxes for detection)
+    const slotPos = [];
+    for(let i=0; i<6; i++) {
+        let ang = (i / 6) * Math.PI * 2;
+        let x = Math.cos(ang) * 5;
+        let z = Math.sin(ang) * 5;
+        slotPos.push({x, z, ang});
+
+        let slotMesh = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 3.5, 16), new THREE.MeshBasicMaterial({color: 0x000000}));
+        slotMesh.position.set(x, 1, z);
+        slotMesh.userData = { index: i, type: 'slot' };
+        rotor.add(slotMesh);
+
+        // Label
+        let lbl = new THREE.Mesh(new THREE.SphereGeometry(0.4), new THREE.MeshBasicMaterial({color: 0x38bdf8}));
+        lbl.position.set(x*1.3, 2, z*1.3);
+        rotor.add(lbl);
+    }
+    centGroup.add(cBase, cLip, cInterior, rotor);
+
+    // Lid (Interactive)
+    const lidGroup = new THREE.Group();
+    const lidMesh = new THREE.Mesh(new THREE.CylinderGeometry(10.5, 10.5, 0.5, 64), matMetal);
+    lidMesh.position.set(0, 0, 10);
+    lidGroup.add(lidMesh);
+    lidGroup.position.set(0, 3.5, -10); // Hinge
+    lidGroup.userData = { type: 'lid' };
+    centGroup.add(lidGroup);
+
+    centGroup.position.set(12, 3, 0);
+    scene.add(centGroup);
+
+    // --- High Fidelity Hand (Composite) ---
+    const handGroup = new THREE.Group();
+    const matGlove = new THREE.MeshPhongMaterial({color: 0x60a5fa, shininess: 80}); // Blue Latex
+
+    // Palm
+    const palm = new THREE.Mesh(new THREE.BoxGeometry(3.5, 1, 4), matGlove);
+
+    // Fingers (Jointed)
+    function createFinger(len, zPos) {
+        const f = new THREE.Group();
+        const ph1 = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, len/2, 4, 8), matGlove);
+        ph1.rotation.x = Math.PI/2; ph1.position.z = -len/4;
+        const knuck = new THREE.Mesh(new THREE.SphereGeometry(0.36), matGlove);
+        knuck.position.z = -len/2;
+        const ph2 = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, len/2, 4, 8), matGlove);
+        ph2.rotation.x = Math.PI/2; ph2.position.z = -len*0.75;
+        f.add(ph1, knuck, ph2);
+        f.position.set(-1.8, 0, zPos);
+        return f;
+    }
+
+    for(let i=0; i<4; i++) palm.add(createFinger(3, -1.5 + i));
+
+    // Thumb
+    const thumb = new THREE.Group();
+    const th1 = new THREE.Mesh(new THREE.CapsuleGeometry(0.4, 1.5, 4, 8), matGlove);
+    th1.rotation.z = -Math.PI/4; th1.position.set(1, 0, 1);
+    thumb.add(th1);
+    thumb.position.set(1.5, 0, 2);
+    palm.add(thumb);
+
+    handGroup.add(palm);
+    handGroup.position.set(-50, 10, 0); // Hide initially
+    scene.add(handGroup);
+
+    // Dropper
+    const dropper = new THREE.Group();
+    const dGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 5), matGlass);
+    const dBulb = new THREE.Mesh(new THREE.CapsuleGeometry(0.5, 1.5, 4, 8), new THREE.MeshStandardMaterial({color: 0x222222}));
+    dBulb.position.y = 3;
+    dropper.add(dGlass, dBulb);
+    dropper.position.set(0, 50, 0);
+    scene.add(dropper);
+
+
+    // =========================================================================
+    // 4. ANIMATION & SEQUENCING (GSAP)
+    // =========================================================================
+
+    function animDropper(hexColor) {
+        const targetPos = tubeGroup.position.clone();
+
+        gsap.timeline()
+            .to(dropper.position, {x: targetPos.x, y: targetPos.y + 8, z: targetPos.z, duration: 1})
+            .call(() => {
+                // Drop animation
+                const drop = new THREE.Mesh(new THREE.SphereGeometry(0.3), new THREE.MeshBasicMaterial({color: hexColor}));
+                drop.position.copy(dropper.position); drop.position.y -= 2.5;
+                scene.add(drop);
+                gsap.to(drop.position, {y: targetPos.y + 2, duration: 0.5, onComplete: () => {
+                    scene.remove(drop);
+                    // Fill liquid logic - update specific material
+                    const l = tubeGroup.getObjectByName('liquid');
+                    l.material.color.setHex(hexColor);
+                    // Fill up
+                    gsap.to(l.scale, {y: 15, duration: 0.5});
+                    gsap.to(l.position, {y: l.position.y + 0.5, duration: 0.5});
+                }});
+            })
+            .to(dropper.position, {y: 50, duration: 1, delay: 0.5});
+    }
+
+    // AUTOMATED SEQUENCE
+    window.runAutoSequence = function() {
+        state.phase = 'AUTO_PREP';
+        dom.prepBtn.disabled = true;
+        dom.log.innerText = "Auto-Preparing Samples...";
+
+        const tl = gsap.timeline();
+
+        // 1. Hand Grabs Tube
+        tl.to(handGroup.position, {x: tubeGroup.position.x - 2, y: tubeGroup.position.y, z: tubeGroup.position.z, duration: 1.5})
+          .call(() => handGroup.attach(tubeGroup))
+        // 2. Open Lid
+          .to(lidGroup.rotation, {x: -Math.PI/1.6, duration: 1}, "<")
+        // 3. Place Tube in Slot 0
+          .to(handGroup.position, {x: 12, y: 10, z: 0, duration: 1.5})
+          .to(handGroup.position, {y: 6, duration: 0.5})
+          .call(() => {
+              rotor.attach(tubeGroup);
+              tubeGroup.position.set(5, 2, 0);
+              state.rotorSlots[0] = 'sample';
+          })
+        // 4. Hand Leaves
+          .to(handGroup.position, {x: -30, y: 10, duration: 1})
+        // 5. Magic Balance Tube (Auto)
+          .call(() => {
+              dom.log.innerText = "System auto-balancing...";
+              balGroup.visible = true;
+              rotor.attach(balGroup);
+              balGroup.position.set(-5, 2, 0);
+              state.rotorSlots[3] = 'balance';
+          })
+        // 6. Close Lid
+          .to(lidGroup.rotation, {x: 0, duration: 1, delay: 0.5})
+          .call(() => {
+              dom.centPanel.style.display = 'flex';
+              dom.log.innerText = "Auto-Prep Complete. Spin IS phase.";
+          });
+    };
+
+    // MANUAL MODE START
+    window.startManualMode = function() {
+        state.phase = 'MANUAL_WASH';
+        dom.manualBtn.style.display = 'none';
+        dom.centPanel.style.display = 'none';
+        dom.micro.style.display = 'none';
+        dom.overlay.style.display = 'block';
+        dom.log.innerText = "MANUAL MODE: Drag Saline, Fill Tube, Balance Rotor.";
+
+        resetSceneForManual();
+    };
+
+    function resetSceneForManual() {
+        // Teleport everything to bench
+        scene.attach(tubeGroup);
+        tubeGroup.position.copy(tubeGroup.userData.home);
+        tubeGroup.rotation.set(0,0,0);
+        state.rotorSlots[0] = null;
+
+        scene.attach(balGroup);
+        balGroup.position.copy(balGroup.userData.home);
+        balGroup.rotation.set(0,0,0);
+        balGroup.visible = true;
+        state.rotorSlots[3] = null;
+        state.rotorSlots = [null, null, null, null, null, null]; // Clear all
+
+        gsap.to(lidGroup.rotation, {x: 0, duration: 1});
+        state.lidOpen = false;
+
+        // Reset liquid level for washing simulation
+        const l = tubeGroup.getObjectByName('liquid');
+        l.scale.y = 1;
+        l.position.y = -3.4; // Low level
+        l.material.color.setHex(state.sampleColor); // keep color but reduce amount
+    }
+
+    // =========================================================================
+    // 5. INTERACTION ENGINE (RAYCASTER DRAG)
+    // =========================================================================
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+    const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -5);
+
+    window.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+
+    function getIntersects(event) {
+        mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+        mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+        raycaster.setFromCamera(mouse, camera);
+
+        // Include rotor children (tubes in slots)
+        const objects = [salineGroup, tubeGroup, balGroup, lidGroup.children[0]];
+        return raycaster.intersectObjects(objects, true);
+    }
+
+    function onMouseDown(e) {
+        if(state.phase !== 'MANUAL_WASH') return;
+
+        const intersects = getIntersects(e);
+        if(intersects.length > 0) {
+            controls.enabled = false;
+            const obj = getRootGroup(intersects[0].object);
+
+            if(obj === lidGroup) {
+                toggleLid();
+                return;
+            }
+
+            if(obj) {
+                state.holding = obj;
+
+                // If picking up from rotor slot, detach first
+                if(obj.parent === rotor) {
+                    const worldPos = new THREE.Vector3();
+                    obj.getWorldPosition(worldPos);
+                    scene.attach(obj); // Temp attach to scene
+                    obj.position.copy(worldPos);
+                    obj.rotation.set(0,0,0);
+                    removeFromSlots(obj);
+                }
+
+                // Attach Hand Visual
+                handGroup.position.copy(obj.position);
+                handGroup.rotation.set(0,0,0);
+                handGroup.visible = true;
+                handGroup.attach(obj);
+
+                if(obj === salineGroup) gsap.to(handGroup.rotation, {z: -Math.PI/4, duration: 0.2});
+            }
+        }
+    }
+
+    function onMouseMove(e) {
+        if(!state.holding) return;
+
+        mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+        mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+        raycaster.setFromCamera(mouse, camera);
+
+        const target = new THREE.Vector3();
+        raycaster.ray.intersectPlane(dragPlane, target);
+
+        if(target) {
+            gsap.to(handGroup.position, {x: target.x, z: target.z, duration: 0.1});
+        }
+    }
+
+    function onMouseUp(e) {
+        if(!state.holding) {
+            controls.enabled = true;
+            return;
+        }
+
+        const obj = state.holding;
+
+        // Logic check based on what we are holding
+        if(obj === salineGroup) {
+            const dist = handGroup.position.distanceTo(tubeGroup.position);
+            if(dist < 5 && tubeGroup.parent === scene) {
+                pourSaline();
+            }
+            scene.attach(salineGroup);
+            gsap.to(salineGroup.position, {x: -18, y: 4, z: 5, duration: 0.5});
+            gsap.to(salineGroup.rotation, {z: 0, duration: 0.5});
+        }
+        else if(obj === tubeGroup || obj === balGroup) {
+            const dist = handGroup.position.distanceTo(centGroup.position);
+            if(dist < 10 && state.lidOpen) {
+                snapToSlot(obj);
+            } else {
+                scene.attach(obj);
+                gsap.to(obj.position, {
+                    x: obj.userData.home.x, y: obj.userData.home.y, z: obj.userData.home.z, duration: 0.5
+                });
+                removeFromSlots(obj);
+            }
+        }
+
+        state.holding = null;
+        handGroup.visible = false;
+        controls.enabled = true;
+    }
+
+    // UTILS
+    function getRootGroup(mesh) {
+        let curr = mesh;
+        while(curr.parent && curr.parent.type !== 'Scene') {
+            if(curr === salineGroup || curr === tubeGroup || curr === balGroup || curr === lidGroup) return curr;
+            curr = curr.parent;
+        }
+        return curr === salineGroup || curr === tubeGroup || curr === balGroup || curr === lidGroup ? curr : null;
+    }
+
+    function toggleLid() {
+        if(state.lidOpen) {
+            gsap.to(lidGroup.rotation, {x: 0, duration: 1});
+            state.lidOpen = false;
+            dom.centPanel.style.display = 'flex';
+        } else {
+            gsap.to(lidGroup.rotation, {x: -Math.PI/1.6, duration: 1});
+            state.lidOpen = true;
+            dom.centPanel.style.display = 'none';
+        }
+    }
+
+    function pourSaline() {
+        const l = tubeGroup.getObjectByName('liquid');
+        l.material.color.setHex(0xaecce8);
+        gsap.to(l.scale, {y: 20, duration: 1});
+        gsap.to(l.position, {y: -2, duration: 1});
+        dom.log.innerText = "Saline poured. Tube Filled.";
+    }
+
+    function snapToSlot(obj) {
+        // Find nearest slot
+        let minDist = 999;
+        let slotIdx = -1;
+
+        // Calculate hand position relative to rotor center logic
+        // Easier: distance from hand to specific slot world positions
+        // We know slots are at radius 5
+        const handPos = handGroup.position;
+        const centPos = centGroup.position; // (12, 3, 0)
+
+        // Iterate 6 slots to find closest angle
+        for(let i=0; i<6; i++) {
+            let ang = (i / 6) * Math.PI * 2;
+            let sx = centPos.x + Math.cos(ang) * 5;
+            let sz = centPos.z + Math.sin(ang) * 5;
+            let d = Math.sqrt(Math.pow(handPos.x - sx, 2) + Math.pow(handPos.z - sz, 2));
+            if(d < minDist) {
+                minDist = d;
+                slotIdx = i;
+            }
+        }
+
+        // Attach
+        rotor.attach(obj);
+        // Calculate local pos based on index
+        let ang = (slotIdx / 6) * Math.PI * 2;
+        obj.position.set(Math.cos(ang)*5, 2, Math.sin(ang)*5);
+        obj.rotation.set(0,0,0);
+
+        removeFromSlots(obj);
+        state.rotorSlots[slotIdx] = obj.userData.type;
+        dom.log.innerText = `${obj.userData.type} placed in Slot ${slotIdx}`;
+    }
+
+    function removeFromSlots(obj) {
+        const type = obj.userData.type;
+        state.rotorSlots.forEach((s, i) => {
+            if(s === type) state.rotorSlots[i] = null;
+        });
+    }
+
+    // =========================================================================
+    // 6. PHYSICS & SIMULATION
+    // =========================================================================
+
+    window.spinCentrifuge = function() {
+        if(state.lidOpen) {
+            dom.log.innerText = "ERROR: Close Lid first!";
+            return;
+        }
+
+        dom.centPanel.style.display = 'none';
+        dom.resetBtn.style.display = 'none';
+
+        // CHECK IMBALANCE: Standard logic is opposites match
+        // 0-3, 1-4, 2-5
+        let balanced = true;
+        for(let i=0; i<3; i++) {
+            const hasA = !!state.rotorSlots[i];
+            const hasB = !!state.rotorSlots[i+3];
+            if(hasA !== hasB) balanced = false;
+        }
+
+        if(!balanced) {
+            triggerDisaster();
+            return;
+        }
+
+        // Success Spin
+        dom.log.innerText = `Spinning at ${state.rpm} RPM...`;
+        const dur = 4;
+        gsap.to(rotor.rotation, {y: rotor.rotation.y + Math.PI * 20, duration: dur, ease: "power2.inOut"});
+        gsap.to(camera.position, {y: 25.5, duration: 0.1, yoyo: true, repeat: 20});
+
+        setTimeout(() => {
+            dom.log.innerText = "Cycle Complete.";
+            dom.manualBtn.style.display = 'block';
+            showResults();
+        }, dur * 1000);
+    };
+
+    function triggerDisaster() {
+        dom.log.innerText = "IMBALANCE! Rotor Crash!";
+        dom.log.style.color = 'red';
+
+        const tl = gsap.timeline();
+        tl.to(centGroup.position, {x: "+=2", duration: 0.05, yoyo: true, repeat: 10})
+          .to(centGroup.rotation, {z: Math.PI/4, duration: 0.5}) // Tilt, not full flip
+          .call(() => {
+              dom.spinBtn.style.display = 'none';
+              dom.resetBtn.style.display = 'block';
+              dom.centPanel.style.display = 'flex';
+          });
+    }
+
+    window.resetCentrifugePosture = function() {
+        gsap.to(centGroup.rotation, {z: 0, duration: 1, ease: "power2.out"});
+        gsap.to(centGroup.position, {x: 12, duration: 1});
+        dom.log.innerText = "Rotor Reset. Please re-balance tubes.";
+        dom.log.style.color = '#64748b';
+        dom.resetBtn.style.display = 'none';
+        dom.spinBtn.style.display = 'block';
+    };
+
+    // =========================================================================
+    // 7. MICROSCOPE (Secondary Render)
+    // =========================================================================
+    const mCanvas = document.getElementById('micro-canvas');
+    const mRenderer = new THREE.WebGLRenderer({canvas: mCanvas});
+    mRenderer.setSize(320, 320);
+    const mScene = new THREE.Scene();
+    mScene.background = new THREE.Color(0x000000);
+    const mCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+    mCam.position.z = 20;
+    const mLight = new THREE.PointLight(0xffffff, 1); mLight.position.set(5,5,10); mScene.add(mLight);
+
+    let cells = [];
+
+    function showResults() {
+        dom.micro.style.display = 'block';
+        cells.forEach(c => mScene.remove(c)); cells = [];
+
+        const geo = new THREE.TorusGeometry(0.5, 0.2, 8, 16);
+        const mat = new THREE.MeshPhongMaterial({color: 0xff0000});
+
+        for(let i=0; i<50; i++) {
+            let c = new THREE.Mesh(geo, mat);
+            c.position.set((Math.random()-0.5)*20, (Math.random()-0.5)*20, 0);
+            c.rotation.set(Math.random(), Math.random(), 0);
+            c.userData = { vel: new THREE.Vector3((Math.random()-0.5)*0.05, (Math.random()-0.5)*0.05, 0) };
+            mScene.add(c);
+            cells.push(c);
+        }
+    }
+
+    function renderLoop() {
+        requestAnimationFrame(renderLoop);
+        renderer.render(scene, camera);
+        controls.update();
+
+        if(dom.micro.style.display === 'block') {
+            cells.forEach(c => {
+                c.position.add(c.userData.vel);
+                c.rotation.x += 0.02;
+            });
+            mRenderer.render(mScene, mCam);
+        }
+    }
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth/window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    renderLoop();
+
+</script>
+</body>
+</html>

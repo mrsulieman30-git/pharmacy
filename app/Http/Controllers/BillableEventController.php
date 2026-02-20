@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Bill;
 use App\Models\BillableEvent;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -29,7 +32,7 @@ class BillableEventController extends Controller
             'status' => 'Pending',
         ]);
 
-        return redirect()->back()->with('success', 'Billable event created successfully.');
+        return redirect()->back()->with('success', 'Billable event queued.');
     }
 
     public function generateBill(Request $request)
@@ -39,34 +42,34 @@ class BillableEventController extends Controller
             'event_ids.*' => 'required|integer|exists:billable_events,id',
         ]);
 
-        $events = BillableEvent::find($validated['event_ids']);
+        $events = BillableEvent::with(['service', 'patient'])->find($validated['event_ids']);
+
+        if ($events->isEmpty()) return back();
+
         $patientId = $events->first()->patient_id;
 
-        // Ensure all events are for the same patient
-        foreach ($events as $event) {
-            if ($event->patient_id !== $patientId) {
-                return redirect()->back()->with('error', 'All events must be for the same patient.');
-            }
+        // Validate same patient
+        if ($events->pluck('patient_id')->unique()->count() > 1) {
+            return redirect()->back()->with('error', 'All events must belong to the same patient.');
         }
 
-        $bill = Bill::create([
-            'patient_id' => $patientId,
-            'total_amount' => 0,
-            'status' => 'Unpaid',
-        ]);
-
-        foreach ($events as $event) {
-            $bill->items()->create([
-                'service_id' => $event->service_id,
-                'quantity' => 1,
-                'unit_price' => $event->service->price,
-                'total_price' => $event->service->price,
+        DB::transaction(function () use ($patientId, $events) {
+            // Create New Bill
+            $bill = Bill::create([
+                'patient_id' => $patientId,
+                'status' => 'Unpaid',
+                'created_by_user_id' => Auth::id()
             ]);
-            $event->update(['status' => 'Billed', 'bill_id' => $bill->id]);
-        }
 
-        $bill->update(['total_amount' => $bill->items->sum('total_price')]);
+            foreach ($events as $event) {
+                // Use Smart Logic for insurance calculation
+                $bill->addService($event->service);
 
-        return redirect()->back()->with('success', 'Bill generated successfully.');
+                // Mark event as billed
+                $event->update(['status' => 'Billed', 'bill_id' => $bill->id]);
+            }
+        });
+
+        return redirect()->back()->with('success', 'Bill generated from events successfully.');
     }
 }

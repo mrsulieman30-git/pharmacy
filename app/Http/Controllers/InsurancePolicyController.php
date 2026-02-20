@@ -11,9 +11,6 @@ use Inertia\Response;
 
 class InsurancePolicyController extends Controller
 {
-    /**
-     * Show the form for creating a new resource.
-     */
     public function create(Request $request): Response
     {
         $request->validate(['patient_id' => 'required|exists:patients,id']);
@@ -24,9 +21,6 @@ class InsurancePolicyController extends Controller
         ]);
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
     public function store(Request $request)
     {
         $validated = $request->validate([
@@ -38,14 +32,18 @@ class InsurancePolicyController extends Controller
             'end_date' => 'required|date|after_or_equal:start_date',
         ]);
 
+        // Auto-set is_primary if it's the first policy
+        $hasPrimary = InsurancePolicy::where('patient_id', $validated['patient_id'])
+            ->where('is_primary', true)
+            ->exists();
+
+        $validated['is_primary'] = !$hasPrimary;
+
         InsurancePolicy::create($validated);
 
         return redirect()->route('patients.show', $validated['patient_id'])->with('success', 'Insurance policy added successfully.');
     }
 
-    /**
-     * Show the form for editing the specified resource.
-     */
     public function edit(InsurancePolicy $insurancePolicy): Response
     {
         $insurancePolicy->load('patient');
@@ -55,9 +53,6 @@ class InsurancePolicyController extends Controller
         ]);
     }
 
-    /**
-     * Update the specified resource in storage.
-     */
     public function update(Request $request, InsurancePolicy $insurancePolicy)
     {
         $validated = $request->validate([
@@ -66,16 +61,21 @@ class InsurancePolicyController extends Controller
             'group_number' => 'nullable|string|max:255',
             'start_date' => 'required|date',
             'end_date' => 'required|date|after_or_equal:start_date',
+            'is_primary' => 'boolean' // Allow manual toggle
         ]);
+
+        // If setting to primary, unset others
+        if (isset($validated['is_primary']) && $validated['is_primary']) {
+            InsurancePolicy::where('patient_id', $insurancePolicy->patient_id)
+                ->where('id', '!=', $insurancePolicy->id)
+                ->update(['is_primary' => false]);
+        }
 
         $insurancePolicy->update($validated);
 
         return redirect()->route('patients.show', $insurancePolicy->patient_id)->with('success', 'Insurance policy updated successfully.');
     }
 
-    /**
-     * Remove the specified resource from storage.
-     */
     public function destroy(InsurancePolicy $insurancePolicy)
     {
         $patientId = $insurancePolicy->patient_id;

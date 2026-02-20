@@ -1,120 +1,244 @@
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import { Head, Link, useForm } from '@inertiajs/vue3';
-import { ref, watch } from 'vue';
+import { ref } from 'vue';
+import {
+    UserIcon,
+    BriefcaseIcon,
+    CameraIcon,
+    CheckBadgeIcon,
+    ArrowLeftIcon,
+    KeyIcon
+} from '@heroicons/vue/24/solid';
+import InputError from '@/Components/InputError.vue';
 
 const props = defineProps({
-    user: Object,
+    user: Object
 });
 
-// A list of common medical specialities
-const medicalSpecialities = [
-    'Cardiology', 'Dermatology', 'Endocrinology', 'Gastroenterology',
-    'Hematology', 'Infectious Disease', 'Nephrology', 'Neurology',
-    'Oncology', 'Pediatrics', 'Psychiatry', 'Pulmonology', 'Radiology',
-    'Rheumatology', 'General Surgery', 'Orthopedic Surgery',
-];
-
+// We use POST with _method: 'PUT' to handle file uploads correctly in Laravel
 const form = useForm({
+    _method: 'PUT',
     name: props.user.name,
     email: props.user.email,
     role: props.user.role,
     speciality: props.user.speciality,
+    consultation_fee: props.user.consultation_fee,
+    photo: null,
     password: '',
     password_confirmation: '',
+    // HR Fields
+    employment_type: props.user.employment_type,
+    compensation_type: props.user.compensation_type,
+    fixed_salary: props.user.fixed_salary,
+    commission_percentage: props.user.commission_percentage,
+    shift_rate: props.user.shift_rate,
+    salary_due_day: props.user.salary_due_day,
 });
 
-// A ref to manage the dropdown selection
-const selectedSpeciality = ref('');
-// A ref for the custom speciality input
-const customSpecialityInput = ref('');
+const previewPhoto = ref(props.user.photo_url);
 
-// Check if the user's current speciality is in our pre-defined list
-if (props.user.speciality && medicalSpecialities.includes(props.user.speciality)) {
-    selectedSpeciality.value = props.user.speciality;
-} else if (props.user.speciality) {
-    selectedSpeciality.value = 'Other';
-    customSpecialityInput.value = props.user.speciality;
-}
-
-// Watch for changes in the dropdown and update the main form data
-watch(selectedSpeciality, (newValue) => {
-    if (newValue !== 'Other') {
-        form.speciality = newValue;
-        customSpecialityInput.value = '';
-    } else {
-        form.speciality = customSpecialityInput.value;
+const handlePhoto = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+        form.photo = file;
+        previewPhoto.value = URL.createObjectURL(file);
     }
-});
-
-watch(customSpecialityInput, (newValue) => {
-    if (selectedSpeciality.value === 'Other') {
-        form.speciality = newValue;
-    }
-});
-
-
-const roles = ['admin', 'clinician', 'clerk', 'lab', 'pharmacy', 'radiology', 'patient', 'nurse', 'ot_manager'];
+};
 
 const submit = () => {
-    form.put(route('users.update', props.user.id));
+    form.post(route('users.update', props.user.id), {
+        forceFormData: true,
+        preserveScroll: true,
+    });
 };
 </script>
+
 <template>
-    <Head title="Edit User" />
+    <Head title="Edit Profile" />
+
     <AuthenticatedLayout>
-        <template #header>
-            <h2 class="font-semibold text-xl text-gray-800 leading-tight">Edit User: {{ user.name }}</h2>
-        </template>
-        <div class="py-12">
-            <div class="max-w-2xl mx-auto sm:px-6 lg:px-8">
-                <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
-                    <div class="p-6 bg-white border-b border-gray-200">
-                        <form @submit.prevent="submit">
-                            <div class="space-y-4">
-                                <div>
-                                    <label for="name" class="block font-medium text-sm text-gray-700">Name</label>
-                                    <input id="name" type="text" v-model="form.name" class="block mt-1 w-full rounded-md" required>
-                                </div>
-                                <div>
-                                    <label for="email" class="block font-medium text-sm text-gray-700">Email</label>
-                                    <input id="email" type="email" v-model="form.email" class="block mt-1 w-full rounded-md" required>
-                                </div>
-                                <div>
-                                    <label for="role" class="block font-medium text-sm text-gray-700">Role</label>
-                                    <select id="role" v-model="form.role" class="block mt-1 w-full rounded-md" required>
-                                        <option v-for="role in roles" :key="role" :value="role">{{ role.toUpperCase() }}</option>
-                                    </select>
-                                </div>
-                                <div v-if="['clinician', 'nurse', 'lab', 'radiology', 'ot_manager', 'pharmacy'].includes(form.role)">
-                                    <label for="speciality" class="block font-medium text-sm text-gray-700">Speciality</label>
-                                    <select id="speciality" v-model="selectedSpeciality" class="block mt-1 w-full rounded-md">
-                                        <option value="">None</option>
-                                        <option v-for="speciality in medicalSpecialities" :key="speciality" :value="speciality">{{ speciality }}</option>
-                                        <option value="Other">Other...</option>
-                                    </select>
-                                    <input v-if="selectedSpeciality === 'Other'" id="custom_speciality" type="text" v-model="customSpecialityInput" class="block mt-2 w-full rounded-md" placeholder="Please specify speciality">
-                                </div>
-                                <div class="border-t pt-4">
-                                    <p class="text-sm text-gray-600">Leave password fields blank to keep the current password.</p>
-                                </div>
-                                <div>
-                                    <label for="password" class="block font-medium text-sm text-gray-700">New Password</label>
-                                    <input id="password" type="password" v-model="form.password" class="block mt-1 w-full rounded-md">
-                                </div>
-                                <div>
-                                    <label for="password_confirmation" class="block font-medium text-sm text-gray-700">Confirm New Password</label>
-                                    <input id="password_confirmation" type="password" v-model="form.password_confirmation" class="block mt-1 w-full rounded-md">
-                                </div>
-                            </div>
-                            <div class="flex items-center justify-end mt-6">
-                                <Link :href="route('users.index')" class="text-sm text-gray-600 hover:underline">Cancel</Link>
-                                <button type="submit" :disabled="form.processing" class="ml-4 px-4 py-2 bg-green-600 text-white rounded-md">Update User</button>
-                            </div>
-                        </form>
+        <div class="min-h-screen bg-[#F8FAFC] p-6 lg:p-10 flex justify-center font-sans">
+            <div class="w-full max-w-5xl">
+
+                <div class="flex items-center justify-between mb-8">
+                    <div class="flex items-center gap-4">
+                        <Link :href="route('users.index')" class="p-2 bg-white rounded-xl shadow-sm border border-slate-200 hover:bg-slate-50 transition text-slate-500">
+                            <ArrowLeftIcon class="w-5 h-5"/>
+                        </Link>
+                        <div>
+                            <h1 class="text-3xl font-black text-slate-800 tracking-tight">Edit Profile</h1>
+                            <p class="text-slate-500 font-medium">Update details for {{ user.name }}</p>
+                        </div>
                     </div>
+                    <Link :href="route('users.index')" class="text-sm font-bold text-slate-400 hover:text-slate-600 transition">Cancel</Link>
                 </div>
+
+                <form @submit.prevent="submit" class="bg-white rounded-3xl shadow-[0_20px_50px_rgba(8,_112,_184,_0.07)] border border-slate-100 overflow-hidden">
+
+                    <div class="p-8 lg:p-10 grid grid-cols-1 lg:grid-cols-12 gap-10">
+
+                        <div class="lg:col-span-4 flex flex-col items-center text-center space-y-6 border-b lg:border-b-0 lg:border-r border-slate-100 pb-8 lg:pb-0 lg:pr-8">
+
+                            <div class="relative group">
+                                <div class="w-48 h-48 rounded-full p-1 border-4 border-slate-50 shadow-xl overflow-hidden bg-slate-100 relative">
+                                    <img :src="previewPhoto" class="w-full h-full object-cover rounded-full" />
+                                    <div class="absolute inset-0 bg-black/30 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+                                        <CameraIcon class="w-10 h-10 text-white"/>
+                                    </div>
+                                </div>
+                                <input type="file" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" @change="handlePhoto" accept="image/*">
+                                <div class="absolute bottom-2 right-4 bg-blue-600 text-white p-2.5 rounded-xl shadow-lg pointer-events-none">
+                                    <CameraIcon class="w-5 h-5"/>
+                                </div>
+                            </div>
+
+                            <div class="w-full space-y-4">
+                                <div>
+                                    <label class="label">System Role</label>
+                                    <select v-model="form.role" class="input-field text-center font-black text-slate-700 bg-slate-50 border-transparent focus:bg-white">
+                                        <option value="admin">Administrator</option>
+                                        <option value="doctor">Doctor</option>
+                                        <option value="nurse">Nurse</option>
+                                        <option value="pharmacy">Pharmacist</option>
+                                        <option value="lab">Lab Technician</option>
+                                        <option value="radiology">Radiologist</option>
+                                        <option value="clerk">Front Desk</option>
+                                        <option value="ot_manager">OT Manager</option>
+                                    </select>
+                                    <InputError :message="form.errors.role" class="mt-1" />
+                                </div>
+
+                                <p class="text-xs text-slate-400 px-4">
+                                    Changing the role updates permissions immediately. Ensure the user is logged out before major changes.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="lg:col-span-8 space-y-8">
+
+                            <div class="space-y-4">
+                                <h3 class="text-lg font-black text-slate-800 flex items-center gap-2">
+                                    <UserIcon class="w-5 h-5 text-blue-500"/> Personal Information
+                                </h3>
+
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                                    <div>
+                                        <label class="label">Full Name</label>
+                                        <input v-model="form.name" type="text" class="input-field" required>
+                                        <InputError :message="form.errors.name" class="mt-1" />
+                                    </div>
+                                    <div>
+                                        <label class="label">Email Address</label>
+                                        <input v-model="form.email" type="email" class="input-field" required>
+                                        <InputError :message="form.errors.email" class="mt-1" />
+                                    </div>
+                                </div>
+
+                                <div v-if="['doctor', 'clinician'].includes(form.role)" class="grid grid-cols-1 md:grid-cols-2 gap-5 bg-indigo-50/50 p-5 rounded-2xl border border-indigo-100 mt-4">
+                                    <div>
+                                        <label class="label text-indigo-900">Medical Speciality</label>
+                                        <input v-model="form.speciality" type="text" class="input-field bg-white border-indigo-200 focus:border-indigo-500" placeholder="e.g. Cardiology">
+                                    </div>
+                                    <div>
+                                        <label class="label text-indigo-900">Consultation Fee ($)</label>
+                                        <input v-model="form.consultation_fee" type="number" step="0.01" class="input-field bg-white border-indigo-200 focus:border-indigo-500" placeholder="0.00">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <hr class="border-slate-100">
+
+                            <div class="space-y-4">
+                                <h3 class="text-lg font-black text-slate-800 flex items-center gap-2">
+                                    <BriefcaseIcon class="w-5 h-5 text-amber-500"/> HR & Compensation
+                                </h3>
+
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                                    <div>
+                                        <label class="label">Employment Type</label>
+                                        <select v-model="form.employment_type" class="input-field">
+                                            <option>Full-time</option><option>Part-time</option><option>Contract</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="label">Compensation Model</label>
+                                        <select v-model="form.compensation_type" class="input-field">
+                                            <option>Salary</option><option>Commission</option><option>Salary + Commission</option><option>Per Shift</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+                                    <div v-if="form.compensation_type.includes('Salary')">
+                                        <label class="label">Monthly Salary</label>
+                                        <div class="relative">
+                                            <span class="absolute left-3 top-3 text-slate-400 text-sm font-bold">$</span>
+                                            <input v-model="form.fixed_salary" type="number" class="input-field pl-7">
+                                        </div>
+                                    </div>
+                                    <div v-if="form.compensation_type.includes('Commission')">
+                                        <label class="label">Commission %</label>
+                                        <div class="relative">
+                                            <input v-model="form.commission_percentage" type="number" step="0.1" class="input-field pr-8">
+                                            <span class="absolute right-3 top-3 text-slate-400 text-sm font-bold">%</span>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <label class="label">Salary Due Day</label>
+                                        <input v-model="form.salary_due_day" type="number" min="1" max="31" class="input-field" placeholder="Day (1-31)">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <hr class="border-slate-100">
+
+                            <div class="space-y-4">
+                                <h3 class="text-lg font-black text-slate-800 flex items-center gap-2">
+                                    <KeyIcon class="w-5 h-5 text-slate-400"/> Security
+                                </h3>
+                                <div class="bg-slate-50 p-5 rounded-2xl border border-slate-100">
+                                    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                                        <div>
+                                            <label class="label">New Password</label>
+                                            <input v-model="form.password" type="password" class="input-field bg-white" placeholder="Leave blank to keep current">
+                                            <InputError :message="form.errors.password" class="mt-1" />
+                                        </div>
+                                        <div>
+                                            <label class="label">Confirm New Password</label>
+                                            <input v-model="form.password_confirmation" type="password" class="input-field bg-white" placeholder="Retype password">
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                        </div>
+                    </div>
+
+                    <div class="px-10 py-6 bg-slate-50 border-t border-slate-100 flex justify-end gap-4">
+                        <Link :href="route('users.index')" class="px-6 py-3 rounded-xl font-bold text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition">
+                            Cancel
+                        </Link>
+                        <button @click="submit" :disabled="form.processing" class="px-8 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold shadow-lg shadow-blue-500/30 flex items-center transition-all transform active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed">
+                            <CheckBadgeIcon class="w-5 h-5 mr-2"/> Save Changes
+                        </button>
+                    </div>
+
+                </form>
             </div>
         </div>
     </AuthenticatedLayout>
 </template>
+
+<style scoped>
+.label {
+    @apply block text-xs font-bold text-slate-400 uppercase mb-1.5 ml-1 tracking-wide;
+}
+.input-field {
+    @apply w-full rounded-xl border-slate-200 focus:border-blue-500 focus:ring-blue-500 bg-white font-semibold text-slate-700 shadow-sm transition-all py-2.5;
+}
+/* Ensure disabled state looks correct */
+select.input-field {
+    @apply pr-8;
+}
+</style>

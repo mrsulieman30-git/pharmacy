@@ -25,7 +25,6 @@ class Admission extends Model
 
     public function patient(): BelongsTo { return $this->belongsTo(Patient::class); }
     public function bed(): BelongsTo { return $this->belongsTo(Bed::class); }
-    public function admittingDoctor(): BelongsTo { return $this->belongsTo(User::class, 'admitting_doctor_id'); }
     public function medicationAdministrations(): HasMany { return $this->hasMany(MedicationAdministration::class)->orderBy('scheduled_time'); }
     public function nursingNotes(): HasMany { return $this->hasMany(NursingNote::class)->latest(); }
     public function carePlan(): HasOne { return $this->hasOne(CarePlan::class); }
@@ -41,4 +40,8 @@ class Admission extends Model
     {
         return $this->hasMany(ShiftHandover::class)->latest();
     }
+    public function admittingDoctor()
+{
+    return $this->belongsTo(User::class, 'admitting_doctor_id');
+}
 }

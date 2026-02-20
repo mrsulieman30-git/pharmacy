@@ -3,23 +3,81 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
-
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 
 class LabTest extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['is_panel', 'specimen_type', 'specimen_volume', 'turnaround_time', 'methodology'];
     protected $table = 'lab_tests';
 
+    protected $fillable = [
+        'service_id', // Added: Required for linking to Billing Service
+        'name',
+        'code',
+        'description',
+        'specimen_type',
+        'tube_type',
+        'tube_color',
+        'alternative_tube_type',
+        'alternative_tube_color',
+        'units',
+        'result_type',
+        'result_config',
+        'reference_ranges', // JSON Column for history/backup
+        'is_panel',
+        'is_pregnancy_test',
+        'template_layout',
+        'price',
+    ];
+
+    protected $casts = [
+        'is_panel' => 'boolean',
+        'is_pregnancy_test' => 'boolean',
+        'result_config' => 'array',
+        'reference_ranges' => 'array', // Added: Cast JSON column to array
+    ];
+
+    // --- Relationships ---
+
+    /**
+     * Link to the Billing Service entity.
+     */
+    public function service()
+    {
+        return $this->belongsTo(Service::class);
+    }
+
+    /**
+     * Ranges for this test (stored in child table).
+     */
+    public function referenceRanges()
+    {
+        return $this->hasMany(ReferenceRange::class);
+    }
+
+    /**
+     * Components if this is a Panel (e.g. CBC -> RBC, WBC).
+     */
+    public function tests()
+    {
+        return $this->belongsToMany(LabTest::class, 'lab_test_panel', 'panel_id', 'test_id')
+                    ->withTimestamps();
+    }
+
+    /**
+     * Panels that contain this test.
+     */
     public function panels()
     {
         return $this->belongsToMany(LabTest::class, 'lab_test_panel', 'test_id', 'panel_id');
     }
 
-    public function tests()
+    /**
+     * Predefined comments for results.
+     */
+    public function comments()
     {
-        return $this->belongsToMany(LabTest::class, 'lab_test_panel', 'panel_id', 'test_id');
+        return $this->hasMany(LabComment::class);
     }
 }

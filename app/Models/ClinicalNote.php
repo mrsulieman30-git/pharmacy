@@ -4,8 +4,6 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ClinicalNote extends Model
 {
@@ -14,34 +12,41 @@ class ClinicalNote extends Model
     protected $fillable = [
         'appointment_id',
         'patient_id',
-        'clinician_id',
+        'clinician_id', // Fixed: Added to allow saving
+        'user_id',      // Fixed: Added to allow saving
         'template_id',
-        'notes_content',
         'provisional_diagnosis',
-        'final_diagnosis',
-        'provisional_diagnosis_code_id', // <-- Add this
-        'final_diagnosis_code_id',     // <-- Add this
+        'data',         // Stores the dynamic fields as JSON
     ];
 
-    public function appointment(): BelongsTo { return $this->belongsTo(Appointment::class); }
-    public function patient(): BelongsTo { return $this->belongsTo(Patient::class); }
-    public function clinician(): BelongsTo { return $this->belongsTo(User::class, 'clinician_id'); }
-    public function template(): BelongsTo { return $this->belongsTo(Template::class); }
-    public function data(): HasMany { return $this->hasMany(ClinicalNoteData::class); }
+    protected $casts = [
+        'data' => 'array',
+    ];
 
-    /**
-     * Get the provisional diagnosis code.
-     */
-    public function provisionalDiagnosisCode(): BelongsTo
+    // --- Relationships ---
+
+    public function appointment()
     {
-        return $this->belongsTo(DiagnosisCode::class, 'provisional_diagnosis_code_id');
+        return $this->belongsTo(Appointment::class);
     }
 
-    /**
-     * Get the final diagnosis code.
-     */
-    public function finalDiagnosisCode(): BelongsTo
+    public function patient()
     {
-        return $this->belongsTo(DiagnosisCode::class, 'final_diagnosis_code_id');
+        return $this->belongsTo(Patient::class);
+    }
+
+    public function clinician()
+    {
+        return $this->belongsTo(User::class, 'clinician_id');
+    }
+
+    public function author()
+    {
+        return $this->belongsTo(User::class, 'user_id');
+    }
+
+    public function template()
+    {
+        return $this->belongsTo(Template::class);
     }
 }

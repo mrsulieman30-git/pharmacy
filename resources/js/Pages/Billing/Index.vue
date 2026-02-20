@@ -1,423 +1,240 @@
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import Pagination from '@/Components/Pagination.vue';
+import debounce from 'lodash/debounce';
+import {
+    MagnifyingGlassIcon,
+    ArrowDownTrayIcon,
+    CheckCircleIcon,
+    ExclamationCircleIcon,
+    FunnelIcon,
+    DocumentTextIcon,
+    BuildingStorefrontIcon // Added icon
+} from '@heroicons/vue/24/solid';
 
-// Prefer explicit prop but allow fallback from page props (prevents ReferenceError)
 const props = defineProps({
-  bills: {
-    type: Object,
-    required: false,
-  },
+    bills: { type: Object, default: () => ({ data: [], links: [] }) },
 });
 
-const page = usePage();
-
-// Safe bills object (from props if provided, otherwise from inertia page props)
-const bills = computed(() => {
-  return props.bills ?? page.props.bills ?? { data: [], links: [], current_page: 1, from: 0, to: 0, total: 0 };
-});
-
-// UI state
-const q = ref('');
-const statusFilter = ref('all'); // all, Paid, Unpaid, Pending...
+// State
+const search = ref('');
+const statusFilter = ref('Unpaid'); // Default to showing worklist
 const selected = ref(new Set());
-const selectAllOnPage = ref(false);
-const showConfirmBulk = ref(false);
-const performingBulk = ref(false);
-const exportLoading = ref(false);
+const selectAll = ref(false);
+const processingBulk = ref(false);
 
-// ----- Safe Ziggy helpers to avoid Ziggy runtime throws -----
-function hasRoute(name) {
-  try {
-    route(name);
-    return true;
-  } catch (e) {
-    return false;
-  }
-}
-function rRoute(name, params = {}) {
-  try {
-    return route(name, params);
-  } catch (e) {
-    // Route missing — warn and return null so callers handle gracefully
-    console.warn(`Missing Ziggy route: ${name}`);
-    return null;
-  }
-}
-// -----------------------------------------------------------
+// Helper: Routes (Safe Ziggy wrapper)
+const routeExists = (name) => {
+    try { return route().has(name); } catch { return false; }
+};
 
-// Derived helpers
-const billsArray = computed(() => (bills.value && bills.value.data) ? bills.value.data : []);
+// Helper: Formatter
+const formatCurrency = (value) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value || 0);
+const formatDate = (val) => new Date(val).toLocaleDateString();
 
-// Client-side quick filtering (works on current page)
-const filteredBills = computed(() => {
-  const term = q.value.trim().toLowerCase();
-  return billsArray.value.filter(b => {
-    if (statusFilter.value !== 'all' && b.status !== statusFilter.value) return false;
-    if (!term) return true;
-    const patient = `${b.patient?.first_name ?? ''} ${b.patient?.last_name ?? ''}`.toLowerCase();
-    return patient.includes(term) || String(b.id).includes(term) || String(b.total_amount).includes(term);
-  });
-});
+// Filtering
+const doSearch = debounce(() => {
+    router.get(route('billing.index'), {
+        search: search.value,
+        status: statusFilter.value === 'all' ? undefined : statusFilter.value
+    }, {
+        preserveState: true,
+        replace: true
+    });
+}, 400);
 
-function humanDate(val) {
-  if (!val) return '';
-  try {
-    return new Date(val).toLocaleString(page.props.locale || 'en-US', { dateStyle: 'medium', timeStyle: 'short' });
-  } catch (e) {
-    return val;
-  }
-}
+watch([search, statusFilter], doSearch);
 
-function currency(amount) {
-  if (amount == null) return '-';
-  try {
-    return new Intl.NumberFormat(page.props.locale || 'en-US', { style: 'currency', currency: page.props.currency || 'USD', maximumFractionDigits: 2 }).format(amount);
-  } catch (e) {
-    return `${amount}`;
-  }
-}
+// Selection Logic
+const toggleRow = (id) => {
+    if (selected.value.has(id)) selected.value.delete(id);
+    else selected.value.add(id);
+};
 
-// row selection
-function toggleRow(id) {
-  if (selected.value.has(id)) selected.value.delete(id);
-  else selected.value.add(id);
-  selectAllOnPage.value = billsArray.value.length > 0 && billsArray.value.every(b => selected.value.has(b.id));
-}
-
-function toggleSelectAllOnPage() {
-  if (!selectAllOnPage.value) {
-    billsArray.value.forEach(b => selected.value.add(b.id));
-    selectAllOnPage.value = true;
-  } else {
-    billsArray.value.forEach(b => selected.value.delete(b.id));
-    selectAllOnPage.value = false;
-  }
-}
-const selectedCount = computed(() => selected.value.size);
-
-// Server search (press Enter or status change)
-function doServerSearch() {
-  const url = rRoute('billing.index');
-  const params = { q: q.value || undefined, status: statusFilter.value !== 'all' ? statusFilter.value : undefined };
-  if (url) router.get(url, params, { preserveState: true, replace: true });
-  else router.get(window.location.pathname, params, { preserveState: true, replace: true });
-}
-
-// bulk actions
-function confirmBulkMarkPaid() {
-  if (!selectedCount.value) return;
-  showConfirmBulk.value = true;
-}
-
-function performBulkMarkPaid() {
-  if (!selectedCount.value) return;
-  const url = rRoute('billing.bulkPay');
-  if (!url) {
-    console.warn('Route billing.bulkPay missing. Bulk action aborted.');
-    showConfirmBulk.value = false;
-    return;
-  }
-  performingBulk.value = true;
-  const ids = Array.from(selected.value);
-  router.post(url, { ids }, {
-    onSuccess: () => {
-      performingBulk.value = false;
-      showConfirmBulk.value = false;
-      // clear selected for ids returned
-      ids.forEach(id => selected.value.delete(id));
-    },
-    onError: () => {
-      performingBulk.value = false;
-    },
-  });
-}
-
-// Export CSV (client-side from current page / filtered rows)
-function exportCSV() {
-  try {
-    exportLoading.value = true;
-    const rows = filteredBills.value;
-    if (!rows.length) {
-      const blob = new Blob(["No data\n"], { type: 'text/csv' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'bills.csv';
-      a.click();
-      URL.revokeObjectURL(url);
-      exportLoading.value = false;
-      return;
+const toggleSelectAll = () => {
+    if (selectAll.value) {
+        props.bills.data.forEach(b => selected.value.add(b.id));
+    } else {
+        selected.value.clear();
     }
+};
 
-    const header = ['Bill ID', 'Patient', 'Date', 'Amount', 'Status'];
-    const csv = [
-      header.join(','),
-      ...rows.map(b => {
-        const id = `#${b.id}`;
-        const patient = `"${(b.patient?.first_name ?? '')} ${(b.patient?.last_name ?? '')}"`;
-        const date = `"${humanDate(b.created_at)}"`;
-        const amount = `${b.total_amount}`;
-        const status = `${b.status}`;
-        return [id, patient, date, amount, status].join(',');
-      })
-    ].join('\n');
+// Bulk Actions
+const markSelectedPaid = () => {
+    if (selected.value.size === 0) return;
+    if (!confirm(`Mark ${selected.value.size} bills as PAID? This will verify payment receipt.`)) return;
 
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    if (routeExists('billing.bulkPay')) {
+        processingBulk.value = true;
+        router.post(route('billing.bulkPay'), { ids: Array.from(selected.value) }, {
+            onFinish: () => {
+                processingBulk.value = false;
+                selected.value.clear();
+                selectAll.value = false;
+            }
+        });
+    } else {
+        alert("Bulk Pay route not configured.");
+    }
+};
+
+const exportCSV = () => {
+    if (!props.bills.data.length) return;
+
+    const headers = ['InvoiceID', 'Patient', 'Partner', 'Date', 'Total', 'Balance', 'Status'];
+    const rows = props.bills.data.map(b => [
+        b.id,
+        `"${b.patient?.first_name} ${b.patient?.last_name}"`,
+        b.lab_partner ? `"${b.lab_partner.name}"` : 'Direct',
+        formatDate(b.created_at),
+        b.total_amount,
+        b.balance_due,
+        b.status
+    ]);
+
+    const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `bills_page_${bills.value.current_page ?? 1}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  } finally {
-    exportLoading.value = false;
-  }
-}
-
-function rowMarkPaid(bill) {
-  if (!bill || bill.status === 'Paid') return;
-  const url = rRoute('billing.markPaid', bill.id);
-  if (!url) {
-    console.warn('Route billing.markPaid missing. Action aborted.');
-    return;
-  }
-  router.post(url, {}, {
-    onSuccess: () => {
-      // server refresh expected
-    }
-  });
-}
-
-function printBill(bill) {
-  const url = rRoute('billing.show', bill.id);
-  if (!url) {
-    console.warn('Route billing.show missing. Cannot open print view.');
-    return;
-  }
-  window.open(url, '_blank');
-}
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', `billing_export_${new Date().toISOString().slice(0,10)}.csv`);
+    link.click();
+};
 </script>
 
 <template>
-  <Head title="Billing Dashboard" />
+    <Head title="Billing & Invoices" />
 
-  <AuthenticatedLayout>
-    <template #header>
-      <div class="flex items-center justify-between w-full">
-        <div>
-          <h2 class="font-semibold text-xl text-gray-800 leading-tight">Billing Dashboard</h2>
-          <p class="text-sm text-gray-500 mt-1">Manage generated bills, mark payments, export and bulk actions.</p>
-        </div>
+    <AuthenticatedLayout>
+        <template #header>
+            <div class="flex justify-between items-center">
+                <h2 class="font-semibold text-xl text-gray-800 leading-tight">Billing & Invoices</h2>
+                <div class="flex gap-2">
+                    <button @click="exportCSV" class="inline-flex items-center px-3 py-2 bg-white border border-gray-300 rounded-md font-semibold text-xs text-gray-700 uppercase tracking-widest shadow-sm hover:bg-gray-50 transition">
+                        <ArrowDownTrayIcon class="h-4 w-4 mr-2"/> CSV
+                    </button>
 
-        <div class="flex items-center gap-3">
-          <Link v-if="hasRoute('billing.create')" :href="rRoute('billing.create')" class="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded shadow-sm text-sm">
-            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-            New Bill
-          </Link>
-
-          <button v-else disabled class="inline-flex items-center gap-2 px-4 py-2 bg-gray-100 text-gray-400 rounded text-sm" title="Route billing.create is not available">
-            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-            New Bill
-          </button>
-        </div>
-      </div>
-    </template>
-
-    <div class="py-6">
-      <div class="max-w-7xl mx-auto sm:px-6 lg:px-8 space-y-6">
-        <div v-if="$page.props.flash && $page.props.flash.success" class="p-4 rounded bg-green-50 text-green-800">
-          {{ $page.props.flash.success }}
-        </div>
-
-        <!-- Controls -->
-        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div class="flex items-center gap-3 w-full md:w-auto">
-            <div class="relative w-full md:w-80">
-              <input
-                v-model="q"
-                @keyup.enter.prevent="doServerSearch"
-                placeholder="Search by patient, bill ID or amount..."
-                class="w-full pl-10 pr-4 py-2 rounded-md border border-gray-200 focus:ring-1 focus:ring-indigo-400 focus:outline-none"
-                aria-label="Search bills"
-              />
-              <div class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">
-                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z"/></svg>
-              </div>
-            </div>
-
-            <select v-model="statusFilter" class="rounded-md border border-gray-200 px-3 py-2 text-sm" @change="doServerSearch">
-              <option value="all">All statuses</option>
-              <option value="Paid">Paid</option>
-              <option value="Unpaid">Unpaid</option>
-              <option value="Pending">Pending</option>
-            </select>
-
-            <button @click="exportCSV" :disabled="exportLoading" class="ml-auto md:ml-0 inline-flex items-center gap-2 px-3 py-2 bg-white border rounded text-sm hover:bg-gray-50">
-              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14m7-7H5"/></svg>
-              <span v-if="!exportLoading">Export CSV</span>
-              <span v-else class="text-xs text-gray-400">Preparing...</span>
-            </button>
-          </div>
-
-          <div class="flex items-center gap-3">
-            <div class="text-sm text-gray-600">Page: <strong>{{ bills.current_page ?? 1 }}</strong></div>
-
-            <div class="flex items-center gap-2">
-              <button
-                class="inline-flex items-center gap-2 px-3 py-2 rounded bg-white border text-sm hover:bg-gray-50"
-                :disabled="!selectedCount"
-                @click="confirmBulkMarkPaid"
-              >
-                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                Mark Paid ({{ selectedCount }})
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Table card -->
-        <div class="bg-white shadow-sm rounded-lg overflow-hidden">
-          <div class="p-4 border-b flex items-center justify-between gap-3">
-            <div class="flex items-center gap-2">
-              <label class="inline-flex items-center gap-2 text-sm text-gray-600">
-                <input type="checkbox" class="form-checkbox h-4 w-4" :checked="selectAllOnPage" @change="toggleSelectAllOnPage" />
-                <span>Select page</span>
-              </label>
-              <div v-if="selectedCount" class="text-sm text-gray-700">Selected: <strong>{{ selectedCount }}</strong></div>
-            </div>
-
-            <div class="text-sm text-gray-500">Showing <strong>{{ bills.from ?? '-' }}</strong> — <strong>{{ bills.to ?? '-' }}</strong> of <strong>{{ bills.total ?? '-' }}</strong></div>
-          </div>
-
-          <!-- desktop table -->
-          <div class="overflow-x-auto hidden md:block">
-            <table class="min-w-full divide-y divide-gray-200">
-              <thead class="bg-gray-50">
-                <tr>
-                  <th class="px-4 py-3 text-left text-sm text-gray-500">#</th>
-                  <th class="px-4 py-3 text-left text-sm text-gray-500">Patient</th>
-                  <th class="px-4 py-3 text-left text-sm text-gray-500">Date</th>
-                  <th class="px-4 py-3 text-right text-sm text-gray-500">Amount</th>
-                  <th class="px-4 py-3 text-left text-sm text-gray-500">Status</th>
-                  <th class="px-4 py-3 text-center text-sm text-gray-500">Actions</th>
-                </tr>
-              </thead>
-              <tbody class="bg-white divide-y divide-gray-200">
-                <tr v-for="bill in filteredBills" :key="bill.id" class="hover:bg-gray-50">
-                  <td class="px-4 py-3 whitespace-nowrap text-sm">
-                    <div class="flex items-center gap-3">
-                      <input type="checkbox" class="h-4 w-4" :checked="selected.has(bill.id)" @change="() => toggleRow(bill.id)" />
-                      <div class="font-mono text-xs text-gray-700">
-                        <Link :href="rRoute('billing.show', bill.id) ?? '#'" class="text-indigo-600 hover:underline">#{{ bill.id }}</Link>
-                      </div>
-                    </div>
-                  </td>
-                  <td class="px-4 py-3 whitespace-nowrap text-sm">
-                    <div class="font-medium text-gray-900">{{ bill.patient?.first_name }} {{ bill.patient?.last_name }}</div>
-                    <div class="text-xs text-gray-500">{{ bill.patient?.medical_record_number ? `MRN: ${bill.patient.medical_record_number}` : '' }}</div>
-                  </td>
-                  <td class="px-4 py-3 whitespace-nowrap text-sm text-gray-600">{{ humanDate(bill.created_at) }}</td>
-                  <td class="px-4 py-3 whitespace-nowrap text-sm text-right font-semibold">{{ currency(bill.total_amount) }}</td>
-                  <td class="px-4 py-3 whitespace-nowrap text-sm">
-                    <span
-                      class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold"
-                      :class="{
-                        'bg-green-100 text-green-800': bill.status === 'Paid',
-                        'bg-red-100 text-red-800': bill.status === 'Unpaid',
-                        'bg-yellow-100 text-yellow-800': bill.status === 'Pending'
-                      }"
-                    >{{ bill.status }}</span>
-                  </td>
-                  <td class="px-4 py-3 whitespace-nowrap text-sm text-center">
-                    <div class="inline-flex items-center gap-2">
-                      <Link :href="rRoute('billing.show', bill.id) ?? '#'" class="inline-flex items-center gap-2 px-2 py-1 rounded bg-white border text-xs hover:bg-gray-50">View</Link>
-                      <button @click="printBill(bill)" class="inline-flex items-center gap-2 px-2 py-1 rounded bg-white border text-xs hover:bg-gray-50">Print</button>
-                      <button v-if="bill.status !== 'Paid' && hasRoute('billing.markPaid')" @click="rowMarkPaid(bill)" class="inline-flex items-center gap-2 px-2 py-1 rounded bg-indigo-600 text-white text-xs hover:bg-indigo-700">Mark Paid</button>
-                    </div>
-                  </td>
-                </tr>
-
-                <tr v-if="!filteredBills.length">
-                  <td colspan="6" class="px-4 py-6 text-center text-gray-500">No bills found on this page.</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <!-- mobile: card view -->
-          <div class="md:hidden space-y-3 p-4">
-            <div v-for="bill in filteredBills" :key="bill.id" class="p-3 border rounded-lg bg-white">
-              <div class="flex items-center justify-between">
-                <div>
-                  <div class="text-sm font-medium text-gray-900">#{{ bill.id }}</div>
-                  <div class="text-xs text-gray-500">{{ bill.patient?.first_name }} {{ bill.patient?.last_name }}</div>
+                    <button v-if="selected.size > 0"
+                            @click="markSelectedPaid"
+                            :disabled="processingBulk"
+                            class="inline-flex items-center px-3 py-2 bg-indigo-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-indigo-700 transition">
+                        <CheckCircleIcon class="h-4 w-4 mr-2"/> Mark Paid ({{ selected.size }})
+                    </button>
                 </div>
-                <div class="text-sm font-semibold">{{ currency(bill.total_amount) }}</div>
-              </div>
+            </div>
+        </template>
 
-              <div class="mt-2 flex items-center justify-between text-xs text-gray-500">
-                <div>{{ humanDate(bill.created_at) }}</div>
-                <div>
-                  <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold"
-                        :class="{
-                          'bg-green-100 text-green-800': bill.status === 'Paid',
-                          'bg-red-100 text-red-800': bill.status === 'Unpaid',
-                          'bg-yellow-100 text-yellow-800': bill.status === 'Pending'
-                        }">{{ bill.status }}</span>
+        <div class="py-6">
+            <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+
+                <div v-if="$page.props.flash?.success" class="mb-6 p-4 bg-green-50 border-l-4 border-green-500 text-green-700 rounded shadow-sm">
+                    {{ $page.props.flash.success }}
                 </div>
-              </div>
 
-              <div class="mt-3 flex items-center gap-2">
-                <input type="checkbox" class="h-4 w-4" :checked="selected.has(bill.id)" @change="() => toggleRow(bill.id)" />
-                <Link :href="rRoute('billing.show', bill.id) ?? '#'" class="text-indigo-600 text-sm">View</Link>
-                <button @click="printBill(bill)" class="text-sm text-gray-600">Print</button>
-                <button v-if="bill.status !== 'Paid' && hasRoute('billing.markPaid')" @click="rowMarkPaid(bill)" class="ml-auto inline-flex items-center gap-2 px-3 py-1 rounded bg-indigo-600 text-white text-sm">Mark Paid</button>
-              </div>
+                <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-6 flex flex-col md:flex-row gap-4 justify-between items-center">
+
+                    <div class="relative w-full md:w-96">
+                        <MagnifyingGlassIcon class="h-5 w-5 absolute left-3 top-2.5 text-gray-400"/>
+                        <input v-model="search" type="text" placeholder="Search Invoice #, Patient, Lab..."
+                               class="pl-10 w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500">
+                    </div>
+
+                    <div class="flex space-x-1 bg-gray-100 p-1 rounded-lg">
+                        <button @click="statusFilter = 'Unpaid'"
+                                :class="statusFilter === 'Unpaid' ? 'bg-white shadow text-indigo-600' : 'text-gray-600 hover:text-gray-800'"
+                                class="px-4 py-2 text-sm font-medium rounded-md transition">
+                            Unpaid
+                        </button>
+                        <button @click="statusFilter = 'Paid'"
+                                :class="statusFilter === 'Paid' ? 'bg-white shadow text-green-600' : 'text-gray-600 hover:text-gray-800'"
+                                class="px-4 py-2 text-sm font-medium rounded-md transition">
+                            Paid
+                        </button>
+                        <button @click="statusFilter = 'all'"
+                                :class="statusFilter === 'all' ? 'bg-white shadow text-gray-800' : 'text-gray-600 hover:text-gray-800'"
+                                class="px-4 py-2 text-sm font-medium rounded-md transition">
+                            All
+                        </button>
+                    </div>
+                </div>
+
+                <div class="bg-white shadow overflow-hidden sm:rounded-lg border border-gray-200">
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full divide-y divide-gray-200">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="px-6 py-3 text-left">
+                                        <input type="checkbox" v-model="selectAll" @change="toggleSelectAll" class="rounded border-gray-300 text-indigo-600 shadow-sm focus:border-indigo-300 focus:ring focus:ring-indigo-200 focus:ring-opacity-50">
+                                    </th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Invoice</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Patient / Source</th>
+                                    <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Total</th>
+                                    <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Balance</th>
+                                    <th class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+                                    <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody class="bg-white divide-y divide-gray-200">
+                                <tr v-for="bill in bills.data" :key="bill.id" class="hover:bg-gray-50 transition">
+                                    <td class="px-6 py-4">
+                                        <input type="checkbox" :checked="selected.has(bill.id)" @change="toggleRow(bill.id)" class="rounded border-gray-300 text-indigo-600 shadow-sm focus:border-indigo-300 focus:ring focus:ring-indigo-200 focus:ring-opacity-50">
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap">
+                                        <Link :href="route('billing.show', bill.id)" class="text-sm font-mono text-indigo-600 hover:underline font-bold">
+                                            #{{ String(bill.id).padStart(6, '0') }}
+                                        </Link>
+                                        <div class="text-xs text-gray-500">{{ formatDate(bill.created_at) }}</div>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap">
+                                        <div class="text-sm font-medium text-gray-900">{{ bill.patient?.first_name }} {{ bill.patient?.last_name }}</div>
+                                        <!-- Lab Partner Label -->
+                                        <div v-if="bill.lab_partner" class="inline-flex items-center text-xs text-purple-700 bg-purple-50 px-2 py-0.5 rounded mt-1 font-bold border border-purple-100">
+                                            <BuildingStorefrontIcon class="w-3 h-3 mr-1"/>
+                                            {{ bill.lab_partner.name }}
+                                        </div>
+                                        <div v-else class="text-xs text-gray-500">UHID: {{ bill.patient?.uhid }}</div>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-gray-500">
+                                        {{ formatCurrency(bill.total_amount) }}
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-bold" :class="bill.balance_due > 0 ? 'text-red-600' : 'text-green-600'">
+                                        {{ formatCurrency(bill.balance_due) }}
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-center">
+                                        <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full"
+                                              :class="{
+                                                'bg-green-100 text-green-800': bill.status === 'Paid',
+                                                'bg-red-100 text-red-800': bill.status === 'Unpaid',
+                                                'bg-yellow-100 text-yellow-800': bill.status === 'Partial',
+                                                'bg-gray-100 text-gray-800': bill.status === 'Void'
+                                              }">
+                                            {{ bill.status }}
+                                        </span>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                                        <Link :href="route('billing.show', bill.id)" class="text-indigo-600 hover:text-indigo-900 flex items-center justify-end gap-1">
+                                            View <DocumentTextIcon class="h-4 w-4"/>
+                                        </Link>
+                                    </td>
+                                </tr>
+                                <tr v-if="bills.data.length === 0">
+                                    <td colspan="7" class="px-6 py-12 text-center text-gray-500">
+                                        <ExclamationCircleIcon class="h-10 w-10 mx-auto mb-2 text-gray-300"/>
+                                        No invoices found.
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="px-6 py-4 border-t border-gray-200 bg-gray-50">
+                         <Pagination :links="bills.links" />
+                    </div>
+                </div>
+
             </div>
-
-            <div v-if="!filteredBills.length" class="p-4 text-center text-gray-500">No bills found.</div>
-          </div>
-
-          <!-- pagination + actions footer -->
-          <div class="p-4 border-t flex flex-col md:flex-row items-center justify-between gap-3">
-            <div class="flex items-center gap-3">
-              <Pagination :links="bills.links" />
-            </div>
-
-            <div class="flex items-center gap-3">
-              <button v-if="selectedCount" @click="confirmBulkMarkPaid" class="inline-flex items-center gap-2 px-3 py-2 bg-indigo-600 text-white rounded text-sm">
-                Confirm Mark Paid ({{ selectedCount }})
-              </button>
-              <div v-else class="text-sm text-gray-500">Select bills to take bulk actions</div>
-            </div>
-          </div>
         </div>
-      </div>
-    </div>
-
-    <!-- confirmation modal (simple) -->
-    <div v-if="showConfirmBulk" class="fixed inset-0 z-50 flex items-center justify-center">
-      <div class="absolute inset-0 bg-black/40" @click="showConfirmBulk = false"></div>
-      <div class="bg-white rounded-lg shadow-lg p-6 z-10 w-full max-w-md">
-        <h3 class="text-lg font-semibold">Confirm Bulk Mark Paid</h3>
-        <p class="mt-2 text-sm text-gray-600">You're about to mark <strong>{{ selectedCount }}</strong> bill(s) as <strong>Paid</strong>. This action will be recorded in the audit trail.</p>
-        <div class="mt-4 flex items-center justify-end gap-3">
-          <button @click="showConfirmBulk = false" class="px-3 py-2 rounded bg-white border text-sm">Cancel</button>
-          <button @click="performBulkMarkPaid" :disabled="performingBulk" class="px-4 py-2 rounded bg-indigo-600 text-white text-sm">
-            <span v-if="!performingBulk">Confirm</span>
-            <span v-else>Working...</span>
-          </button>
-        </div>
-      </div>
-    </div>
-  </AuthenticatedLayout>
+    </AuthenticatedLayout>
 </template>
-
-<style scoped>
-/* small style helpers */
-.form-checkbox { appearance: none; -webkit-appearance: none; border: 1px solid #d1d5db; background: white; border-radius: 4px; display: inline-block; width: 16px; height: 16px; vertical-align: middle; }
-.form-checkbox:checked { background-color: #4F46E5; border-color: #4F46E5; background-image: url("data:image/svg+xml,%3csvg viewBox='0 0 20 20' fill='none' xmlns='http://www.w3.org/2000/svg'%3e%3cpath d='M4.5 10.5l3 3 8-8' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3e%3c/svg%3e"); background-repeat: no-repeat; background-position: center; }
-</style>

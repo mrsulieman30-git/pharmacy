@@ -11,16 +11,16 @@ class LabStockTransaction extends Model
     use HasFactory;
 
     protected $fillable = [
-        'inventory_id',
+        'lab_inventory_item_id',
         'transaction_type',
         'quantity',
         'user_id',
         'notes',
     ];
 
-    public function inventory(): BelongsTo
+    public function inventoryItem(): BelongsTo
     {
-        return $this->belongsTo(Inventory::class, 'inventory_id');
+        return $this->belongsTo(LabInventoryItem::class, 'lab_inventory_item_id');
     }
 
     public function user(): BelongsTo

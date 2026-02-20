@@ -4,7 +4,6 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Service extends Model
 {
@@ -12,24 +11,68 @@ class Service extends Model
 
     protected $fillable = [
         'name',
+        'code',
+        'price',
+        'cost',
+        'description',
         'department',
+        'category',
         'specimen_type',
         'units',
-        'formulary_status',
-        'is_controlled_substance',
-        'price',
-        'is_active',
+        'status',
+
+        // --- Added for Pharmacy ---
+        'formulary_status',        // e.g., Formulary, Non-Formulary
+        'is_controlled_substance'  // boolean
     ];
+
     protected $casts = [
         'is_controlled_substance' => 'boolean',
         'price' => 'decimal:2',
+        'cost' => 'decimal:2',
     ];
 
+    // --- PHARMACY RELATIONSHIPS ---
+
     /**
-     * Get the reference ranges for the service (lab test).
+     * Link to physical inventory batches in the Pharmacy.
+     * Allows checking stock levels for this service.
      */
-    public function referenceRanges(): HasMany
+    public function inventoryItems()
     {
-        return $this->hasMany(ReferenceRange::class);
+        return $this->hasMany(InventoryItem::class);
+    }
+
+    /**
+     * Helper: Get total physical stock available across all batches.
+     */
+    public function getTotalStockAttribute()
+    {
+        return $this->inventoryItems()->sum('quantity_in_stock');
+    }
+
+    // --- LABORATORY RELATIONSHIPS ---
+
+    /**
+     * Link Service to LabTest Definition by Name.
+     */
+    public function labTest()
+    {
+        return $this->hasOne(LabTest::class, 'name', 'name');
+    }
+
+    /**
+     * Helper to access reference ranges via the linked LabTest.
+     */
+    public function referenceRanges()
+    {
+        return $this->hasManyThrough(
+            ReferenceRange::class,
+            LabTest::class,
+            'name',          // Foreign key on LabTest table...
+            'lab_test_id',   // Foreign key on ReferenceRange table...
+            'name',          // Local key on Service table...
+            'id'             // Local key on LabTest table...
+        );
     }
 }

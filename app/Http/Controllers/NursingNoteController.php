@@ -16,7 +16,8 @@ class NursingNoteController extends Controller
      */
     public function create(Admission $admission): Response
     {
-        $admission->load('patient');
+        // Load data required by the Patient Dashboard header
+        $admission->load(['patient', 'bed']);
 
         return Inertia::render('IPD/CreateNursingNote', [
             'admission' => $admission,
@@ -24,20 +25,23 @@ class NursingNoteController extends Controller
     }
 
     /**
-     * Store a newly created nursing note in storage.
+     * Store a newly created nursing note.
      */
     public function store(Request $request, Admission $admission)
     {
         $validated = $request->validate([
-            'note' => 'required|string',
+            'note' => 'required|string|min:3',
         ]);
 
         NursingNote::create([
             'admission_id' => $admission->id,
-            'nurse_id' => Auth::id(),
-            'note' => $validated['note'],
+            'nurse_id'     => Auth::id(), // Logged-in nurse/clinician
+            'note'         => $validated['note'],
         ]);
 
-        return redirect()->route('nursing.index')->with('success', 'Nursing note added successfully.');
+        // Redirect back to the patient's cockpit (correct clinical workflow)
+        return redirect()
+            ->route('ipd.patient.dashboard', $admission->id)
+            ->with('success', 'Nursing note added successfully.');
     }
 }

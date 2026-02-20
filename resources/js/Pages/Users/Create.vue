@@ -1,317 +1,239 @@
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
-import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
-import { ref, watch } from 'vue';
+import { Head, Link, useForm } from '@inertiajs/vue3';
+import { ref } from 'vue';
+import {
+    UserIcon,
+    BriefcaseIcon,
+    CameraIcon,
+    CheckBadgeIcon,
+    ArrowLeftIcon,
+    KeyIcon
+} from '@heroicons/vue/24/solid';
+import InputError from '@/Components/InputError.vue';
 
 const form = useForm({
     name: '',
     email: '',
-    role: 'clerk',
+    role: 'doctor', // Default role
     speciality: '',
+    consultation_fee: 0,
+    photo: null,
     password: '',
     password_confirmation: '',
-    photo: null, // <-- ADDED
+    // HR Fields
+    employment_type: 'Full-time',
+    compensation_type: 'Salary',
+    fixed_salary: 0,
+    commission_percentage: 0,
+    shift_rate: 0,
+    salary_due_day: 1,
 });
 
-const page = usePage();
+const previewPhoto = ref(null);
 
-const roles = ['admin', 'clinician', 'clerk', 'lab', 'pharmacy', 'radiology', 'patient', 'nurse', 'ot_manager'];
-
-// Modal state for success/error feedback (glassy modal)
-const showSuccessModal = ref(false);
-const showErrorModal = ref(false);
-const modalMessage = ref('');
-
-// helper to close both modals
-const closeModals = () => {
-    showSuccessModal.value = false;
-    showErrorModal.value = false;
-};
-
-// Watch server flash props (if backend uses flash messages)
-// This will be handled by the layout, but we keep the error modal logic
-watch(
-    () => page.props.value?.flash?.error,
-    (val) => {
-        if (val) {
-            modalMessage.value = val;
-            showErrorModal.value = true;
-            setTimeout(() => (showErrorModal.value = false), 4000);
-        }
-    }
-);
-
-// Client-side password validation
-function validatePasswords() {
-    if (form.errors.password) delete form.errors.password;
-    if (form.errors.password_confirmation) delete form.errors.password_confirmation;
-
-    if (!form.password || form.password.length < 8) {
-        form.errors.password = ['Password must be at least 8 characters.يجب أن تكون كلمة المرور 8 أحرف على الأقل.'];
-        modalMessage.value = 'Password must be at least 8 characters.يجب أن تكون كلمة المرور 8 أحرف على الأقل.';
-        showErrorModal.value = true;
-        setTimeout(() => (showErrorModal.value = false), 4000);
-        return false;
-    }
-
-    if (form.password !== form.password_confirmation) {
-        form.errors.password_confirmation = ['Passwords do not match.كلمات المرور غير متطابقة'];
-        modalMessage.value = 'Passwords do not match.كلمات المرور غير متطابقة';
-        showErrorModal.value = true;
-        setTimeout(() => (showErrorModal.value = false), 4000);
-        return false;
-    }
-
-    return true;
-}
-
-// --- START: Photo Capture Logic ---
-const showCameraModal = ref(false);
-const photoPreviewUrl = ref(null);
-const videoRef = ref(null);
-const canvasRef = ref(null);
-const streamRef = ref(null);
-
-function onFileChange(event) {
-    const file = event.target.files[0];
+const handlePhoto = (e) => {
+    const file = e.target.files[0];
     if (file) {
         form.photo = file;
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            photoPreviewUrl.value = e.target.result;
-        };
-        reader.readAsDataURL(file);
+        previewPhoto.value = URL.createObjectURL(file);
     }
-}
-
-async function openCameraModal() {
-    showCameraModal.value = true;
-    try {
-        streamRef.value = await navigator.mediaDevices.getUserMedia({ video: true });
-        videoRef.value.srcObject = streamRef.value;
-    } catch (err) {
-        console.error("Error accessing camera: ", err);
-        alert("Could not access camera. Please check permissions.");
-        showCameraModal.value = false;
-    }
-}
-
-function closeCamera() {
-    if (streamRef.value) {
-        streamRef.value.getTracks().forEach(track => track.stop());
-    }
-    showCameraModal.value = false;
-}
-
-function capturePhoto() {
-    const video = videoRef.value;
-    const canvas = canvasRef.value;
-    const context = canvas.getContext('2d');
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL('image/jpeg');
-    photoPreviewUrl.value = dataUrl;
-    canvas.toBlob((blob) => {
-        form.photo = new File([blob], 'user_photo.jpg', { type: 'image/jpeg' });
-    }, 'image/jpeg');
-    closeCamera();
-}
-
-function clearPhotoPreview() {
-    form.photo = null;
-    photoPreviewUrl.value = null;
-}
-// --- END: Photo Capture Logic ---
+};
 
 const submit = () => {
-    closeModals();
-    if (!validatePasswords()) {
-        return;
-    }
-
     form.post(route('users.store'), {
-        onSuccess: () => {
-             // This page redirects, so this block is not called.
-             // We will rely on the global layout for the success message.
-             // We just need to clear the form on a successful redirect.
-             form.reset();
-             clearPhotoPreview();
-             form.role = 'clerk';
-        },
-        onError: (errors) => {
-            let firstMessage = 'There was a problem with your submission.حدثت مشكلة في تقديمك.';
-            if (errors && typeof errors === 'object') {
-                const firstKey = Object.keys(errors)[0];
-                if (firstKey && errors[firstKey] && errors[firstKey].length) {
-                    firstMessage = errors[firstKey][0];
-                } else {
-                    firstMessage = Object.values(errors).flat().slice(0, 3).join(' ');
-                }
-            }
-            modalMessage.value = firstMessage;
-            showErrorModal.value = true;
-            setTimeout(() => (showErrorModal.value = false), 6000);
-        },
+        forceFormData: true,
     });
 };
 </script>
 
 <template>
-    <Head title="Add User" />
+    <Head title="Create User" />
+
     <AuthenticatedLayout>
-        <template #header>
-            <h2 class="font-semibold text-xl text-gray-800 leading-tight">Add New User</h2>
-        </template>
+        <div class="min-h-screen bg-[#F8FAFC] p-6 lg:p-10 flex justify-center font-sans">
+            <div class="w-full max-w-5xl">
 
-        <div class="py-12">
-            <div class="max-w-2xl mx-auto sm:px-6 lg:px-8">
-                <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
-                    <div class="p-6 bg-white border-b border-gray-200">
-
-                        <!-- Glassy Modal (for errors) -->
-                        <transition name="fade-scale" appear>
-                            <div v-if="showErrorModal" class="fixed inset-0 z-50 flex items-center justify-center pointer-events-auto">
-                                <div class="absolute inset-0" @click="closeModals"></div>
-                                <div class="relative w-full max-w-lg mx-4 rounded-2xl overflow-hidden" role="dialog" aria-modal="true">
-                                    <div class="flex items-stretch">
-                                        <div class="w-1 rounded-l-2xl bg-rose-500"></div>
-                                        <div class="flex-1 p-6 bg-white/35 backdrop-blur-md border border-white/20 shadow-2xl ring-1 ring-white/30">
-                                            <div class="flex items-start space-x-4">
-                                                <div class="flex-shrink-0">
-                                                    <div class="w-10 h-10 flex items-center justify-center rounded-full bg-rose-50">
-                                                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-rose-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-                                                        </svg>
-                                                    </div>
-                                                </div>
-                                                <div class="flex-1 min-w-0">
-                                                    <h3 class="text-lg font-semibold text-slate-900">Error</h3>
-                                                    <p class="mt-1 text-sm text-slate-700">{{ modalMessage }}</p>
-                                                </div>
-                                                <div class="flex-shrink-0">
-                                                    <button @click="closeModals" class="inline-flex items-center justify-center rounded-full p-1 hover:bg-white/40" aria-label="Close">
-                                                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-slate-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-                                                        </svg>
-                                                    </button>
-                                                </div>
-                                            </div>
-                                            <div class="mt-4 flex justify-end space-x-2">
-                                                <button @click="closeModals" class="px-3 py-1 rounded-md text-sm font-medium bg-white/30 hover:bg-white/40 text-slate-800">Close</button>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </transition>
-                        <!-- End glassy modal -->
-
-                        <form @submit.prevent="submit">
-                            <div class="space-y-4">
-
-                                <!-- START: Profile Photo Section -->
-                                <fieldset class="grid grid-cols-1 gap-6">
-                                    <legend class="text-lg font-medium text-gray-900">User Photo (Optional)</legend>
-                                    <div class="flex items-center gap-4">
-                                        <!-- Photo Preview -->
-                                        <div class="w-24 h-24 rounded-full bg-gray-100 overflow-hidden flex items-center justify-center border">
-                                            <img v-if="photoPreviewUrl" :src="photoPreviewUrl" class="w-full h-full object-cover">
-                                            <svg v-else xmlns="http://www.w3.org/2000/svg" class="h-12 w-12 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                                            </svg>
-                                        </div>
-                                        <!-- Buttons -->
-                                        <div class="flex flex-col gap-2">
-                                            <label for="photo_upload" class="cursor-pointer px-3 py-2 text-sm bg-white border border-gray-300 rounded-md shadow-sm hover:bg-gray-50">
-                                                Upload Photo
-                                            </label>
-                                            <input id="photo_upload" type="file" @input="onFileChange" accept="image/*" class="hidden">
-
-                                            <button type="button" @click="openCameraModal" class="px-3 py-2 text-sm bg-blue-600 text-white rounded-md hover:bg-blue-700">
-                                                Take Photo
-                                            </button>
-                                            <button v-if="photoPreviewUrl" type="button" @click="clearPhotoPreview" class="text-xs text-red-600 hover:underline">
-                                                Remove Photo
-                                            </button>
-                                        </div>
-                                    </div>
-                                    <div v-if="form.errors.photo" class="text-sm text-red-600 mt-1">{{ form.errors.photo }}</div>
-                                </fieldset>
-                                <!-- END: Profile Photo Section -->
-
-                                <div class="border-t pt-4 space-y-4">
-                                    <div>
-                                        <label for="name" class="block font-medium text-sm text-gray-700">Name</label>
-                                        <input id="name" type="text" v-model="form.name" class="block mt-1 w-full rounded-md" required>
-                                        <div v-if="form.errors.name" class="text-sm text-red-600 mt-1">{{ form.errors.name }}</div>
-                                    </div>
-                                    <div>
-                                        <label for="email" class="block font-medium text-sm text-gray-700">Email</label>
-                                        <input id="email" type="email" v-model="form.email" class="block mt-1 w-full rounded-md" required>
-                                        <div v-if="form.errors.email" class="text-sm text-red-600 mt-1">{{ form.errors.email }}</div>
-                                    </div>
-                                    <div>
-                                        <label for="role" class="block font-medium text-sm text-gray-700">Role</label>
-                                        <select id="role" v-model="form.role" class="block mt-1 w-full rounded-md" required>
-                                            <option v-for="role in roles" :key="role" :value="role">{{ role.toUpperCase() }}</option>
-                                        </select>
-                                        <div v-if="form.errors.role" class="text-sm text-red-600 mt-1">{{ form.errors.role }}</div>
-                                    </div>
-                                    <div>
-                                        <label for="speciality" class="block font-medium text-sm text-gray-700">Speciality (e.g., Cardiology, Hematology)</label>
-                                        <input id="speciality" type="text" v-model="form.speciality" class="block mt-1 w-full rounded-md">
-                                        <div v-if="form.errors.speciality" class="text-sm text-red-600 mt-1">{{ form.errors.speciality }}</div>
-                                    </div>
-                                    <div>
-                                        <label for="password" class="block font-medium text-sm text-gray-700">Password</label>
-                                        <input id="password" type="password" v-model="form.password" class="block mt-1 w-full rounded-md" required>
-                                        <div v-if="form.errors.password" class="text-sm text-red-600 mt-1">{{ form.errors.password }}</div>
-                                    </div>
-                                    <div>
-                                        <label for="password_confirmation" class="block font-medium text-sm text-gray-700">Confirm Password</label>
-                                        <input id="password_confirmation" type="password" v-model="form.password_confirmation" class="block mt-1 w-full rounded-md" required>
-                                        <div v-if="form.errors.password_confirmation" class="text-sm text-red-600 mt-1">{{ form.errors.password_confirmation }}</div>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="flex items-center justify-end mt-6">
-                                <Link :href="route('users.index')" class="text-sm text-gray-600 hover:underline">Cancel</Link>
-                                <button type="submit" :disabled="form.processing" class="ml-4 px-4 py-2 bg-blue-600 text-white rounded-md">Create User</button>
-D                            </div>
-                        </form>
-
+                <div class="flex items-center justify-between mb-8">
+                    <div class="flex items-center gap-4">
+                        <Link :href="route('users.index')" class="p-2 bg-white rounded-xl shadow-sm border border-slate-200 hover:bg-slate-50 transition text-slate-500">
+                            <ArrowLeftIcon class="w-5 h-5"/>
+                        </Link>
+                        <div>
+                            <h1 class="text-3xl font-black text-slate-800 tracking-tight">New Staff Member</h1>
+                            <p class="text-slate-500 font-medium">Create account and assign permissions</p>
+                        </div>
                     </div>
+                    <Link :href="route('users.index')" class="text-sm font-bold text-slate-400 hover:text-slate-600 transition">Cancel</Link>
                 </div>
+
+                <form @submit.prevent="submit" class="bg-white rounded-3xl shadow-[0_20px_50px_rgba(8,_112,_184,_0.07)] border border-slate-100 overflow-hidden">
+
+                    <div class="p-8 lg:p-10 grid grid-cols-1 lg:grid-cols-12 gap-10">
+
+                        <div class="lg:col-span-4 flex flex-col items-center text-center space-y-6 border-b lg:border-b-0 lg:border-r border-slate-100 pb-8 lg:pb-0 lg:pr-8">
+
+                            <div class="relative group">
+                                <div class="w-48 h-48 rounded-full p-1 border-4 border-slate-50 shadow-xl overflow-hidden bg-slate-50 relative flex items-center justify-center">
+                                    <img v-if="previewPhoto" :src="previewPhoto" class="w-full h-full object-cover rounded-full" />
+                                    <UserIcon v-else class="w-20 h-20 text-slate-300"/>
+
+                                    <div class="absolute inset-0 bg-black/30 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 rounded-full">
+                                        <CameraIcon class="w-10 h-10 text-white"/>
+                                    </div>
+                                </div>
+                                <input type="file" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer rounded-full" @change="handlePhoto" accept="image/*">
+                                <div class="absolute bottom-2 right-4 bg-blue-600 text-white p-2.5 rounded-xl shadow-lg pointer-events-none">
+                                    <CameraIcon class="w-5 h-5"/>
+                                </div>
+                            </div>
+
+                            <div class="w-full space-y-4">
+                                <div>
+                                    <label class="label">System Role</label>
+                                    <select v-model="form.role" class="input-field text-center font-black text-slate-700 bg-slate-50 border-transparent focus:bg-white">
+                                        <option value="admin">Administrator</option>
+                                        <option value="doctor">Doctor</option>
+                                        <option value="nurse">Nurse</option>
+                                        <option value="pharmacy">Pharmacist</option>
+                                        <option value="lab">Lab Technician</option>
+                                        <option value="radiology">Radiologist</option>
+                                        <option value="clerk">Front Desk</option>
+                                        <option value="ot_manager">OT Manager</option>
+                                    </select>
+                                    <InputError :message="form.errors.role" class="mt-1" />
+                                </div>
+
+                                <p class="text-xs text-slate-400 px-4">
+                                    Assigning the correct role is critical for system security and access control.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="lg:col-span-8 space-y-8">
+
+                            <div class="space-y-4">
+                                <h3 class="text-lg font-black text-slate-800 flex items-center gap-2">
+                                    <UserIcon class="w-5 h-5 text-blue-500"/> Personal Information
+                                </h3>
+
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                                    <div>
+                                        <label class="label">Full Name</label>
+                                        <input v-model="form.name" type="text" class="input-field" required placeholder="e.g. Dr. Sarah Smith">
+                                        <InputError :message="form.errors.name" class="mt-1" />
+                                    </div>
+                                    <div>
+                                        <label class="label">Email Address</label>
+                                        <input v-model="form.email" type="email" class="input-field" required placeholder="staff@hospital.com">
+                                        <InputError :message="form.errors.email" class="mt-1" />
+                                    </div>
+                                </div>
+
+                                <div v-if="['doctor', 'clinician'].includes(form.role)" class="grid grid-cols-1 md:grid-cols-2 gap-5 bg-indigo-50/50 p-5 rounded-2xl border border-indigo-100 mt-4">
+                                    <div>
+                                        <label class="label text-indigo-900">Medical Speciality</label>
+                                        <input v-model="form.speciality" type="text" class="input-field bg-white border-indigo-200 focus:border-indigo-500" placeholder="e.g. Cardiology">
+                                    </div>
+                                    <div>
+                                        <label class="label text-indigo-900">Consultation Fee ($)</label>
+                                        <input v-model="form.consultation_fee" type="number" step="0.01" class="input-field bg-white border-indigo-200 focus:border-indigo-500" placeholder="0.00">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <hr class="border-slate-100">
+
+                            <div class="space-y-4">
+                                <h3 class="text-lg font-black text-slate-800 flex items-center gap-2">
+                                    <BriefcaseIcon class="w-5 h-5 text-amber-500"/> HR & Compensation
+                                </h3>
+
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                                    <div>
+                                        <label class="label">Employment Type</label>
+                                        <select v-model="form.employment_type" class="input-field">
+                                            <option>Full-time</option><option>Part-time</option><option>Contract</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="label">Compensation Model</label>
+                                        <select v-model="form.compensation_type" class="input-field">
+                                            <option>Salary</option><option>Commission</option><option>Salary + Commission</option><option>Per Shift</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+                                    <div v-if="form.compensation_type.includes('Salary')">
+                                        <label class="label">Monthly Salary</label>
+                                        <div class="relative">
+                                            <span class="absolute left-3 top-3 text-slate-400 text-sm font-bold">$</span>
+                                            <input v-model="form.fixed_salary" type="number" class="input-field pl-7">
+                                        </div>
+                                    </div>
+                                    <div v-if="form.compensation_type.includes('Commission')">
+                                        <label class="label">Commission %</label>
+                                        <div class="relative">
+                                            <input v-model="form.commission_percentage" type="number" step="0.1" class="input-field pr-8">
+                                            <span class="absolute right-3 top-3 text-slate-400 text-sm font-bold">%</span>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <label class="label">Salary Due Day</label>
+                                        <input v-model="form.salary_due_day" type="number" min="1" max="31" class="input-field" placeholder="Day (1-31)">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <hr class="border-slate-100">
+
+                            <div class="space-y-4">
+                                <h3 class="text-lg font-black text-slate-800 flex items-center gap-2">
+                                    <KeyIcon class="w-5 h-5 text-slate-400"/> Security
+                                </h3>
+                                <div class="bg-slate-50 p-5 rounded-2xl border border-slate-100">
+                                    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                                        <div>
+                                            <label class="label">Password</label>
+                                            <input v-model="form.password" type="password" class="input-field bg-white" required placeholder="Strong password">
+                                            <InputError :message="form.errors.password" class="mt-1" />
+                                        </div>
+                                        <div>
+                                            <label class="label">Confirm Password</label>
+                                            <input v-model="form.password_confirmation" type="password" class="input-field bg-white" required placeholder="Retype password">
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                        </div>
+                    </div>
+
+                    <div class="px-10 py-6 bg-slate-50 border-t border-slate-100 flex justify-end gap-4">
+                        <Link :href="route('users.index')" class="px-6 py-3 rounded-xl font-bold text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition">
+                            Cancel
+                        </Link>
+                        <button @click="submit" :disabled="form.processing" class="px-8 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold shadow-lg shadow-blue-500/30 flex items-center transition-all transform active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed">
+                            <CheckBadgeIcon class="w-5 h-5 mr-2"/> Create Account
+                        </button>
+                    </div>
+
+                </form>
             </div>
         </div>
-
-        <!-- START: Camera Modal -->
-        <div v-if="showCameraModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-75">
-            <div class="bg-white p-4 rounded-lg shadow-xl max-w-lg w-full">
-                <h3 class="text-lg font-medium mb-2">Take Photo</h3>
-                <video ref="videoRef" autoplay playsinline class="w-full h-auto rounded-md border"></video>
-                <canvas ref="canvasRef" class="hidden"></canvas>
-                <div class="mt-4 flex justify-end gap-2">
-                    <button @click="closeCamera" type="button" class="px-4 py-2 text-sm bg-gray-200 rounded-md">Cancel</button>
-                    <button @click="capturePhoto" type="button" class="px-4 py-2 text-sm bg-blue-600 text-white rounded-md">Capture</button>
-                </div>
-            </div>
-        </div>
-        <!-- END: Camera Modal -->
-
     </AuthenticatedLayout>
 </template>
 
-<style>
-/* subtle transition used by the modal */
-.fade-scale-enter-active,
-.fade-scale-leave-active {
-    transition: all 180ms cubic-bezier(.2,.9,.2,1);
+<style scoped>
+.label {
+    @apply block text-xs font-bold text-slate-400 uppercase mb-1.5 ml-1 tracking-wide;
 }
-.fade-scale-enter-from,
-.fade-scale-leave-to {
-    opacity: 0;
-    transform: translateY(6px) scale(0.98);
+.input-field {
+    @apply w-full rounded-xl border-slate-200 focus:border-blue-500 focus:ring-blue-500 bg-white font-semibold text-slate-700 shadow-sm transition-all py-2.5;
+}
+/* Ensure disabled select state looks correct */
+select.input-field {
+    @apply pr-8;
 }
 </style>

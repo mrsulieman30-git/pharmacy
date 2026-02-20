@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules;
 use Inertia\Inertia;
@@ -18,38 +19,32 @@ class UserController extends Controller
      */
     public function index(Request $request): Response
     {
-        $allowed = ['name', 'email', 'role', 'created_at', 'speciality'];
-        $sort = $request->get('sort', 'created_at');
-        if (! in_array($sort, $allowed)) {
-            $sort = 'created_at';
-        }
-
-        $direction = $request->get('direction', 'desc') === 'asc' ? 'asc' : 'desc';
-
-        $perPage = (int) $request->get('perPage', 10);
-
         $query = User::query();
 
+        // 1. Search Logic
         if ($q = $request->get('q')) {
             $query->where(function ($builder) use ($q) {
                 $builder->where('name', 'like', "%{$q}%")
                         ->orWhere('email', 'like', "%{$q}%")
+                        ->orWhere('role', 'like', "%{$q}%")
                         ->orWhere('speciality', 'like', "%{$q}%");
             });
         }
 
-        $users = $query->orderBy($sort, $direction)
-            ->paginate($perPage)
+        // 2. Filter by Role
+        if ($role = $request->get('role')) {
+            $query->where('role', $role);
+        }
+
+        // 3. Sorting & Pagination
+        // Using 12 items per page fits the grid layout (3x4 or 4x3) perfectly
+        $users = $query->orderBy('created_at', 'desc')
+            ->paginate(12)
             ->withQueryString();
 
-        return Inertia::render('Users/Index', [
+        return Inertia::render('Users/Index', [ // CORRECTED PATH
             'users' => $users,
-            'filters' => [
-                'sort' => $sort,
-                'direction' => $direction,
-                'perPage' => $perPage,
-                'q' => $request->get('q', ''),
-            ],
+            'filters' => $request->only(['q', 'role']),
         ]);
     }
 
@@ -58,7 +53,7 @@ class UserController extends Controller
      */
     public function create(): Response
     {
-        return Inertia::render('Users/Create');
+        return Inertia::render('Users/Create'); // CORRECTED PATH
     }
 
     /**
@@ -66,45 +61,53 @@ class UserController extends Controller
      */
     public function store(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'email' => 'required|string|email|max:255|unique:'.User::class,
-            'role' => ['required', Rule::in(['admin', 'clinician', 'clerk', 'lab', 'pharmacy', 'radiology', 'patient', 'nurse', 'ot_manager'])],
+            'email' => 'required|string|email|max:255|unique:' . User::class,
+            'role' => ['required', Rule::in(['admin', 'clinician', 'doctor', 'clerk', 'lab', 'pharmacy', 'radiology', 'patient', 'nurse', 'ot_manager'])],
+
+            // Medical Details
             'speciality' => 'nullable|string|max:255',
+            'consultation_fee' => 'nullable|numeric|min:0',
+
+            // Security
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
-            'photo' => 'nullable|image|max:2048', // <-- ADDED
+            'photo' => 'nullable|image|max:2048', // 2MB Max
+
+            // HR Fields
+            'employment_type' => 'nullable|string',
+            'compensation_type' => 'nullable|string',
+            'fixed_salary' => 'nullable|numeric',
+            'commission_percentage' => 'nullable|numeric|min:0|max:100',
+            'shift_rate' => 'nullable|numeric',
+            'salary_due_day' => 'nullable|integer|min:1|max:31',
         ]);
 
-        // Handle File Upload
+        // Handle Photo Upload
         $photoPath = null;
         if ($request->hasFile('photo')) {
             $photoPath = $request->file('photo')->store('user_photos', 'public');
         }
 
         User::create([
-            'name' => $request->name,
-            'email' => $request->email,
-            'role' => $request->role,
-            'speciality' => $request->speciality,
-            'password' => Hash::make($request->password),
-            'photo_path' => $photoPath, // <-- ADDED
+            'name' => $validated['name'],
+            'email' => $validated['email'],
+            'role' => $validated['role'],
+            'speciality' => $validated['speciality'] ?? null,
+            'consultation_fee' => $validated['consultation_fee'] ?? 0,
+            'password' => Hash::make($validated['password']),
+            'photo_path' => $photoPath,
+
+            // HR Data Defaults
+            'employment_type' => $validated['employment_type'] ?? 'Full-time',
+            'compensation_type' => $validated['compensation_type'] ?? 'Salary',
+            'fixed_salary' => $validated['fixed_salary'] ?? 0,
+            'commission_percentage' => $validated['commission_percentage'] ?? 0,
+            'shift_rate' => $validated['shift_rate'] ?? 0,
+            'salary_due_day' => $validated['salary_due_day'] ?? 1,
         ]);
 
         return redirect()->route('users.index')->with('success', 'User created successfully.');
-    }
-
-    /**
-     * Display the specified user (view).
-     */
-    public function show(User $user): Response
-    {
-        // Optional authorization (uncomment if you have policies)
-        // $this->authorize('view', $user);
-
-        // Return a safe, minimal payload to the frontend
-        return Inertia::render('Users/Show', [
-            'user' => $user->only(['id', 'name', 'email', 'role', 'speciality', 'created_at', 'updated_at']),
-        ]);
     }
 
     /**
@@ -112,7 +115,7 @@ class UserController extends Controller
      */
     public function edit(User $user): Response
     {
-        return Inertia::render('Users/Edit', [
+        return Inertia::render('Users/Edit', [ // CORRECTED PATH
             'user' => $user,
         ]);
     }
@@ -122,22 +125,53 @@ class UserController extends Controller
      */
     public function update(Request $request, User $user)
     {
-        // Note: You may want to add photo upload logic here as well
-        $request->validate([
+        $validated = $request->validate([
             'name' => 'required|string|max:255',
             'email' => ['required', 'email', Rule::unique('users')->ignore($user->id)],
-            'role' => ['required', Rule::in(['admin', 'clinician', 'clerk', 'lab', 'pharmacy', 'radiology', 'patient', 'nurse', 'ot_manager'])],
+            'role' => ['required', Rule::in(['admin', 'clinician', 'doctor', 'clerk', 'lab', 'pharmacy', 'radiology', 'patient', 'nurse', 'ot_manager'])],
+
             'speciality' => 'nullable|string|max:255',
+            'consultation_fee' => 'nullable|numeric|min:0',
+
+            // Password is optional on update
             'password' => ['nullable', 'confirmed', Rules\Password::defaults()],
+            'photo' => 'nullable|image|max:2048',
+
+            // HR Fields
+            'employment_type' => 'nullable|string',
+            'compensation_type' => 'nullable|string',
+            'fixed_salary' => 'nullable|numeric',
+            'commission_percentage' => 'nullable|numeric|min:0|max:100',
+            'shift_rate' => 'nullable|numeric',
+            'salary_due_day' => 'nullable|integer|min:1|max:31',
         ]);
 
-        $user->name = $request->name;
-        $user->email = $request->email;
-        $user->role = $request->role;
-        $user->speciality = $request->speciality;
+        // Handle Photo Update
+        if ($request->hasFile('photo')) {
+            // Delete old photo if exists to save space
+            if ($user->photo_path) {
+                Storage::disk('public')->delete($user->photo_path);
+            }
+            $user->photo_path = $request->file('photo')->store('user_photos', 'public');
+        }
 
-        if ($request->password) {
-            $user->password = Hash::make($request->password);
+        // Update fields
+        $user->name = $validated['name'];
+        $user->email = $validated['email'];
+        $user->role = $validated['role'];
+        $user->speciality = $validated['speciality'] ?? null;
+        $user->consultation_fee = $validated['consultation_fee'] ?? 0;
+
+        $user->employment_type = $validated['employment_type'] ?? 'Full-time';
+        $user->compensation_type = $validated['compensation_type'] ?? 'Salary';
+        $user->fixed_salary = $validated['fixed_salary'] ?? 0;
+        $user->commission_percentage = $validated['commission_percentage'] ?? 0;
+        $user->shift_rate = $validated['shift_rate'] ?? 0;
+        $user->salary_due_day = $validated['salary_due_day'] ?? 1;
+
+        // Update Password ONLY if user typed something new
+        if ($request->filled('password')) {
+            $user->password = Hash::make($validated['password']);
         }
 
         $user->save();
@@ -150,12 +184,38 @@ class UserController extends Controller
      */
     public function destroy(User $user)
     {
+        // 1. Safety Check: Prevent Self-Deletion
         if ($user->id === Auth::id()) {
-            return redirect()->back()->with('error', 'You cannot delete your own account.');
+            return back()->with('error', 'You cannot delete your own account.');
         }
 
-        $user->delete();
+        // 2. Safety Check: Prevent deleting the last Admin
+        if ($user->role === 'admin' && User::where('role', 'admin')->count() === 1) {
+            return back()->with('error', 'Cannot delete the last administrator.');
+        }
 
-        return redirect()->route('users.index')->with('success', 'User deleted successfully.');
+        try {
+            // 3. Clean up storage
+            if ($user->photo_path) {
+                Storage::disk('public')->delete($user->photo_path);
+            }
+
+            // 4. Delete
+            $user->delete();
+
+            return redirect()->route('users.index')->with('success', 'User account deleted.');
+        } catch (\Exception $e) {
+            return back()->with('error', 'Cannot delete user. They may have active records (appointments, prescriptions) linked to them.');
+        }
+    }
+
+    /**
+     * Display user details (Optional View).
+     */
+    public function show(User $user): Response
+    {
+        return Inertia::render('Users/Show', [ // CORRECTED PATH
+            'user' => $user
+        ]);
     }
 }

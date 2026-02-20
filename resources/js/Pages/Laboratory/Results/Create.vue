@@ -13,36 +13,33 @@ const form = useForm({
     notes: '',
 });
 
-// Find the correct reference range based on patient demographics
+// Reference Range Logic (Same as before)
 const applicableRange = computed(() => {
-    // Safely access nested patient data
     const patient = props.orderItem?.order?.patient;
-    if (!patient || !props.orderItem.service?.referenceRanges) {
-        return null;
-    }
+    if (!patient || !props.orderItem.service?.reference_ranges) return null;
 
-    return props.orderItem.service.referenceRanges.find(range =>
+    return props.orderItem.service.reference_ranges.find(range =>
         patient.age >= range.age_min &&
         patient.age <= range.age_max &&
         (range.gender === 'All' || range.gender === patient.gender)
     );
 });
 
-// Automatically determine the flag as the user types
 const resultFlag = computed(() => {
-    if (form.result_numeric === null || !applicableRange.value) {
-        return null;
-    }
+    if (form.result_numeric === null || !applicableRange.value) return null;
     const value = parseFloat(form.result_numeric);
-    if (applicableRange.value.range_low !== null && value < applicableRange.value.range_low) return 'Low';
-    if (applicableRange.value.range_high !== null && value > applicableRange.value.range_high) return 'High';
+    if (applicableRange.value.critical_low && value <= applicableRange.value.critical_low) return 'Critical Low';
+    if (applicableRange.value.critical_high && value >= applicableRange.value.critical_high) return 'Critical High';
+    if (applicableRange.value.range_low && value < applicableRange.value.range_low) return 'Low';
+    if (applicableRange.value.range_high && value > applicableRange.value.range_high) return 'High';
     return 'Normal';
 });
 
 const submit = () => {
-    // Ensure the main result_value field is populated before submitting
-    form.result_value = form.result_numeric !== null ? form.result_numeric.toString() : 'N/A';
-    form.post(route('lab-results.store', props.orderItem.id));
+    form.result_value = form.result_numeric !== null ? form.result_numeric.toString() : form.result_value;
+
+    // FIX: Changed 'lab-results.store' to 'lab.results.store' to match web.php
+    form.post(route('lab.results.store', props.orderItem.id));
 };
 </script>
 
@@ -51,56 +48,39 @@ const submit = () => {
     <AuthenticatedLayout>
         <template #header>
             <h2 class="font-semibold text-xl text-gray-800 leading-tight">
-                Enter Result for: {{ orderItem.service.name }}
+                Enter Result: {{ orderItem.service.name }}
             </h2>
         </template>
         <div class="py-12">
             <div class="max-w-2xl mx-auto sm:px-6 lg:px-8">
-                <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
-                    <div class="p-6 bg-white border-b border-gray-200">
-                        <div v-if="orderItem.order?.patient" class="mb-4 border-b pb-4">
-                            <h3 class="font-semibold">Patient: {{ orderItem.order.patient.first_name }} {{ orderItem.order.patient.last_name }}</h3>
-                            <p class="text-sm text-gray-600">UHID: {{ orderItem.order.patient.uhid }} | Age: {{ orderItem.order.patient.age }} | Gender: {{ orderItem.order.patient.gender }}</p>
+                <div class="bg-white shadow-sm sm:rounded-lg p-6">
+                    <form @submit.prevent="submit">
+                        <div class="mb-4">
+                            <label class="block font-medium text-sm text-gray-700">Result</label>
+                            <input type="number" step="any" v-model="form.result_numeric" class="block w-full rounded-md border-gray-300 mt-1">
                         </div>
 
-                        <form @submit.prevent="submit">
-                            <div class="space-y-4">
-                                <div>
-                                    <label for="result_numeric" class="block font-medium text-sm text-gray-700">Result</label>
-                                    <div class="flex items-center mt-1">
-                                        <input id="result_numeric" type="number" step="any" v-model="form.result_numeric" class="block w-full rounded-md shadow-sm border-gray-300">
-                                        <span v-if="orderItem.service.units" class="ml-4 text-gray-600">{{ orderItem.service.units }}</span>
-                                    </div>
-                                    <div v-if="applicableRange" class="text-xs text-gray-500 mt-1">
-                                        Reference Range: {{ applicableRange.range_low }} - {{ applicableRange.range_high }}
-                                    </div>
-                                     <div v-else class="text-xs text-gray-500 mt-1">
-                                        No applicable reference range found for this patient.
-                                    </div>
-                                </div>
-                                <div v-if="resultFlag">
-                                    <label class="block font-medium text-sm text-gray-700">Flag</label>
-                                    <span class="mt-1 px-2 inline-flex text-sm leading-5 font-semibold rounded-full"
-                                          :class="{
-                                            'bg-red-100 text-red-800': resultFlag === 'High' || resultFlag === 'Low',
-                                            'bg-green-100 text-green-800': resultFlag === 'Normal',
-                                          }">
-                                        {{ resultFlag }}
-                                    </span>
-                                </div>
-                                <div>
-                                    <label for="notes" class="block font-medium text-sm text-gray-700">Notes (Optional)</label>
-                                    <textarea id="notes" v-model="form.notes" rows="4" class="block mt-1 w-full rounded-md shadow-sm border-gray-300"></textarea>
-                                </div>
-                            </div>
-                            <div class="flex items-center justify-end mt-6">
-                                <Link :href="route('lab.index')" class="text-sm text-gray-600 hover:underline">Cancel</Link>
-                                <button type="submit" :disabled="form.processing" class="ml-4 px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 disabled:opacity-50">
-                                    Save Result
-                                </button>
-                            </div>
-                        </form>
-                    </div>
+                        <div v-if="resultFlag" class="mb-4">
+                            <span class="px-2 py-1 rounded text-xs font-bold"
+                                :class="{
+                                    'bg-red-100 text-red-800': resultFlag.includes('Critical'),
+                                    'bg-yellow-100 text-yellow-800': ['High','Low'].includes(resultFlag),
+                                    'bg-green-100 text-green-800': resultFlag === 'Normal'
+                                }">
+                                {{ resultFlag }}
+                            </span>
+                        </div>
+
+                        <div class="mb-4">
+                            <label class="block font-medium text-sm text-gray-700">Notes</label>
+                            <textarea v-model="form.notes" class="block w-full rounded-md border-gray-300 mt-1"></textarea>
+                        </div>
+
+                        <div class="flex justify-end">
+                            <Link :href="route('lab.index')" class="text-gray-600 mr-4">Cancel</Link>
+                            <button type="submit" class="bg-indigo-600 text-white px-4 py-2 rounded">Save</button>
+                        </div>
+                    </form>
                 </div>
             </div>
         </div>

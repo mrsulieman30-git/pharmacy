@@ -12,11 +12,11 @@ class PharmacyDispensation extends Model
 
     protected $fillable = [
         'order_item_id',
-        'inventory_id',
+        'inventory_item_id',   // FIX: Changed from inventory_id
         'quantity_dispensed',
         'dispensed_by_user_id',
-        'verified_by_user_id', // <-- Add this
-        'verified_at',         // <-- Add this
+        'verified_by_user_id',
+        'verified_at',
     ];
 
     protected $casts = [
@@ -28,9 +28,10 @@ class PharmacyDispensation extends Model
         return $this->belongsTo(OrderItem::class);
     }
 
-    public function inventory(): BelongsTo
+    // FIX: Relate to InventoryItem class
+    public function inventoryItem(): BelongsTo
     {
-        return $this->belongsTo(Inventory::class);
+        return $this->belongsTo(InventoryItem::class, 'inventory_item_id');
     }
 
     public function dispenser(): BelongsTo
