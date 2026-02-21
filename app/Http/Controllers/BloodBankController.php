@@ -1,4 +1,5 @@
 <?php
+// File purpose: Manages Blood Bank Inventory, Transfusions, and Donor Workflows | Agent role: lab_domain_expert | Date: 2026-02-20 | Changelog: // changes: added Virtual Fridge grouping matrix, proactive expiration tracking, and enhanced stock alerts.
 
 namespace App\Http\Controllers;
 
@@ -23,7 +24,7 @@ class BloodBankController extends Controller
      */
     public function index()
     {
-        // 1. Inventory Stats
+        // 1. Inventory Stats & Expiration Tracking
         $totalBags = BloodBag::where('status', 'Available')->count();
         $expiringBags = BloodBag::where('status', 'Available')
             ->whereDate('expires_at', '<=', Carbon::now()->addDays(5))
@@ -35,24 +36,39 @@ class BloodBankController extends Controller
             ->latest()
             ->get();
 
-        // 3. Virtual Fridge Data (Grouped for UI)
+        // 3. Raw Inventory List (Sorted by Expiry - FEFO)
         $inventory = BloodBag::where('status', 'Available')
             ->orderBy('expires_at', 'asc')
-            ->get(); // Filtering done on frontend if needed, or group here
+            ->get();
 
-        // 4. Donors List
-        $donors = BloodDonor::with('patient')->latest()->get(); // Changed to get() for client-side search or keep paginate if list is huge
+        // 4. Virtual Fridge Grouping (Matrix Data)
+        $inventorySummary = BloodBag::where('status', 'Available')
+            ->select('blood_group', DB::raw('count(*) as total'))
+            ->groupBy('blood_group')
+            ->pluck('total', 'blood_group')
+            ->toArray();
 
-        // 5. Low Stock Alerts
-        $lowStockAlerts = $this->checkLowStock();
+        $groups = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
+        $virtualFridge = [];
+        foreach ($groups as $group) {
+            $virtualFridge[$group] = $inventorySummary[$group] ?? 0;
+        }
+
+        // 5. Donors List
+        $donors = BloodDonor::with('patient')->latest()->get();
+
+        // 6. Low Stock Alerts
+        $lowStockAlerts = $this->checkLowStock($virtualFridge);
 
         return Inertia::render('BloodBank/Index', [
             'bloodBags' => $inventory,
+            'virtualFridge' => $virtualFridge,
             'donors' => $donors,
             'transfusionRequests' => $transfusionRequests,
             'lowStockAlerts' => $lowStockAlerts,
             'stats' => [
                 'bags' => $totalBags,
+                'expiring_soon' => $expiringBags,
                 'donors' => BloodDonor::count(),
                 'expired' => BloodBag::where('status', 'Discarded')->count(),
                 'requests_pending' => BloodTransfusionRequest::where('status', 'Pending')->count(),
@@ -60,13 +76,13 @@ class BloodBankController extends Controller
         ]);
     }
 
-    private function checkLowStock()
+    private function checkLowStock($virtualFridge)
     {
         $alerts = [];
-        $groups = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
-        foreach ($groups as $group) {
-            $count = BloodBag::where('blood_group', $group)->where('status', 'Available')->count();
-            if ($count < 2) $alerts[] = "$group ($count)";
+        foreach ($virtualFridge as $group => $count) {
+            if ($count < 2) {
+                $alerts[] = "$group ($count left)";
+            }
         }
         return $alerts;
     }
