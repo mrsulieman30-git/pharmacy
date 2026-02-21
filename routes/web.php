@@ -19,7 +19,7 @@ use App\Http\Controllers\InsuranceContractController;
 use App\Http\Controllers\InsurancePolicyController;
 use App\Http\Controllers\InsuranceProviderController;
 use App\Http\Controllers\IPDPrescriptionController;
-use App\Http\Controllers\IPDMedicationController; // Linked Controller
+use App\Http\Controllers\IPDMedicationController;
 use App\Http\Controllers\LabController;
 use App\Http\Controllers\LabInventoryController;
 use App\Http\Controllers\LabPartnerController;
@@ -145,8 +145,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/patients/{patient}/tests/{test}/cumulative', [LabController::class, 'cumulativeReport'])->name('test.cumulative');
 
         // --- NEW ROUTE (API for PatientDashboard Popup) ---
-        // Final URL: /lab/results/{orderItem}/report-data
-        // Final Name: lab.results.report.data
         Route::get('/results/{orderItem}/report-data', [LabController::class, 'getReportData'])
             ->name('results.report.data');
     });
@@ -159,6 +157,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // IPD Management (Admins/Doctors)
     Route::prefix('ipd')->name('ipd.')->group(function () {
         Route::get('/', [BedController::class, 'index'])->name('index'); // Bed Board
+
+        // HOUSEKEEPING & BED TRANSFERS (Added in Phase 2)
+        Route::patch('/beds/{bed}/status', [BedController::class, 'updateStatus'])->name('beds.status');
+        Route::post('/admissions/{admission}/transfer', [AdmissionController::class, 'transfer'])->name('admissions.transfer');
 
         // Admissions
         Route::get('/admit', [AdmissionController::class, 'create'])->name('admissions.create');
@@ -173,7 +175,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     // --- IPD MEDICATION AUTOMATION (MAR API) ---
-    // Moved out of 'lab' group to ensure correct route naming
     Route::get('/ipd/medication/{admission}', [IPDMedicationController::class, 'getMar'])->name('ipd.medication.get');
     Route::post('/ipd/medication/{dose}/administer', [IPDMedicationController::class, 'administerDose'])->name('ipd.medication.administer');
     Route::delete('/ipd/medication/{id}', [IPDMedicationController::class, 'destroy'])->name('ipd.medication.destroy');
@@ -331,7 +332,7 @@ Route::prefix('portal')->middleware('auth')->name('portal.')->group(function () 
     Route::get('/messages/{conversation}', [MessageController::class, 'show'])->name('messages.show');
     Route::post('/messages/{conversation}', [MessageController::class, 'store'])->name('messages.store');
 
-    // NEW ROUTES ADDED FOR PHASE 2:
+    // Patient Portal Enhancements
     Route::get('/lab-results', [PatientPortalController::class, 'labResults'])->name('lab-results');
     Route::get('/prescriptions', [PatientPortalController::class, 'prescriptions'])->name('prescriptions');
 });
@@ -341,6 +342,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/partner-portal/create', [LabPartnerController::class, 'createOrder'])->name('lab-partner.createOrder');
     Route::post('/partner-portal/store', [LabPartnerController::class, 'storeOrder'])->name('lab-partner.storeOrder');
 });
+
 Route::get('/fix-database', function () {
     \Illuminate\Support\Facades\DB::statement('SET FOREIGN_KEY_CHECKS = 0');
     \Illuminate\Support\Facades\DB::table('medication_doses')->truncate();
