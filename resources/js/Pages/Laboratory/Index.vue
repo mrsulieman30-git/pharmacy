@@ -35,26 +35,11 @@ import {
 
 // --- Props Definition ---
 const props = defineProps({
-  patientQueue: {
-      type: Object,
-      default: () => ({ data: [], links: [] })
-  },
-  resultsReadyOrders: {
-      type: Array,
-      default: () => []
-  },
-  printingQueue: {
-      type: Array,
-      default: () => []
-  },
-  historyPatients: {
-      type: Object,
-      default: () => ({ data: [] })
-  },
-  filters: {
-      type: Object,
-      default: () => ({})
-  }
+  patientQueue: { type: Object, default: () => ({ data: [], links: [] }) },
+  resultsReadyOrders: { type: Array, default: () => [] },
+  printingQueue: { type: Array, default: () => [] },
+  historyPatients: { type: Object, default: () => ({ data: [] }) },
+  filters: { type: Object, default: () => ({}) }
 });
 
 // --- UI State Management ---
@@ -96,7 +81,7 @@ const activePatientGroup = computed(() => {
 
 // Panel Entry Context
 const activePanelItem = ref(null);
-const formValues = ref({}); // Stores: { [orderItemId]: { value: '', notes: '', flag: '' } }
+const formValues = ref({});
 
 // UI Expansion States
 const expandedVerifyIds = ref([]);
@@ -109,31 +94,9 @@ const expandedTubeKeys = ref([]);
 // --- Urine Analysis State ---
 const activeUrineItem = ref(null);
 const urineForm = ref({
-    macroscopic: {
-        color: 'Yellow',
-        appearance: 'Clear',
-        deposit: 'Nil'
-    },
-    chemical: {
-        reaction_ph: '6.0',
-        specific_gravity: '1.015',
-        protein: 'Nil',
-        glucose: 'Nil',
-        ketone: 'Nil',
-        bilirubin: 'Nil',
-        blood: 'Nil',
-        nitrite: 'Negative',
-        urobilinogen: 'Normal',
-        leukocyte: 'Nil'
-    },
-    microscopic: {
-        pus_cells: '0-2',
-        rbcs: '0-1',
-        epithelial_cells: 'Few',
-        casts: 'Nil',
-        crystals: 'Nil',
-        others: []
-    },
+    macroscopic: { color: 'Yellow', appearance: 'Clear', deposit: 'Nil' },
+    chemical: { reaction_ph: '6.0', specific_gravity: '1.015', protein: 'Nil', glucose: 'Nil', ketone: 'Nil', bilirubin: 'Nil', blood: 'Nil', nitrite: 'Negative', urobilinogen: 'Normal', leukocyte: 'Nil' },
+    microscopic: { pus_cells: '0-2', rbcs: '0-1', epithelial_cells: 'Few', casts: 'Nil', crystals: 'Nil', others: [] },
     notes: ''
 });
 
@@ -167,41 +130,35 @@ const labFilterDate = ref(new Date().toISOString().split('T')[0]);
 const labFilterMode = ref('today');
 const labSortBy = ref('date_desc');
 
-// --- Local Storage / Draft Recovery ---
-const STORAGE_KEY = 'lab_results_draft';
+// --- SECURE DRAFT LOGIC (Prevents Cross-Patient Leakage) ---
+const getStorageKey = () => activePatientId.value ? `lab_results_draft_${activePatientId.value}` : null;
 
 const loadDrafts = () => {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    const key = getStorageKey();
+    if (!key) return;
+    const saved = localStorage.getItem(key);
     if (saved) {
         try {
             const drafts = JSON.parse(saved);
-            Object.keys(drafts).forEach(key => {
-                formValues.value[key] = drafts[key];
-            });
-        } catch (e) {
-            console.error("Failed to load drafts", e);
-        }
+            Object.keys(drafts).forEach(k => { formValues.value[k] = drafts[k]; });
+        } catch (e) { console.error("Draft error", e); }
     }
 };
 
 watch(formValues, (newVal) => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(newVal));
+    const key = getStorageKey();
+    if (key) localStorage.setItem(key, JSON.stringify(newVal));
 }, { deep: true });
 
 const clearDrafts = (keysToRemove) => {
-    const currentDrafts = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-    if(keysToRemove) {
-        keysToRemove.forEach(key => delete currentDrafts[key]);
-    }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(currentDrafts));
+    const key = getStorageKey();
+    if (!key) return;
+    const currentDrafts = JSON.parse(localStorage.getItem(key) || '{}');
+    if(keysToRemove) keysToRemove.forEach(k => delete currentDrafts[k]);
+    localStorage.setItem(key, JSON.stringify(currentDrafts));
 };
 
-onMounted(() => {
-    loadDrafts();
-});
-
 // --- Utilities & Calculations ---
-
 const showFlash = (msg, type='success') => {
     flashMessage.value = msg;
     flashType.value = type;
@@ -305,7 +262,8 @@ const focusNextInput = (event) => {
 
 const openPatientModal = (group) => {
     activePatientId.value = group.patient.id;
-    // Initialize empty fields in formValues if not present
+    formValues.value = {};
+    loadDrafts();
     group.orders.forEach(item => {
         if (!item.is_panel && !formValues.value[item.id]) {
             formValues.value[item.id] = { value: '', notes: '', flag: 'Normal' };
@@ -317,7 +275,6 @@ const openPatientModal = (group) => {
 
 const openPanelModal = (item) => {
     activePanelItem.value = item;
-    // Initialize sub-components
     if (item.panel_components) {
         item.panel_components.forEach(comp => {
             const key = `panel-${item.id}-${comp.id}`;
@@ -336,8 +293,6 @@ const closePanelModal = () => showPanelModal.value = false;
 
 const openUrineModal = (item) => {
     activeUrineItem.value = item;
-
-    // Reset to defaults
     urineForm.value = {
         macroscopic: { color: 'Yellow', appearance: 'Clear', deposit: 'Nil' },
         chemical: {
@@ -352,7 +307,6 @@ const openUrineModal = (item) => {
         notes: ''
     };
 
-    // Attempt to parse existing JSON result if available
     if (formValues.value[item.id]?.value && formValues.value[item.id].value.startsWith('{')) {
         try {
             const parsed = JSON.parse(formValues.value[item.id].value);
@@ -373,7 +327,6 @@ const removeUrineOther = (idx) => {
 };
 
 const saveUrineResult = () => {
-    // Serialize complex object to string for storage
     const resultString = JSON.stringify(urineForm.value);
     formValues.value[activeUrineItem.value.id] = {
         value: resultString,
@@ -439,7 +392,6 @@ const saveAllResults = () => {
     const keysSaved = [];
 
     activePatientGroup.value.orders.forEach(item => {
-        // Single Test Logic (Includes Urine Analysis JSON string)
         if (!item.is_panel) {
             const input = formValues.value[item.id];
             if (input && input.value) {
@@ -453,7 +405,6 @@ const saveAllResults = () => {
                 keysSaved.push(item.id);
             }
         }
-        // Panel Test Logic
         else if (item.is_panel && item.panel_components) {
             item.panel_components.forEach(comp => {
                 const key = `panel-${item.id}-${comp.id}`;
@@ -540,14 +491,12 @@ const selectPrintPatient = async (patient) => {
 };
 
 const printReport = (patientId) => {
-    // Open the PDF/Print view in a new window
     const win = window.open(route('lab.review', { patient: patientId, mode: 'new' }), '_blank');
 
     if (win) {
         const timer = setInterval(() => {
             if (win.closed) {
                 clearInterval(timer);
-                // Prompt user to confirm printing success before archiving
                 if(confirm("Did the report print successfully? Click OK to mark as completed and remove from queue.")) {
                      axios.post(route('lab.markPrinted'), { patient_id: patientId }).then(() => {
                         showPrintModal.value = false;
@@ -594,6 +543,19 @@ const selectHistoryPatient = (patient) => {
     selectedHistoryPatient.value = patient;
     historyMode.value = 'today';
     fetchHistory();
+};
+
+const toggleHistorySelection = (panel) => {
+    const allSelected = panel.results.every(r => selectedHistoryIds.value.includes(r.id));
+    panel.results.forEach(r => {
+        if (allSelected) {
+            selectedHistoryIds.value = selectedHistoryIds.value.filter(id => id !== r.id);
+        } else {
+            if (!selectedHistoryIds.value.includes(r.id)) {
+                selectedHistoryIds.value.push(r.id);
+            }
+        }
+    });
 };
 
 const printSelectedHistory = () => {
@@ -652,7 +614,6 @@ const fetchLabHistoryModal = async () => {
     else if (labFilterMode.value === 'all') { params.days = 3650; params.filter_type = 'days'; }
 
     try {
-        // Safely get patient ID from context
         const pid = activePatientGroup.value?.patient?.id || selectedHistoryPatient.value?.id;
         if (!pid) return;
 
@@ -681,7 +642,6 @@ const filteredLabHistory = computed(() => {
 <template>
   <Head title="Laboratory Worklist" />
   <AuthenticatedLayout>
-    <!-- Floating Flash Message -->
     <div v-if="flashMessage" class="fixed top-4 right-4 z-[10000] px-6 py-3 rounded-lg shadow-xl font-bold text-white transform transition-all duration-500 ease-out animate-slide-in"
          :class="flashType === 'success' ? 'bg-green-600' : 'bg-red-600'">
         <div class="flex items-center">
@@ -693,18 +653,16 @@ const filteredLabHistory = computed(() => {
 
     <div class="py-4 max-w-[98%] mx-auto">
 
-      <!-- Header & Toolbar -->
       <div class="flex flex-col md:flex-row justify-between items-center mb-4 gap-4 px-2">
         <div class="flex items-center gap-4">
              <h2 class="text-2xl font-bold text-gray-800 flex items-center"><BeakerIcon class="w-7 h-7 text-indigo-600 mr-2"/> Laboratory</h2>
-             <!-- Blood Bank Link -->
              <Link :href="route('blood-bank.index')" class="bg-red-50 text-red-700 px-3 py-1 rounded-lg text-sm font-bold border border-red-200 hover:bg-red-100 transition flex items-center">
                 <PlusCircleIcon class="w-4 h-4 mr-2"/> Blood Bank
              </Link>
         </div>
         <div class="flex items-center gap-3">
             <div class="relative">
-                <input v-model="searchTerm" type="text" placeholder="Search Patient / Test / UHID..." class="pl-9 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 text-sm w-64 shadow-sm">
+                <input v-model="searchTerm" id="globalSearch" name="globalSearch" type="text" placeholder="Search Patient / Test / UHID..." class="pl-9 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 text-sm w-64 shadow-sm">
                 <div class="absolute left-3 top-2.5 text-gray-400"><MagnifyingGlassIcon class="w-5 h-5" /></div>
             </div>
             <Link :href="route('lab-inventory.index')" class="bg-white border border-gray-300 text-gray-700 px-4 py-2 rounded-lg text-sm font-medium flex items-center hover:bg-gray-50 shadow-sm">
@@ -716,7 +674,6 @@ const filteredLabHistory = computed(() => {
         </div>
       </div>
 
-      <!-- Navigation Tabs -->
       <div class="border-b border-gray-200 mb-4 px-2">
         <nav class="-mb-px flex space-x-8">
           <button @click="activeTab='worklist'" :class="activeTab==='worklist' ? 'border-indigo-600 text-indigo-600 border-b-2' : 'text-gray-500 hover:text-gray-700'" class="py-3 px-1 font-medium transition">Worklist ({{ patientQueue.data ? patientQueue.data.length : 0 }})</button>
@@ -726,7 +683,6 @@ const filteredLabHistory = computed(() => {
         </nav>
       </div>
 
-      <!-- TAB 1: WORKLIST -->
       <div v-if="activeTab === 'worklist'">
           <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 px-2">
             <div v-for="group in patientQueue.data" :key="group.patient.id" @click="openPatientModal(group)"
@@ -773,7 +729,6 @@ const filteredLabHistory = computed(() => {
           </div>
       </div>
 
-      <!-- TAB 2: VERIFY -->
       <div v-if="activeTab === 'verify'" class="bg-white shadow-md rounded-lg overflow-hidden border border-gray-200 h-[82vh] flex flex-col mx-2">
         <div class="overflow-y-auto flex-1">
             <table class="min-w-full divide-y divide-gray-200">
@@ -831,7 +786,6 @@ const filteredLabHistory = computed(() => {
         </div>
       </div>
 
-      <!-- TAB 3: PRINTING QUEUE -->
       <div v-if="activeTab === 'printing'" class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden mx-2 min-h-[500px] flex">
           <div class="w-1/3 border-r bg-gray-50 overflow-y-auto">
               <div v-for="p in printingQueue" :key="p.id" @click="selectPrintPatient(p)" class="p-4 border-b cursor-pointer hover:bg-white" :class="selectedPrintPatient?.id===p.id?'bg-white border-l-4 border-l-indigo-600':''">
@@ -867,22 +821,29 @@ const filteredLabHistory = computed(() => {
           </div>
       </div>
 
-      <!-- TAB 4: HISTORY -->
       <div v-if="activeTab === 'history'" class="flex h-[82vh] bg-white rounded-lg shadow-md overflow-hidden border border-gray-200 mx-2">
-          <!-- Left: Patient List -->
-          <div class="w-1/3 border-r border-gray-200 flex flex-col bg-white"><div class="p-4 border-b bg-gray-50 flex justify-between items-center"><div><h3 class="font-bold text-gray-800">Patient History</h3><p class="text-xs text-gray-500">Verified results</p></div><span class="bg-blue-100 text-blue-800 text-xs px-2 py-1 rounded-full">{{ props.historyPatients.data ? props.historyPatients.data.length : 0 }}</span></div><div class="overflow-y-auto flex-1"><div v-for="p in props.historyPatients.data" :key="p.id" @click="selectHistoryPatient(p)" class="p-4 border-b cursor-pointer hover:bg-blue-50 transition-colors duration-150" :class="selectedHistoryPatient?.id === p.id ? 'bg-blue-50 border-l-4 border-l-blue-500' : 'border-l-4 border-l-transparent'"><div class="font-bold text-gray-800">{{ p.first_name }} {{ p.last_name }}</div><div class="text-xs text-gray-500 flex justify-between mt-1 font-mono"><span>{{ p.uhid }}</span><span>{{ new Date(p.last_visit).toLocaleDateString() }}</span></div></div></div></div>
+          <div class="w-1/3 border-r border-gray-200 flex flex-col bg-white">
+            <div class="p-4 border-b bg-gray-50 flex justify-between items-center">
+                <div><h3 class="font-bold text-gray-800">Patient History</h3><p class="text-xs text-gray-500">Verified results</p></div>
+                <span class="bg-blue-100 text-blue-800 text-xs px-2 py-1 rounded-full">{{ props.historyPatients.data ? props.historyPatients.data.length : 0 }}</span>
+            </div>
+            <div class="overflow-y-auto flex-1">
+                <div v-for="p in props.historyPatients.data" :key="p.id" @click="selectHistoryPatient(p)" class="p-4 border-b cursor-pointer hover:bg-blue-50 transition-colors duration-150" :class="selectedHistoryPatient?.id === p.id ? 'bg-blue-50 border-l-4 border-l-blue-500' : 'border-l-4 border-l-transparent'">
+                    <div class="font-bold text-gray-800">{{ p.first_name }} {{ p.last_name }}</div>
+                    <div class="text-xs text-gray-500 flex justify-between mt-1 font-mono"><span>{{ p.uhid }}</span></div>
+                </div>
+            </div>
+          </div>
 
-          <!-- Right: Test Details -->
           <div class="w-2/3 flex flex-col bg-white">
               <div v-if="!selectedHistoryPatient" class="flex-1 flex items-center justify-center text-gray-400 flex-col"><CalendarDaysIcon class="w-16 h-16 mb-4 opacity-10"/><p class="font-medium">Select a patient to view history details.</p></div>
               <div v-else class="flex flex-col h-full">
-                  <!-- Toolbar -->
                   <div class="p-4 border-b flex justify-between items-center bg-white shadow-sm z-10">
                       <div class="flex items-center gap-2 bg-gray-100 rounded-lg p-1">
                           <button @click="historyMode='today'; fetchHistory()" :class="historyMode==='today'?'bg-white shadow text-indigo-600':'text-gray-500'" class="px-3 py-1.5 rounded-md text-xs font-bold transition">Today</button>
                           <button @click="historyMode='days'; historyDays=30; fetchHistory()" :class="historyMode==='days'?'bg-white shadow text-indigo-600':'text-gray-500'" class="px-3 py-1.5 rounded-md text-xs font-bold transition">Last 30 Days</button>
                           <div class="h-4 w-px bg-gray-300 mx-1"></div>
-                          <input type="date" v-model="historySingleDate" @change="historyMode='single'; fetchHistory()" class="border-0 bg-transparent text-xs font-bold p-1 h-7 w-32 cursor-pointer focus:ring-0" :class="historyMode==='single'?'text-indigo-600':''">
+                          <input type="date" id="historySingleDate" name="historySingleDate" v-model="historySingleDate" @change="historyMode='single'; fetchHistory()" class="border-0 bg-transparent text-xs font-bold p-1 h-7 w-32 cursor-pointer focus:ring-0" :class="historyMode==='single'?'text-indigo-600':''">
                           <button @click="toggleRangeInputs" :class="historyMode==='range'||showRangeInputs?'bg-white shadow text-indigo-600':'text-gray-500'" class="px-3 py-1.5 rounded-md text-xs font-bold flex items-center transition">Range <ChevronDownIcon class="w-3 h-3 ml-1"/></button>
                       </div>
                       <div class="flex gap-2">
@@ -890,19 +851,37 @@ const filteredLabHistory = computed(() => {
                           <button @click="printSelectedHistory" :disabled="selectedHistoryIds.length === 0" class="bg-indigo-600 text-white px-3 py-2 rounded-lg text-xs font-bold hover:bg-indigo-700 disabled:opacity-50 flex items-center shadow-sm transition"><PrinterIcon class="w-4 h-4 mr-2"/> Print Selected ({{ selectedHistoryIds.length }})</button>
                       </div>
                   </div>
-                  <div v-if="showRangeInputs" class="flex items-center gap-3 p-3 bg-gray-50 border-b animate-fade-in-down"><span class="text-xs text-gray-600 font-bold uppercase">From:</span><input type="date" v-model="historyStartDate" class="border-gray-300 rounded px-2 py-1 text-xs shadow-sm"><span class="text-xs text-gray-600 font-bold uppercase">To:</span><input type="date" v-model="historyEndDate" class="border-gray-300 rounded px-2 py-1 text-xs shadow-sm"><button @click="fetchHistory" class="ml-auto bg-indigo-600 text-white px-4 py-1 rounded-md text-xs font-bold shadow hover:bg-indigo-700">Apply Filter</button></div>
+                  <div v-if="showRangeInputs" class="flex items-center gap-3 p-3 bg-gray-50 border-b animate-fade-in-down">
+                      <span class="text-xs text-gray-600 font-bold uppercase">From:</span>
+                      <input type="date" id="historyStartDate" name="historyStartDate" v-model="historyStartDate" class="border-gray-300 rounded px-2 py-1 text-xs shadow-sm">
+                      <span class="text-xs text-gray-600 font-bold uppercase">To:</span>
+                      <input type="date" id="historyEndDate" name="historyEndDate" v-model="historyEndDate" class="border-gray-300 rounded px-2 py-1 text-xs shadow-sm">
+                      <button @click="fetchHistory" class="ml-auto bg-indigo-600 text-white px-4 py-1 rounded-md text-xs font-bold shadow hover:bg-indigo-700">Apply Filter</button>
+                  </div>
                   <div class="flex-1 overflow-y-auto p-5 bg-gray-50/50">
                       <div v-if="historyDetails && historyDetails.length > 0" class="space-y-4">
                           <div v-for="panel in historyDetails" :key="panel.order_item_id" class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden transition hover:shadow-md">
                               <div class="p-4 flex items-center justify-between bg-white cursor-pointer" @click="toggleHistoryExpand(panel.order_item_id)">
-                                  <div class="flex items-center gap-4"><input type="checkbox" :checked="panel.results.every(r => selectedHistoryIds.includes(r.id))" @change.stop="toggleHistorySelection(panel)" class="rounded text-indigo-600 focus:ring-indigo-500 h-5 w-5 cursor-pointer border-gray-300"><div><div class="font-bold text-gray-800 text-base">{{ panel.panel_name }}</div><div class="text-xs text-gray-400 mt-0.5 uppercase tracking-wider">{{ panel.category }}</div></div></div>
-                                  <div class="flex items-center gap-3"><span class="text-xs text-gray-400 font-mono bg-gray-100 px-2 py-1 rounded">{{ panel.verified_at }}</span><div class="p-1 rounded-full hover:bg-gray-100 transition"><ChevronRightIcon class="w-5 h-5 text-gray-400 transition-transform duration-200" :class="{'rotate-90': expandedHistoryIds.includes(panel.order_item_id)}"/></div></div>
+                                  <div class="flex items-center gap-4">
+                                      <input type="checkbox" :id="'history_cb_'+panel.order_item_id" :name="'history_cb_'+panel.order_item_id" :checked="panel.results.every(r => selectedHistoryIds.includes(r.id))" @change.stop="toggleHistorySelection(panel)" class="rounded text-indigo-600 focus:ring-indigo-500 h-5 w-5 cursor-pointer border-gray-300">
+                                      <div><div class="font-bold text-gray-800 text-base">{{ panel.panel_name }}</div><div class="text-xs text-gray-400 mt-0.5 uppercase tracking-wider">{{ panel.category }}</div></div>
+                                  </div>
+                                  <div class="flex items-center gap-3">
+                                      <span class="text-xs text-gray-400 font-mono bg-gray-100 px-2 py-1 rounded">{{ panel.verified_at }}</span>
+                                      <div class="p-1 rounded-full hover:bg-gray-100 transition"><ChevronRightIcon class="w-5 h-5 text-gray-400 transition-transform duration-200" :class="{'rotate-90': expandedHistoryIds.includes(panel.order_item_id)}"/></div>
+                                  </div>
                               </div>
                               <div v-if="expandedHistoryIds.includes(panel.order_item_id)" class="border-t border-gray-100 p-3 bg-gray-50/30">
                                   <table class="w-full text-xs text-left">
                                       <thead class="text-gray-400 uppercase tracking-wider"><tr><th class="p-2 font-bold">Test</th><th class="p-2 font-bold">Result</th><th class="p-2 font-bold w-10">Flag</th><th class="p-2 font-bold">Ref Range</th><th class="p-2 font-bold text-right">Status</th></tr></thead>
                                       <tbody class="text-gray-700">
-                                          <tr v-for="res in panel.results" :key="res.id" class="border-b border-gray-100 last:border-0 hover:bg-white transition"><td class="p-2 font-medium">{{ res.test_name }}</td><td class="p-2 font-mono text-sm font-bold">{{ res.result_value }} <span class="text-gray-400 text-[10px] font-normal">{{ res.units }}</span></td><td class="p-2"><FlagIcon v-if="res.flag !== 'Normal'" class="w-4 h-4 inline" :class="getFlagIconClass(res.flag)"/></td><td class="p-2 text-gray-500">{{ res.reference_range || '-' }}</td><td class="p-2 text-right text-gray-400"><span v-if="res.printed_at" class="bg-green-100 text-green-700 px-1.5 py-0.5 rounded text-[10px] font-bold">Printed</span><span v-else class="bg-gray-200 text-gray-600 px-1.5 py-0.5 rounded text-[10px]">New</span></td></tr>
+                                          <tr v-for="res in panel.results" :key="res.id" class="border-b border-gray-100 last:border-0 hover:bg-white transition">
+                                              <td class="p-2 font-medium">{{ res.test_name }}</td>
+                                              <td class="p-2 font-mono text-sm font-bold">{{ res.result_value }} <span class="text-gray-400 text-[10px] font-normal">{{ res.units }}</span></td>
+                                              <td class="p-2"><FlagIcon v-if="res.flag !== 'Normal'" class="w-4 h-4 inline" :class="getFlagIconClass(res.flag)"/></td>
+                                              <td class="p-2 text-gray-500">{{ res.reference_range || '-' }}</td>
+                                              <td class="p-2 text-right text-gray-400"><span v-if="res.printed_at" class="bg-green-100 text-green-700 px-1.5 py-0.5 rounded text-[10px] font-bold">Printed</span><span v-else class="bg-gray-200 text-gray-600 px-1.5 py-0.5 rounded text-[10px]">New</span></td>
+                                          </tr>
                                       </tbody>
                                   </table>
                               </div>
@@ -914,9 +893,6 @@ const filteredLabHistory = computed(() => {
           </div>
       </div>
 
-      <!-- MODALS -->
-
-      <!-- 1. Patient Entry Modal -->
       <Modal :show="showPatientModal" @close="showPatientModal = false" maxWidth="5xl">
          <div v-if="activePatientGroup" class="flex flex-col h-[85vh]">
              <div class="px-6 py-5 border-b flex justify-between items-center bg-white sticky top-0 z-10">
@@ -941,7 +917,6 @@ const filteredLabHistory = computed(() => {
              </div>
 
              <div class="flex-1 overflow-y-auto p-8 bg-gray-50 space-y-4">
-                 <!-- Pending Collection Alert -->
                  <div v-if="activePatientGroup.orders.some(o => o.status === 'Pending')" class="bg-yellow-50 border-l-4 border-yellow-400 p-5 mb-6 flex justify-between items-center rounded-r-lg shadow-sm">
                      <div>
                          <h4 class="text-yellow-800 font-bold text-lg flex items-center"><ExclamationTriangleIcon class="w-5 h-5 mr-2"/> Pending Sample Collection</h4>
@@ -970,7 +945,6 @@ const filteredLabHistory = computed(() => {
                              <span class="text-xs font-bold uppercase px-2.5 py-1 rounded-full bg-green-100 text-green-700 border border-green-200">{{ item.status }}</span>
                          </div>
 
-                         <!-- Urine Analysis Button -->
                          <div v-if="item.template_layout === 'urine'">
                             <button @click="openUrineModal(item)" class="w-full bg-yellow-50 border-2 border-dashed border-yellow-200 text-yellow-800 py-3 rounded-lg font-bold flex items-center justify-center hover:bg-yellow-100 transition">
                                 <BeakerIcon class="w-5 h-5 mr-2 text-yellow-600"/> Enter Urine Analysis
@@ -980,7 +954,6 @@ const filteredLabHistory = computed(() => {
                             </div>
                          </div>
 
-                         <!-- Panel Entry -->
                          <div v-else-if="item.is_panel">
                              <div class="flex justify-between items-center">
                                  <div class="text-sm text-gray-500">
@@ -991,7 +964,6 @@ const filteredLabHistory = computed(() => {
                                      <DocumentTextIcon class="w-5 h-5 group-hover:scale-110 transition-transform"/>
                                  </button>
                              </div>
-                             <!-- Mini Preview -->
                              <div class="mt-3 flex gap-2 flex-wrap">
                                  <div v-for="comp in item.panel_components" :key="comp.id">
                                      <span v-if="formValues[`panel-${item.id}-${comp.id}`]?.value" class="text-xs bg-gray-100 border px-2 py-1 rounded text-gray-600 font-mono">
@@ -1001,23 +973,21 @@ const filteredLabHistory = computed(() => {
                              </div>
                          </div>
 
-                         <!-- Single Test Inputs -->
                          <div v-else class="grid grid-cols-12 gap-6 items-start">
                              <div class="col-span-12 md:col-span-4">
-                                 <label class="text-xs font-bold text-gray-500 mb-1 block uppercase tracking-wide">Result <span v-if="item.service.units" class="normal-case font-normal text-gray-400">({{ item.service.units }})</span></label>
+                                 <label :for="'result_' + item.id" class="text-xs font-bold text-gray-500 mb-1 block uppercase tracking-wide">Result <span v-if="item.service.units" class="normal-case font-normal text-gray-400">({{ item.service.units }})</span></label>
 
-                                 <!-- Dynamic Input Type -->
                                  <template v-if="getInputType(item.service.lab_test) === 'select'">
-                                     <select :ref="el => inputRefs.push(el)" @keydown.enter.prevent="focusNextInput" @keydown.down.prevent="focusNextInput" v-model="formValues[item.id].value" class="w-full border-gray-300 rounded-lg p-2.5 text-sm focus:ring-indigo-500 focus:border-indigo-500 shadow-sm">
+                                     <select :id="'result_' + item.id" :name="'result_' + item.id" :ref="el => inputRefs.push(el)" @keydown.enter.prevent="focusNextInput" @keydown.down.prevent="focusNextInput" v-model="formValues[item.id].value" class="w-full border-gray-300 rounded-lg p-2.5 text-sm focus:ring-indigo-500 focus:border-indigo-500 shadow-sm">
                                          <option value="">Select Option...</option>
                                          <option v-for="opt in (item.service.lab_test.result_config?.options || [])" :key="opt" :value="opt">{{ opt }}</option>
                                      </select>
                                  </template>
                                  <template v-else-if="getInputType(item.service.lab_test) === 'text'">
-                                     <textarea :ref="el => inputRefs.push(el)" v-model="formValues[item.id].value" rows="2" class="w-full border-gray-300 rounded-lg p-2.5 text-sm focus:ring-indigo-500 focus:border-indigo-500 shadow-sm"></textarea>
+                                     <textarea :id="'result_' + item.id" :name="'result_' + item.id" :ref="el => inputRefs.push(el)" v-model="formValues[item.id].value" rows="2" class="w-full border-gray-300 rounded-lg p-2.5 text-sm focus:ring-indigo-500 focus:border-indigo-500 shadow-sm"></textarea>
                                  </template>
                                  <template v-else>
-                                     <input :ref="el => inputRefs.push(el)" @keydown.enter.prevent="focusNextInput" @keydown.down.prevent="focusNextInput" v-model="formValues[item.id].value" type="number" :step="item.service.lab_test?.result_config?.decimals ? '0.01' : '1'" class="w-full border-gray-300 rounded-lg p-2.5 font-mono text-lg focus:ring-indigo-500 focus:border-indigo-500 shadow-sm" placeholder="0.0">
+                                     <input :id="'result_' + item.id" :name="'result_' + item.id" :ref="el => inputRefs.push(el)" @keydown.enter.prevent="focusNextInput" @keydown.down.prevent="focusNextInput" v-model="formValues[item.id].value" type="number" :step="item.service.lab_test?.result_config?.decimals ? '0.01' : '1'" class="w-full border-gray-300 rounded-lg p-2.5 font-mono text-lg focus:ring-indigo-500 focus:border-indigo-500 shadow-sm" placeholder="0.0">
                                  </template>
                              </div>
 
@@ -1030,8 +1000,8 @@ const filteredLabHistory = computed(() => {
                              </div>
 
                              <div class="col-span-12 md:col-span-5">
-                                 <label class="text-xs font-bold text-gray-500 mb-1 block uppercase tracking-wide">Notes</label>
-                                 <input :ref="el => inputRefs.push(el)" @keydown.enter.prevent="focusNextInput" @keydown.down.prevent="focusNextInput" v-model="formValues[item.id].notes" type="text" class="w-full border-gray-300 rounded-lg p-2.5 text-sm focus:ring-indigo-500 focus:border-indigo-500 shadow-sm" placeholder="Optional comments...">
+                                 <label :for="'notes_' + item.id" class="text-xs font-bold text-gray-500 mb-1 block uppercase tracking-wide">Notes</label>
+                                 <input :id="'notes_' + item.id" :name="'notes_' + item.id" :ref="el => inputRefs.push(el)" @keydown.enter.prevent="focusNextInput" @keydown.down.prevent="focusNextInput" v-model="formValues[item.id].notes" type="text" class="w-full border-gray-300 rounded-lg p-2.5 text-sm focus:ring-indigo-500 focus:border-indigo-500 shadow-sm" placeholder="Optional comments...">
                              </div>
                          </div>
                      </div>
@@ -1049,36 +1019,41 @@ const filteredLabHistory = computed(() => {
          </div>
       </Modal>
 
-      <!-- 2. Panel Entry Modal -->
       <Modal :show="showPanelModal" @close="showPanelModal = false" maxWidth="3xl">
-         <div v-if="activePanelItem" class="p-6 h-[70vh] flex flex-col"><h3 class="text-xl font-bold mb-4">{{ activePanelItem.service.name }}</h3><div class="flex-1 overflow-y-auto space-y-2"><div v-for="comp in activePanelItem.panel_components" :key="comp.id" class="grid grid-cols-2 gap-4"><div class="text-sm font-bold">{{ comp.name }}</div><input v-model="formValues[`panel-${activePanelItem.id}-${comp.id}`].value" class="border rounded p-1"></div></div><div class="mt-4 flex justify-end"><button @click="closePanelModal" class="bg-indigo-600 text-white px-4 py-2 rounded">Done</button></div></div>
+         <div v-if="activePanelItem" class="p-6 h-[70vh] flex flex-col">
+             <h3 class="text-xl font-bold mb-4">{{ activePanelItem.service.name }}</h3>
+             <div class="flex-1 overflow-y-auto space-y-2">
+                 <div v-for="comp in activePanelItem.panel_components" :key="comp.id" class="grid grid-cols-2 gap-4">
+                     <div class="text-sm font-bold"><label :for="'panel_' + activePanelItem.id + '_' + comp.id">{{ comp.name }}</label></div>
+                     <input :id="'panel_' + activePanelItem.id + '_' + comp.id" :name="'panel_' + activePanelItem.id + '_' + comp.id" v-model="formValues[`panel-${activePanelItem.id}-${comp.id}`].value" class="border rounded p-1">
+                 </div>
+             </div>
+             <div class="mt-4 flex justify-end">
+                 <button @click="closePanelModal" class="bg-indigo-600 text-white px-4 py-2 rounded">Done</button>
+             </div>
+         </div>
       </Modal>
 
-      <!-- 3. Urine Analysis Modal -->
       <Modal :show="showUrineModal" @close="showUrineModal = false" maxWidth="5xl">
            <div class="flex flex-col h-[90vh] bg-white rounded-lg">
                <div class="bg-yellow-50 p-6 border-b border-yellow-200 flex justify-between"><h2 class="text-2xl font-black text-yellow-800">Urine Analysis</h2><button @click="showUrineModal=false"><XMarkIcon class="w-6 h-6 text-gray-400"/></button></div>
                <div class="flex-1 overflow-y-auto p-8 bg-gray-50 space-y-8">
-                   <section><h3 class="text-sm font-black text-gray-500 uppercase tracking-widest mb-4 border-b pb-1">Physical</h3><div class="grid grid-cols-3 gap-6 bg-white p-5 rounded shadow-sm"><div><label class="text-xs font-bold uppercase">Color</label><select v-model="urineForm.macroscopic.color" class="w-full border rounded p-2 text-sm"><option v-for="c in urineColors" :key="c">{{ c }}</option></select></div><div><label class="text-xs font-bold uppercase">Appearance</label><select v-model="urineForm.macroscopic.appearance" class="w-full border rounded p-2 text-sm"><option v-for="a in urineAppearances" :key="a">{{ a }}</option></select></div><div><label class="text-xs font-bold uppercase">Deposit</label><input v-model="urineForm.macroscopic.deposit" class="w-full border rounded p-2 text-sm"></div></div></section>
-                   <section><h3 class="text-sm font-black text-gray-500 uppercase tracking-widest mb-4 border-b pb-1">Chemical</h3><div class="bg-white p-6 rounded shadow-sm grid grid-cols-5 gap-6"><div class="col-span-5 grid grid-cols-2 gap-6 mb-2 pb-4 border-b border-dashed"><div><label class="text-xs font-bold uppercase">pH</label><select v-model="urineForm.chemical.reaction_ph" class="w-full border rounded text-sm"><option v-for="p in ['5.0', '6.0', '7.0', '8.0']" :key="p">{{ p }}</option></select></div><div><label class="text-xs font-bold uppercase">S.G</label><select v-model="urineForm.chemical.specific_gravity" class="w-full border rounded text-sm"><option v-for="s in ['1.005', '1.010', '1.020']" :key="s">{{ s }}</option></select></div></div><div v-for="strip in urineStrips" :key="strip"><label class="text-xs font-bold capitalize">{{ strip }}</label><select v-model="urineForm.chemical[strip]" class="w-full border rounded text-sm font-bold" :class="{'text-blue-600': urineForm.chemical[strip].includes('+')}"><option v-for="opt in urineStripOptions" :key="opt">{{ opt }}</option></select><div class="h-1.5 w-full bg-gray-100 mt-1 rounded-full overflow-hidden"><div class="h-full transition-all duration-500" :class="{'w-0': urineForm.chemical[strip]==='Nil','w-1/4 bg-yellow-200':urineForm.chemical[strip]==='Trace','w-1/2 bg-yellow-400':urineForm.chemical[strip]==='+','w-full bg-red-600':urineForm.chemical[strip].length>=3}"></div></div></div></div></section>
-                   <section><h3 class="text-sm font-black text-gray-500 uppercase tracking-widest mb-4 border-b pb-1">Microscopic</h3><div class="bg-white p-6 rounded shadow-sm space-y-6"><div class="grid grid-cols-3 gap-6"><div><label class="text-xs font-bold uppercase">Pus Cells</label><select v-model="urineForm.microscopic.pus_cells" class="w-full border rounded text-sm"><option>Nil</option><option>0-1</option><option>2-3</option><option>> 50</option></select></div><div><label class="text-xs font-bold uppercase">RBCs</label><select v-model="urineForm.microscopic.rbcs" class="w-full border rounded text-sm"><option>Nil</option><option>0-1</option><option>> 50</option></select></div><div><label class="text-xs font-bold uppercase">Epithelial</label><select v-model="urineForm.microscopic.epithelial_cells" class="w-full border rounded text-sm"><option>Nil</option><option>Few</option><option>Many</option></select></div></div><div class="border-t border-dashed pt-4"><label class="text-xs font-bold uppercase mb-2">Others</label><div v-for="(other, idx) in urineForm.microscopic.others" :key="idx" class="flex gap-2 mb-2"><select v-model="other.name" class="w-1/2 border rounded text-sm"><option>Bacteria</option><option>Yeast Cells</option></select><select v-model="other.density" class="w-1/3 border rounded text-sm"><option>+</option><option>++</option></select><button @click="removeUrineOther(idx)" class="text-red-500 font-bold px-2">×</button></div><button @click="addUrineOther" class="text-xs font-bold text-indigo-600 flex items-center mt-2"><PlusCircleIcon class="w-4 h-4 mr-1"/> Add Finding</button></div></div></section>
+                   <section><h3 class="text-sm font-black text-gray-500 uppercase tracking-widest mb-4 border-b pb-1">Physical</h3><div class="grid grid-cols-3 gap-6 bg-white p-5 rounded shadow-sm"><div><label for="urineColor" class="text-xs font-bold uppercase">Color</label><select id="urineColor" name="urineColor" v-model="urineForm.macroscopic.color" class="w-full border rounded p-2 text-sm"><option v-for="c in urineColors" :key="c">{{ c }}</option></select></div><div><label for="urineApp" class="text-xs font-bold uppercase">Appearance</label><select id="urineApp" name="urineApp" v-model="urineForm.macroscopic.appearance" class="w-full border rounded p-2 text-sm"><option v-for="a in urineAppearances" :key="a">{{ a }}</option></select></div><div><label for="urineDep" class="text-xs font-bold uppercase">Deposit</label><input id="urineDep" name="urineDep" v-model="urineForm.macroscopic.deposit" class="w-full border rounded p-2 text-sm"></div></div></section>
+                   <section><h3 class="text-sm font-black text-gray-500 uppercase tracking-widest mb-4 border-b pb-1">Chemical</h3><div class="bg-white p-6 rounded shadow-sm grid grid-cols-5 gap-6"><div class="col-span-5 grid grid-cols-2 gap-6 mb-2 pb-4 border-b border-dashed"><div><label for="urinePH" class="text-xs font-bold uppercase">pH</label><select id="urinePH" name="urinePH" v-model="urineForm.chemical.reaction_ph" class="w-full border rounded text-sm"><option v-for="p in ['5.0', '6.0', '7.0', '8.0']" :key="p">{{ p }}</option></select></div><div><label for="urineSG" class="text-xs font-bold uppercase">S.G</label><select id="urineSG" name="urineSG" v-model="urineForm.chemical.specific_gravity" class="w-full border rounded text-sm"><option v-for="s in ['1.005', '1.010', '1.020']" :key="s">{{ s }}</option></select></div></div><div v-for="strip in urineStrips" :key="strip"><label :for="'strip_' + strip" class="text-xs font-bold capitalize">{{ strip }}</label><select :id="'strip_' + strip" :name="'strip_' + strip" v-model="urineForm.chemical[strip]" class="w-full border rounded text-sm font-bold" :class="{'text-blue-600': urineForm.chemical[strip].includes('+')}"><option v-for="opt in urineStripOptions" :key="opt">{{ opt }}</option></select><div class="h-1.5 w-full bg-gray-100 mt-1 rounded-full overflow-hidden"><div class="h-full transition-all duration-500" :class="{'w-0': urineForm.chemical[strip]==='Nil','w-1/4 bg-yellow-200':urineForm.chemical[strip]==='Trace','w-1/2 bg-yellow-400':urineForm.chemical[strip]==='+','w-full bg-red-600':urineForm.chemical[strip].length>=3}"></div></div></div></div></section>
+                   <section><h3 class="text-sm font-black text-gray-500 uppercase tracking-widest mb-4 border-b pb-1">Microscopic</h3><div class="bg-white p-6 rounded shadow-sm space-y-6"><div class="grid grid-cols-3 gap-6"><div><label for="pusCells" class="text-xs font-bold uppercase">Pus Cells</label><select id="pusCells" name="pusCells" v-model="urineForm.microscopic.pus_cells" class="w-full border rounded text-sm"><option>Nil</option><option>0-1</option><option>2-3</option><option>> 50</option></select></div><div><label for="rbcs" class="text-xs font-bold uppercase">RBCs</label><select id="rbcs" name="rbcs" v-model="urineForm.microscopic.rbcs" class="w-full border rounded text-sm"><option>Nil</option><option>0-1</option><option>> 50</option></select></div><div><label for="epiCells" class="text-xs font-bold uppercase">Epithelial</label><select id="epiCells" name="epiCells" v-model="urineForm.microscopic.epithelial_cells" class="w-full border rounded text-sm"><option>Nil</option><option>Few</option><option>Many</option></select></div></div><div class="border-t border-dashed pt-4"><label class="text-xs font-bold uppercase mb-2">Others</label><div v-for="(other, idx) in urineForm.microscopic.others" :key="idx" class="flex gap-2 mb-2"><select :id="'otherName_' + idx" :name="'otherName_' + idx" v-model="other.name" class="w-1/2 border rounded text-sm"><option>Bacteria</option><option>Yeast Cells</option></select><select :id="'otherDensity_' + idx" :name="'otherDensity_' + idx" v-model="other.density" class="w-1/3 border rounded text-sm"><option>+</option><option>++</option></select><button @click="removeUrineOther(idx)" class="text-red-500 font-bold px-2">×</button></div><button @click="addUrineOther" class="text-xs font-bold text-indigo-600 flex items-center mt-2"><PlusCircleIcon class="w-4 h-4 mr-1"/> Add Finding</button></div></div></section>
                </div>
                <div class="p-6 border-t bg-white flex justify-end gap-3"><button @click="showUrineModal=false" class="px-6 py-2 text-gray-600 font-bold">Cancel</button><button @click="saveUrineResult" class="bg-yellow-500 text-white px-8 py-2 rounded font-bold shadow">Save Urinalysis</button></div>
            </div>
       </Modal>
 
-      <!-- 4. Print Preview Modal -->
       <Modal :show="showPrintModal" @close="showPrintModal = false" maxWidth="4xl">
           <div v-if="selectedPrintPatient" class="flex flex-col h-[80vh] bg-white rounded-lg"><div class="p-4 border-b flex justify-between bg-gray-50"><h3 class="font-bold">Print Preview</h3><button @click="printReport(selectedPrintPatient.id)" class="bg-gray-900 text-white px-4 py-2 rounded font-bold shadow flex items-center"><PrinterIcon class="w-4 h-4 mr-2"/> Print</button></div><div class="flex-1 overflow-y-auto p-8 bg-gray-100"><div class="bg-white shadow p-8 max-w-2xl mx-auto min-h-[500px]"><div v-for="(grp, idx) in printDetails" :key="idx" class="mb-4"><div class="font-bold border-b mb-2">{{ grp.service_name }}</div><table class="w-full text-sm"><tr v-for="res in grp.results" :key="res.id"><td class="py-1">{{ res.test_name }}</td><td class="py-1 font-bold text-right">{{ res.result_value }} {{ res.units }}</td></tr></table></div></div></div></div>
       </Modal>
 
-      <!-- 5. Collection Modal -->
       <Modal :show="showCollectionModal" @close="showCollectionModal=false" maxWidth="md"><div class="p-6 text-center"><h3 class="text-lg font-bold mb-4">Confirm Collection</h3><button @click="confirmCollection" class="bg-green-600 text-white px-6 py-2 rounded font-bold">Confirm</button></div></Modal>
 
-      <!-- 6. Reject Modal -->
-      <Modal :show="showRejectModal" @close="showRejectModal=false" maxWidth="md"><div class="p-6"><h3 class="font-bold text-red-800 mb-4">Reject Result</h3><textarea v-model="rejectReason" class="w-full border rounded p-2 mb-4"></textarea><button @click="confirmReject" class="bg-red-600 text-white px-4 py-2 rounded">Confirm</button></div></Modal>
+      <Modal :show="showRejectModal" @close="showRejectModal=false" maxWidth="md"><div class="p-6"><h3 class="font-bold text-red-800 mb-4"><label for="rejectReason">Reject Result</label></h3><textarea id="rejectReason" name="rejectReason" v-model="rejectReason" class="w-full border rounded p-2 mb-4"></textarea><button @click="confirmReject" class="bg-red-600 text-white px-4 py-2 rounded">Confirm</button></div></Modal>
 
-      <!-- 7. Lab Explorer Modal (View Only) -->
       <Modal :show="showLabModal" @close="showLabModal = false" maxWidth="6xl">
           <div class="flex flex-col h-[90vh] bg-white rounded-lg overflow-hidden">
               <div class="bg-gray-50 p-6 border-b flex justify-between items-center"><h2 class="text-2xl font-bold text-gray-800">Lab Results</h2><button @click="showLabModal = false"><XMarkIcon class="w-6 h-6 text-gray-400"/></button></div>
