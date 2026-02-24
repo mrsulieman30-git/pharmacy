@@ -71,6 +71,14 @@ Route::get('/', function () {
     ]);
 });
 
+// Localization Switcher
+Route::get('language/{locale}', function ($locale) {
+    if (in_array($locale, ['en', 'ar'])) {
+        session()->put('locale', $locale);
+    }
+    return redirect()->back();
+})->name('language.switch');
+
 Route::middleware(['auth', 'verified'])->group(function () {
 
     // --- 1. DASHBOARD & CORE ---

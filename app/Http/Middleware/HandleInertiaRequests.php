@@ -56,6 +56,7 @@ class HandleInertiaRequests extends Middleware
             ],
 
             'hospital_name' => fn () => Setting::where('key', 'hospital_name')->first()->value ?? 'My Hospital',
+            'hospital_logo' => fn () => Setting::where('key', 'hospital_logo')->first()->value ?? null,
         ]);
     }
 }

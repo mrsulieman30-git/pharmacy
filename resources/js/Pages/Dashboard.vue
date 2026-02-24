@@ -15,11 +15,11 @@ const props = defineProps({
 </script>
 
 <template>
-    <Head title="Dashboard" />
+    <Head :title="$t('Dashboard')" />
 
     <AuthenticatedLayout>
         <template #header>
-            <h2 class="font-bold text-2xl text-gray-800 leading-tight">Dashboard Overview</h2>
+            <h2 class="font-bold text-2xl text-gray-800 leading-tight">{{ $t('Dashboard Overview') }}</h2>
         </template>
 
         <div class="py-6 max-w-[98%] mx-auto">
@@ -36,11 +36,11 @@ const props = defineProps({
                         <div class="p-3 bg-blue-50 text-blue-600 rounded-xl">
                             <UsersIcon class="w-6 h-6"/>
                         </div>
-                        <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">Patients</span>
+                        <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">{{ $t('Patients') }}</span>
                     </div>
                     <div class="text-3xl font-black text-gray-900">{{ stats?.total_patients || 0 }}</div>
                     <div class="text-xs text-green-600 font-bold mt-1 flex items-center">
-                        <ArrowTrendingUpIcon class="w-3 h-3 mr-1"/> Active Records
+                        <ArrowTrendingUpIcon class="w-3 h-3 mr-1"/> {{ $t('Active Records') }}
                     </div>
                 </div>
 
@@ -53,10 +53,10 @@ const props = defineProps({
                         <div class="p-3 bg-purple-50 text-purple-600 rounded-xl">
                             <CalendarDaysIcon class="w-6 h-6"/>
                         </div>
-                        <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">Appointments</span>
+                        <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">{{ $t('Appointments') }}</span>
                     </div>
                     <div class="text-3xl font-black text-gray-900">{{ stats?.upcoming_appointments || 0 }}</div>
-                    <div class="text-xs text-purple-600 font-bold mt-1">Upcoming</div>
+                    <div class="text-xs text-purple-600 font-bold mt-1">{{ $t('Upcoming') }}</div>
                 </div>
 
                 <!-- Lab Orders -->
@@ -68,10 +68,10 @@ const props = defineProps({
                         <div class="p-3 bg-indigo-50 text-indigo-600 rounded-xl">
                             <BeakerIcon class="w-6 h-6"/>
                         </div>
-                        <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">Lab Pending</span>
+                        <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">{{ $t('Lab Pending') }}</span>
                     </div>
                     <div class="text-3xl font-black text-gray-900">{{ stats?.pending_lab_orders || 0 }}</div>
-                    <div class="text-xs text-indigo-600 font-bold mt-1">Tests Processing</div>
+                    <div class="text-xs text-indigo-600 font-bold mt-1">{{ $t('Tests Processing') }}</div>
                 </div>
 
                 <!-- Pharmacy -->
@@ -83,19 +83,19 @@ const props = defineProps({
                         <div class="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
                             <ShoppingBagIcon class="w-6 h-6"/>
                         </div>
-                        <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">Pharmacy</span>
+                        <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">{{ $t('Pharmacy') }}</span>
                     </div>
                     <div class="text-3xl font-black text-gray-900">{{ stats?.pending_pharmacy_orders || 0 }}</div>
-                    <div class="text-xs text-emerald-600 font-bold mt-1">Orders Queue</div>
+                    <div class="text-xs text-emerald-600 font-bold mt-1">{{ $t('Orders Queue') }}</div>
                 </div>
 
             </div>
 
             <!-- Welcome Section -->
             <div class="bg-gradient-to-br from-gray-900 to-gray-800 rounded-3xl p-8 text-white shadow-xl">
-                <h1 class="text-3xl font-bold mb-2">Welcome to HMS Dashboard</h1>
+                <h1 class="text-3xl font-bold mb-2">{{ $t('Welcome to HMS Dashboard') }}</h1>
                 <p class="text-gray-400 max-w-2xl">
-                    Monitor hospital operations, patient flow, and departmental performance in real-time. Use the sidebar to navigate to specific modules.
+                    {{ $t('Monitor hospital operations, patient flow, and departmental performance in real-time. Use the sidebar to navigate to specific modules.') }}
                 </p>
             </div>
 
