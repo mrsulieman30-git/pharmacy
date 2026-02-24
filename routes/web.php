@@ -325,6 +325,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
 // --- API & EXTERNAL ---
 Route::get('/api/services/search', [ServiceController::class, 'searchApi'])->name('api.services.search');
+Route::post('/api/ai/ask', [\App\Http\Controllers\Api\AiController::class, 'ask'])->middleware('auth')->name('api.ai.ask');
 
 Route::prefix('portal')->middleware('auth')->name('portal.')->group(function () {
     Route::get('/dashboard', [PatientPortalController::class, 'dashboard'])->name('dashboard');

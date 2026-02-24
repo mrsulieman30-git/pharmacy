@@ -25,6 +25,7 @@ import {
     BanknotesIcon,
     BuildingStorefrontIcon
 } from '@heroicons/vue/24/outline';
+import AiAssistantWidget from '@/Components/AiAssistantWidget.vue';
 
 const page = usePage();
 const isSidebarCollapsed = ref(true);
@@ -355,6 +356,9 @@ const isActive = (routeName) => {
                         <slot />
                     </div>
                 </Transition>
+
+                <!-- Floating AI Widget -->
+                <AiAssistantWidget />
             </main>
         </div>
     </div>
