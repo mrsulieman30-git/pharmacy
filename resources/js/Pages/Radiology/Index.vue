@@ -7,26 +7,27 @@ import {
     CalendarDaysIcon,
     CheckBadgeIcon,
     ClockIcon,
-    MagnifyingGlassIcon
-} from '@heroicons/vue/24/outline';
+    MagnifyingGlassIcon,
+    UserIcon,
+    ChevronRightIcon
+} from '@heroicons/vue/24/solid';
 
 const props = defineProps({
-    pendingOrders: Array,    // Requests needing scheduling
-    scheduledOrders: Array,  // Scheduled, waiting for exam
-    completedOrders: Array,  // Report written
+    pendingOrders: Array,
+    scheduledOrders: Array,
+    completedOrders: Array,
 });
 
-const activeTab = ref('pending'); // 'pending', 'scheduled', 'completed'
+const activeTab = ref('pending');
 const search = ref('');
 
-// Helper to filter lists
 const filterList = (list) => {
     if (!search.value) return list;
     const q = search.value.toLowerCase();
     return list.filter(item =>
         item.order.patient.first_name.toLowerCase().includes(q) ||
         item.order.patient.last_name.toLowerCase().includes(q) ||
-        item.service.name.toLowerCase().includes(q)
+        item.order.patient.uhid.toLowerCase().includes(q)
     );
 };
 
@@ -35,6 +36,12 @@ const currentList = computed(() => {
     if (activeTab.value === 'scheduled') return filterList(props.scheduledOrders);
     return filterList(props.completedOrders);
 });
+
+const getStatusColor = (status) => {
+    if(status === 'Pending') return 'bg-amber-100 text-amber-700 border-amber-200';
+    if(status === 'Scheduled') return 'bg-blue-100 text-blue-700 border-blue-200';
+    return 'bg-emerald-100 text-emerald-700 border-emerald-200';
+};
 </script>
 
 <template>
@@ -42,122 +49,114 @@ const currentList = computed(() => {
 
     <AuthenticatedLayout>
         <template #header>
-            <h2 class="font-semibold text-xl text-gray-800 leading-tight">Radiology Department</h2>
+            <h2 class="font-bold text-2xl text-gray-800 leading-tight flex items-center">
+                <FilmIcon class="w-8 h-8 mr-3 text-indigo-600"/> Radiology Department
+            </h2>
         </template>
 
-        <div class="py-6">
-            <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+        <div class="py-8 max-w-[98%] mx-auto">
 
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-                    <button @click="activeTab = 'pending'"
-                        class="p-4 rounded-xl border transition flex items-center justify-between"
-                        :class="activeTab === 'pending' ? 'bg-blue-50 border-blue-500 ring-1 ring-blue-500' : 'bg-white border-gray-200 hover:bg-gray-50'">
-                        <div class="flex items-center gap-3">
-                            <div class="p-2 bg-blue-100 text-blue-600 rounded-lg"><ClockIcon class="w-6 h-6"/></div>
-                            <div class="text-left">
-                                <div class="text-sm text-gray-500">Pending Requests</div>
-                                <div class="text-xl font-bold text-gray-900">{{ pendingOrders.length }}</div>
-                            </div>
-                        </div>
-                    </button>
+            <!-- Quick Stats -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+                <button @click="activeTab='pending'" class="relative overflow-hidden bg-white p-6 rounded-3xl shadow-sm border border-slate-100 group transition hover:shadow-md text-left" :class="activeTab==='pending' ? 'ring-2 ring-amber-400' : ''">
+                    <div class="absolute right-0 top-0 p-4 opacity-5 group-hover:opacity-10 transition"><ClockIcon class="w-24 h-24"/></div>
+                    <p class="text-sm font-bold text-slate-400 uppercase tracking-wider">Pending Orders</p>
+                    <p class="text-4xl font-black text-slate-800 mt-2">{{ pendingOrders.length }}</p>
+                    <div class="mt-4 h-1 w-full bg-slate-100 rounded-full overflow-hidden"><div class="h-full bg-amber-400 w-1/3"></div></div>
+                </button>
 
-                    <button @click="activeTab = 'scheduled'"
-                        class="p-4 rounded-xl border transition flex items-center justify-between"
-                        :class="activeTab === 'scheduled' ? 'bg-purple-50 border-purple-500 ring-1 ring-purple-500' : 'bg-white border-gray-200 hover:bg-gray-50'">
-                        <div class="flex items-center gap-3">
-                            <div class="p-2 bg-purple-100 text-purple-600 rounded-lg"><CalendarDaysIcon class="w-6 h-6"/></div>
-                            <div class="text-left">
-                                <div class="text-sm text-gray-500">Scheduled Today</div>
-                                <div class="text-xl font-bold text-gray-900">{{ scheduledOrders.length }}</div>
-                            </div>
-                        </div>
-                    </button>
+                <button @click="activeTab='scheduled'" class="relative overflow-hidden bg-white p-6 rounded-3xl shadow-sm border border-slate-100 group transition hover:shadow-md text-left" :class="activeTab==='scheduled' ? 'ring-2 ring-blue-500' : ''">
+                    <div class="absolute right-0 top-0 p-4 opacity-5 group-hover:opacity-10 transition"><CalendarDaysIcon class="w-24 h-24"/></div>
+                    <p class="text-sm font-bold text-slate-400 uppercase tracking-wider">Scheduled Today</p>
+                    <p class="text-4xl font-black text-slate-800 mt-2">{{ scheduledOrders.length }}</p>
+                    <div class="mt-4 h-1 w-full bg-slate-100 rounded-full overflow-hidden"><div class="h-full bg-blue-500 w-1/2"></div></div>
+                </button>
 
-                    <button @click="activeTab = 'completed'"
-                        class="p-4 rounded-xl border transition flex items-center justify-between"
-                        :class="activeTab === 'completed' ? 'bg-green-50 border-green-500 ring-1 ring-green-500' : 'bg-white border-gray-200 hover:bg-gray-50'">
-                        <div class="flex items-center gap-3">
-                            <div class="p-2 bg-green-100 text-green-600 rounded-lg"><CheckBadgeIcon class="w-6 h-6"/></div>
-                            <div class="text-left">
-                                <div class="text-sm text-gray-500">Reports Done</div>
-                                <div class="text-xl font-bold text-gray-900">{{ completedOrders.length }}</div>
-                            </div>
-                        </div>
-                    </button>
+                <button @click="activeTab='completed'" class="relative overflow-hidden bg-white p-6 rounded-3xl shadow-sm border border-slate-100 group transition hover:shadow-md text-left" :class="activeTab==='completed' ? 'ring-2 ring-emerald-500' : ''">
+                    <div class="absolute right-0 top-0 p-4 opacity-5 group-hover:opacity-10 transition"><CheckBadgeIcon class="w-24 h-24"/></div>
+                    <p class="text-sm font-bold text-slate-400 uppercase tracking-wider">Reports Finalized</p>
+                    <p class="text-4xl font-black text-slate-800 mt-2">{{ completedOrders.length }}</p>
+                    <div class="mt-4 h-1 w-full bg-slate-100 rounded-full overflow-hidden"><div class="h-full bg-emerald-500 w-3/4"></div></div>
+                </button>
+            </div>
+
+            <!-- Worklist -->
+            <div class="bg-white rounded-3xl shadow-lg border border-slate-100 overflow-hidden flex flex-col min-h-[600px]">
+
+                <!-- Toolbar -->
+                <div class="px-8 py-6 border-b border-slate-100 flex flex-col md:flex-row justify-between items-center bg-slate-50/50">
+                    <h3 class="text-xl font-black text-slate-800 capitalize flex items-center">
+                        <span class="w-2 h-8 bg-indigo-500 rounded-full mr-3"></span>
+                        {{ activeTab }} Worklist
+                    </h3>
+                    <div class="relative w-full md:w-96 mt-4 md:mt-0">
+                        <MagnifyingGlassIcon class="w-5 h-5 absolute left-4 top-3.5 text-slate-400"/>
+                        <input v-model="search" type="text" placeholder="Search patient by name or UHID..." class="w-full pl-12 pr-4 py-3 rounded-xl border-none bg-white shadow-sm ring-1 ring-slate-200 focus:ring-2 focus:ring-indigo-500 text-sm font-bold text-slate-600 placeholder:font-normal transition">
+                    </div>
                 </div>
 
-                <div class="bg-white shadow rounded-xl border border-gray-200 overflow-hidden">
-
-                    <div class="p-4 border-b border-gray-200 flex justify-between items-center bg-gray-50">
-                        <h3 class="font-bold text-gray-700 capitalize">{{ activeTab }} Worklist</h3>
-                        <div class="relative w-64">
-                            <MagnifyingGlassIcon class="w-5 h-5 absolute left-3 top-2.5 text-gray-400"/>
-                            <input v-model="search" type="text" placeholder="Search patient..." class="pl-10 w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 text-sm">
-                        </div>
-                    </div>
-
-                    <div class="overflow-x-auto">
-                        <table class="min-w-full divide-y divide-gray-200">
-                            <thead class="bg-white">
-                                <tr>
-                                    <th class="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase">Order Date</th>
-                                    <th class="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase">Patient</th>
-                                    <th class="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase">Exam / Study</th>
-                                    <th class="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase">Status</th>
-                                    <th class="px-6 py-3 text-right text-xs font-bold text-gray-500 uppercase">Action</th>
-                                </tr>
-                            </thead>
-                            <tbody class="divide-y divide-gray-50 bg-white">
-                                <tr v-for="item in currentList" :key="item.id" class="hover:bg-gray-50 transition">
-                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                        {{ new Date(item.created_at).toLocaleString() }}
-                                    </td>
-                                    <td class="px-6 py-4 whitespace-nowrap">
-                                        <div class="text-sm font-medium text-gray-900">{{ item.order.patient.first_name }} {{ item.order.patient.last_name }}</div>
-                                        <div class="text-xs text-gray-500">{{ item.order.patient.uhid }}</div>
-                                    </td>
-                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-                                        {{ item.service.name }}
-                                    </td>
-                                    <td class="px-6 py-4 whitespace-nowrap">
-                                        <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full"
-                                            :class="{
-                                                'bg-yellow-100 text-yellow-800': item.status === 'Pending',
-                                                'bg-blue-100 text-blue-800': item.status === 'Scheduled',
-                                                'bg-green-100 text-green-800': item.status === 'Completed'
-                                            }">
-                                            {{ item.status }}
-                                        </span>
-                                    </td>
-                                    <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                                        <Link v-if="activeTab === 'pending'"
-                                              :href="route('radiology.schedule.create', item.id)"
-                                              class="text-indigo-600 hover:text-indigo-900 bg-indigo-50 px-3 py-1 rounded-md">
-                                            Schedule
-                                        </Link>
-
-                                        <Link v-if="activeTab === 'scheduled'"
-                                              :href="route('radiology.report.create', item.id)"
-                                              class="text-green-600 hover:text-green-900 bg-green-50 px-3 py-1 rounded-md">
-                                            Write Report
-                                        </Link>
-
-                                        <button v-if="activeTab === 'completed'" class="text-gray-400 cursor-not-allowed">
-                                            Viewed
-                                        </button>
-                                    </td>
-                                </tr>
-                                <tr v-if="currentList.length === 0">
-                                    <td colspan="5" class="px-6 py-10 text-center text-gray-500">
-                                        No items found in this list.
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-
+                <!-- Table -->
+                <div class="flex-1 overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead class="bg-slate-50 text-slate-500 text-xs uppercase font-bold tracking-wider">
+                            <tr>
+                                <th class="px-8 py-4">Date & Time</th>
+                                <th class="px-8 py-4">Patient Details</th>
+                                <th class="px-8 py-4">Examination</th>
+                                <th class="px-8 py-4">Status</th>
+                                <th class="px-8 py-4 text-right">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 text-sm font-medium text-slate-600">
+                            <tr v-for="item in currentList" :key="item.id" class="hover:bg-slate-50/80 transition group">
+                                <td class="px-8 py-5">
+                                    <div class="font-bold text-slate-800">{{ new Date(item.created_at).toLocaleDateString() }}</div>
+                                    <div class="text-xs text-slate-400">{{ new Date(item.created_at).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) }}</div>
+                                </td>
+                                <td class="px-8 py-5">
+                                    <div class="flex items-center">
+                                        <div class="h-10 w-10 rounded-full bg-slate-200 flex items-center justify-center text-slate-500 mr-4 font-black text-xs">
+                                            {{ item.order.patient.first_name[0] }}{{ item.order.patient.last_name[0] }}
+                                        </div>
+                                        <div>
+                                            <div class="font-bold text-slate-900 text-base">{{ item.order.patient.first_name }} {{ item.order.patient.last_name }}</div>
+                                            <div class="text-xs font-mono bg-slate-100 px-2 py-0.5 rounded inline-block text-slate-500 mt-1">{{ item.order.patient.uhid }}</div>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td class="px-8 py-5">
+                                    <span class="font-bold text-indigo-700 bg-indigo-50 px-3 py-1.5 rounded-lg border border-indigo-100">{{ item.service.name }}</span>
+                                </td>
+                                <td class="px-8 py-5">
+                                    <span class="px-3 py-1 rounded-full text-xs font-bold uppercase border" :class="getStatusColor(item.status)">
+                                        {{ item.status }}
+                                    </span>
+                                </td>
+                                <td class="px-8 py-5 text-right">
+                                    <Link v-if="activeTab === 'pending'" :href="route('radiology.schedule.create', item.id)" class="text-indigo-600 bg-white border border-indigo-100 hover:bg-indigo-50 px-4 py-2 rounded-xl font-bold shadow-sm inline-flex items-center transition transform active:scale-95">
+                                        Schedule <ChevronRightIcon class="w-4 h-4 ml-2"/>
+                                    </Link>
+                                    <Link v-if="activeTab === 'scheduled'" :href="route('radiology.report.create', item.id)" class="text-white bg-indigo-600 hover:bg-indigo-700 px-5 py-2.5 rounded-xl font-bold shadow-lg shadow-indigo-200 inline-flex items-center transition transform active:scale-95">
+                                        Start Report <FilmIcon class="w-4 h-4 ml-2"/>
+                                    </Link>
+                                    <button v-if="activeTab === 'completed'" class="text-emerald-600 font-bold flex items-center justify-end w-full cursor-default opacity-60">
+                                        <CheckBadgeIcon class="w-5 h-5 mr-1"/> Finalized
+                                    </button>
+                                </td>
+                            </tr>
+                            <tr v-if="currentList.length === 0">
+                                <td colspan="5" class="px-8 py-20 text-center">
+                                    <div class="flex flex-col items-center justify-center opacity-30">
+                                        <FilmIcon class="w-16 h-16 text-slate-400 mb-4"/>
+                                        <p class="text-xl font-bold text-slate-500">No records found</p>
+                                    </div>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
                 </div>
             </div>
+
         </div>
     </AuthenticatedLayout>
 </template>

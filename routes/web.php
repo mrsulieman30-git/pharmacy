@@ -247,6 +247,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/orders/{orderItem}/schedule', [RadiologyScheduleController::class, 'store'])->name('schedule.store');
         Route::get('/orders/{orderItem}/report', [RadiologyReportController::class, 'create'])->name('report.create');
         Route::post('/orders/{orderItem}/report', [RadiologyReportController::class, 'store'])->name('report.store');
+
+    // API for Templates
+    Route::get('/templates', [\App\Http\Controllers\RadiologyTemplateController::class, 'index'])->name('templates.index');
+    Route::post('/templates', [\App\Http\Controllers\RadiologyTemplateController::class, 'store'])->name('templates.store');
     });
 
     Route::prefix('ot')->name('ot.')->group(function () {
