@@ -34,6 +34,8 @@ class LabController extends Controller
      */
     public function index(Request $request): Response
     {
+        $this->authorize('viewAny', LabOrder::class);
+
         // 1. DASHBOARD STATS
         // Note: We deliberately exclude 'Pending Payment' from these counts
         // The BillObserver handles flipping ER orders from 'Pending Payment' to 'Pending'
@@ -183,6 +185,8 @@ class LabController extends Controller
      */
     public function createRequest(Patient $patient): Response
     {
+        $this->authorize('create', LabOrder::class);
+
         $services = Service::where(function($q) {
                 $q->where('department', 'Laboratory')
                   ->orWhere('department', 'Lab');
@@ -205,6 +209,8 @@ class LabController extends Controller
      */
     public function storeRequest(Request $request)
     {
+        $this->authorize('create', LabOrder::class);
+
         $validated = $request->validate([
             'patient_id' => 'required|exists:patients,id',
             'service_ids' => 'required|array|min:1',
@@ -281,6 +287,8 @@ class LabController extends Controller
      */
     public function bulkUpdateStatus(Request $request)
     {
+        $this->authorize('update', LabOrder::class);
+
         $request->validate(['ids' => 'required|array', 'status' => 'required|string']);
         OrderItem::whereIn('id', $request->ids)->update(['status' => $request->status]);
         return back()->with('success', 'Status updated successfully.');
@@ -291,6 +299,8 @@ class LabController extends Controller
      */
     public function storeResult(Request $request, OrderItem $orderItem)
     {
+        $this->authorize('update', LabOrder::class);
+
         $validated = $request->validate([
             'results' => 'required|array',
             'notes' => 'nullable|string'
@@ -351,6 +361,8 @@ class LabController extends Controller
      */
     public function verifyResult(Request $request, $id)
     {
+        $this->authorize('verify', LabOrder::class);
+
         $res = LabResult::find($id);
         if ($res) {
             $item = $res->orderItem;
@@ -370,6 +382,8 @@ class LabController extends Controller
      */
     public function rejectResult(Request $request, $id)
     {
+        $this->authorize('reject', LabOrder::class);
+
         $validated = $request->validate(['reason' => 'required|string']);
         $res = LabResult::find($id);
 
@@ -391,6 +405,8 @@ class LabController extends Controller
      */
     public function rejectResultByDoctor(Request $request, $id)
     {
+        $this->authorize('update', LabOrder::class);
+
         $validated = $request->validate(['reason' => 'required|string']);
         $res = LabResult::find($id);
 
@@ -418,6 +434,8 @@ class LabController extends Controller
      */
     public function markAsPrinted(Request $request)
     {
+        $this->authorize('viewAny', LabOrder::class);
+
         $request->validate(['patient_id' => 'required']);
         LabResult::whereHas('orderItem.order', fn($q) => $q->where('patient_id', $request->patient_id))
             ->whereNotNull('verified_at')->whereNull('printed_at')->update(['printed_at' => now()]);
@@ -429,6 +447,8 @@ class LabController extends Controller
      */
     public function review(Request $request, $patientId)
     {
+        $this->authorize('viewAny', LabOrder::class);
+
         $selectedIds = $request->input('selected_ids', []);
         $query = LabResult::whereHas('orderItem.order', fn($q) => $q->where('patient_id', $patientId))
             ->with(['orderItem.service.labTest', 'test', 'labOrder', 'orderItem.order.appointment.clinician', 'verifier'])
@@ -446,6 +466,8 @@ class LabController extends Controller
 
     public function getPatientHistory(Request $request, $patientId)
     {
+        $this->authorize('viewAny', LabOrder::class);
+
         // Simple API for history charts (retained from previous)
         if ($request->has('filter_type')) {
             $query = OrderItem::whereHas('order', fn($q) => $q->where('patient_id', $patientId))
@@ -485,6 +507,7 @@ class LabController extends Controller
 
     public function cumulativeReport(Patient $patient, Service $test)
     {
+        $this->authorize('viewAny', LabOrder::class);
         return back();
     }
 
@@ -495,6 +518,8 @@ class LabController extends Controller
      */
     public function getReportData(OrderItem $orderItem)
     {
+        $this->authorize('viewAny', LabOrder::class);
+
         // 1. Fetch Order details
         $orderItem->load(['service', 'order.patient', 'order.doctor']);
 

@@ -81,4 +81,22 @@ class User extends Authenticatable
     {
         return $this->hasMany(Payroll::class);
     }
+
+    // --- Role & Permission System ---
+
+    public function roleObject()
+    {
+        return $this->belongsTo(Role::class, 'role', 'name');
+    }
+
+    public function hasPermission($permissionSlug)
+    {
+        if ($this->role === 'Super Admin') return true;
+
+        // Fetch role with permissions (cached ideally, but direct for now)
+        $role = Role::where('name', $this->role)->first();
+        if (!$role) return false;
+
+        return $role->permissions()->where('slug', $permissionSlug)->exists();
+    }
 }

@@ -105,7 +105,7 @@ class PharmacyController extends Controller
             'customer_name' => 'nullable|string',
             'payment_method' => 'required|string|in:Cash,Card,Mobile',
             'cart' => 'required|array|min:1',
-            'cart.*.inventory_item_id' => 'required|exists:inventory_items,id',
+            'cart.*.service_id' => 'required|exists:services,id',
             'cart.*.quantity' => 'required|integer|min:1',
             'cart.*.dosage' => 'nullable|string', // Instructions/Indications
         ]);
@@ -132,11 +132,16 @@ class PharmacyController extends Controller
 
             // 3. Process Cart Items
             foreach ($validated['cart'] as $item) {
-                // Lock row to prevent race conditions on stock
-                $invItem = InventoryItem::with('service')->lockForUpdate()->find($item['inventory_item_id']);
+                // Auto-pick Batch (FIFO)
+                $invItem = InventoryItem::with('service')
+                    ->where('service_id', $item['service_id'])
+                    ->where('quantity_in_stock', '>', 0)
+                    ->orderBy('expiry_date', 'asc')
+                    ->lockForUpdate()
+                    ->first();
 
-                if ($invItem->quantity_in_stock < $item['quantity']) {
-                    throw new \Exception("Insufficient stock for item: {$invItem->name}");
+                if (!$invItem || $invItem->quantity_in_stock < $item['quantity']) {
+                    throw new \Exception("Insufficient stock for Service ID: {$item['service_id']}");
                 }
 
                 // Pricing Logic: Use Master Service Price, or calculate markup on the fly if needed

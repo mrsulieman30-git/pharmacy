@@ -10,6 +10,7 @@ import {
     XMarkIcon, MagnifyingGlassIcon, UserIcon, TrashIcon, ExclamationTriangleIcon,
     PrinterIcon, BeakerIcon
 } from '@heroicons/vue/24/solid';
+import UnifiedOrderModal from '@/Components/UnifiedOrderModal.vue';
 
 // --- PROPS (Safe Defaults from Code 2) ---
 const props = defineProps({
@@ -41,7 +42,8 @@ if(showFlash.value) setTimeout(() => showFlash.value = false, 4000);
 const prescriptions = ref([]);
 const activeRx = ref(null);
 const isLoadingMar = ref(false);
-const showPrescribeModal = ref(false);
+const showPrescribeModal = ref(false); // Legacy modal (kept for fallback or specific logic if needed)
+const showUnifiedModal = ref(false); // New Unified Modal
 const drugSearchResults = ref([]);
 const drugSearchQuery = ref('');
 const isSearching = ref(false);
@@ -232,11 +234,8 @@ const getLabStatusColor = (s) => ({
                     </div>
                 </div>
                 <div class="flex gap-3">
-                    <Link :href="route('lab.requests.create', patient.id)" class="px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold shadow-lg flex items-center transition transform active:scale-95">
-                        <BeakerIcon class="w-5 h-5 mr-2"/> Order Labs
-                    </Link>
-                    <button @click="showPrescribeModal = true" class="px-6 py-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold shadow-lg flex items-center transition transform active:scale-95">
-                        <PlusIcon class="w-5 h-5 mr-2"/> Prescribe Rx
+                    <button @click="showUnifiedModal = true" class="px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold shadow-lg flex items-center transition transform active:scale-95">
+                        <PlusIcon class="w-5 h-5 mr-2"/> Clinical Order (Lab/Rx)
                     </button>
                 </div>
             </div>
@@ -456,43 +455,14 @@ const getLabStatusColor = (s) => ({
             </div>
         </div>
 
-        <div v-if="showPrescribeModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 print:hidden">
-            <div class="bg-white rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 border border-slate-200">
-                <div class="p-6 border-b border-slate-100 bg-slate-50 flex justify-between items-center">
-                    <h2 class="text-xl font-black text-slate-800">Prescribe Medication</h2>
-                    <button @click="showPrescribeModal = false" class="w-8 h-8 flex items-center justify-center rounded-full bg-white hover:bg-slate-100 text-slate-400 transition">&times;</button>
-                </div>
-                <form @submit.prevent="submitPrescription" class="p-8 space-y-6 relative">
-                    <div class="relative">
-                        <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Search Drug</label>
-                        <div class="relative">
-                            <MagnifyingGlassIcon class="absolute left-3 top-3 h-5 w-5 text-slate-400" :class="{'animate-pulse text-blue-500': isSearching}"/>
-                            <input type="text" v-model="drugSearchQuery" placeholder="Search pharmacy inventory..." class="w-full pl-10 border-slate-200 rounded-xl shadow-sm h-11 focus:ring-blue-500 focus:border-blue-500"/>
-                        </div>
-                        <div v-if="form.errors.service_id" class="text-red-500 text-xs font-bold mt-1">Please select a valid drug from the list.</div>
-                        <div v-if="drugSearchResults.length" class="absolute z-10 w-full mt-2 bg-white border border-slate-100 rounded-xl shadow-xl max-h-60 overflow-y-auto">
-                            <div v-for="d in drugSearchResults" :key="d.id" @click="selectDrug(d)" class="p-3 hover:bg-slate-50 cursor-pointer border-b last:border-0 transition-colors">
-                                <div class="font-bold text-slate-800">{{ d.name }}</div>
-                                <div class="text-[10px] text-slate-400 uppercase tracking-wider">{{ d.code }}</div>
-                            </div>
-                        </div>
-                    </div>
-                    <div v-if="form.drug_name">
-                        <div class="p-3 bg-blue-50 text-blue-800 rounded-xl text-sm font-bold mb-6 flex items-center">
-                            <CheckCircleIcon class="w-5 h-5 mr-2"/> Selected: {{ form.drug_name }}
-                        </div>
-                        <div class="grid grid-cols-3 gap-5">
-                            <div><label class="block text-xs font-bold text-slate-500 mb-1">Dose</label><input v-model="form.dosage" class="w-full border-slate-200 rounded-xl text-sm h-10" placeholder="500mg"/></div>
-                            <div><label class="block text-xs font-bold text-slate-500 mb-1">Freq (Daily)</label><input v-model="form.frequency" type="number" class="w-full border-slate-200 rounded-xl text-sm h-10"/></div>
-                            <div><label class="block text-xs font-bold text-slate-500 mb-1">Days</label><input v-model="form.duration_days" type="number" class="w-full border-slate-200 rounded-xl text-sm h-10"/></div>
-                        </div>
-                    </div>
-                    <div class="flex justify-end pt-4 border-t border-slate-50 mt-4">
-                        <button type="submit" :disabled="form.processing || !form.service_id" class="px-8 py-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold shadow-lg disabled:opacity-50 transition transform active:scale-95">Confirm</button>
-                    </div>
-                </form>
-            </div>
-        </div>
+        <UnifiedOrderModal
+            :show="showUnifiedModal"
+            :patient="patient"
+            context="IPD"
+            :user-role="auth.user.role"
+            @close="showUnifiedModal = false"
+            @success="loadMar"
+        />
 
         <div v-if="activeRx" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 print:hidden">
             <div class="bg-white rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden animate-in zoom-in-95 border border-slate-200">

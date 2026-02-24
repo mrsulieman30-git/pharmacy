@@ -49,6 +49,7 @@ use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\ShiftHandoverController;
 use App\Http\Controllers\TemplateController;
 use App\Http\Controllers\TestCatalogueController;
+use App\Http\Controllers\UnifiedOrderController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\VitalController;
 use Illuminate\Foundation\Application;
@@ -107,6 +108,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // --- 3. CLINICAL (OUTPATIENT) ---
     Route::resource('appointments', AppointmentController::class);
     Route::patch('/appointments/{appointment}/status', [AppointmentController::class, 'updateStatus'])->name('appointments.updateStatus');
+
+    // Unified CPOE
+    Route::post('/unified/orders/{patient}', [UnifiedOrderController::class, 'store'])->name('unified.orders.store');
 
     // CPOE & Vitals (Linked to Appointment)
     Route::post('/appointments/{appointment}/orders', [OrderController::class, 'store'])->name('orders.store');
