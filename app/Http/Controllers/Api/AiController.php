@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Services\AiAssistant;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 
 class AiController extends Controller
 {
@@ -23,6 +24,7 @@ class AiController extends Controller
         ]);
 
         $input = $request->input('prompt');
+        $user = Auth::user();
 
         // Route to correct method
         switch ($request->input('type')) {
@@ -35,13 +37,8 @@ class AiController extends Controller
                 $response = $this->ai->checkDrugInteractions($drugs);
                 break;
             default:
-                // General query (Sanitized)
-                $safePrompt = $this->ai->sanitize($input);
-                // We access the private 'askAi' via a public wrapper if needed,
-                // but for now let's just use explainMedicalTerm as a proxy for general queries
-                // or expose a 'generalQuery' method in service.
-                // Let's stick to 'explainMedicalTerm' logic for now as it uses the same generic prompt structure.
-                $response = $this->ai->explainMedicalTerm($safePrompt, 'general query');
+                // General query (Sanitized + Context Aware)
+                $response = $this->ai->answerQuery($input, $user);
                 break;
         }
 

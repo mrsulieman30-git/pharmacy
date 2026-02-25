@@ -332,6 +332,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/settings', [SettingsController::class, 'update'])->name('admin.settings.update');
         Route::get('/audit-trail', [AuditLogController::class, 'index'])->name('audit.index');
         Route::get('/analytics', [AnalyticsController::class, 'index'])->name('analytics.index');
+
+        // Clinics Management
+        Route::resource('clinics', \App\Http\Controllers\ClinicController::class);
     });
 });
 

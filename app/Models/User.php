@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Facades\Storage;
 
 class User extends Authenticatable
@@ -98,5 +99,11 @@ class User extends Authenticatable
         if (!$role) return false;
 
         return $role->permissions()->where('slug', $permissionSlug)->exists();
+    }
+
+    // --- CLINICS ---
+    public function clinics(): BelongsToMany
+    {
+        return $this->belongsToMany(Clinic::class, 'clinic_user');
     }
 }

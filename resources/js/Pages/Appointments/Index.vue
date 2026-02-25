@@ -8,7 +8,7 @@ import SecondaryButton from '@/Components/SecondaryButton.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import TextInput from '@/Components/TextInput.vue';
 import InputError from '@/Components/InputError.vue';
-import { Head, Link, useForm, router } from '@inertiajs/vue3';
+import { Head, Link, useForm, router, usePage } from '@inertiajs/vue3';
 import { ref, computed, watch } from 'vue';
 import { debounce } from 'lodash';
 import {
@@ -18,7 +18,8 @@ import {
     ChevronLeftIcon,
     ChevronRightIcon,
     MagnifyingGlassIcon,
-    UserIcon
+    UserIcon,
+    BuildingOfficeIcon
 } from '@heroicons/vue/24/outline';
 
 // FIX: Import XMarkIcon from solid to match usage in Modals
@@ -28,6 +29,7 @@ const props = defineProps({
     appointments: { type: Array, default: () => [] },
     searchResults: { type: Array, default: () => [] },
     clinicians: { type: Array, default: () => [] },
+    clinics: { type: Array, default: () => [] }, // Available clinics
     currentDate: {
         type: Object,
         default: () => {
@@ -35,7 +37,7 @@ const props = defineProps({
             return { year: now.getFullYear(), month: now.getMonth() + 1, monthName: now.toLocaleString('default', { month: 'long' }) };
         },
     },
-    filters: { type: Object, default: () => ({ search: '' }) },
+    filters: { type: Object, default: () => ({ search: '', clinic_id: '' }) },
 });
 
 // --- State ---
@@ -47,24 +49,35 @@ const selectedDay = ref(null);
 const selectedAppointment = ref(null);
 
 const search = ref(props.filters.search || '');
+const selectedClinicId = ref(props.filters.clinic_id || ''); // Filter state
+
 const isSearching = computed(() => search.value && search.value.length > 0);
 
 const bookingForm = useForm({
     patient_id: '',
     clinician_id: '',
+    clinic_id: '', // New field
     appointment_time: '',
     duration_minutes: 15,
     reason_for_visit: '',
 });
 
-// --- Search Watcher ---
-watch(search, debounce((value) => {
+// --- Watchers for Filtering ---
+const updateFilters = debounce(() => {
     router.get(
         route('appointments.index'),
-        { search: value, month: props.currentDate.month, year: props.currentDate.year },
+        {
+            search: search.value,
+            month: props.currentDate.month,
+            year: props.currentDate.year,
+            clinic_id: selectedClinicId.value
+        },
         { preserveState: true, replace: true, preserveScroll: true }
     );
-}, 400));
+}, 400);
+
+watch(search, updateFilters);
+watch(selectedClinicId, updateFilters);
 
 // --- Calendar Logic ---
 const daysOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -100,7 +113,7 @@ const changeMonth = (offset) => {
 const goToDate = (month, year) => {
     router.get(
         route('appointments.index'),
-        { month: month, year: year, search: search.value },
+        { month: month, year: year, search: search.value, clinic_id: selectedClinicId.value },
         { preserveState: true, preserveScroll: true }
     );
 };
@@ -139,12 +152,18 @@ const openBookModal = (day = null) => {
     bookingForm.reset();
     selectedPatient.value = null;
 
+    // Auto-select clinic if only one available or filter is active
+    if (selectedClinicId.value) {
+        bookingForm.clinic_id = selectedClinicId.value;
+    } else if (props.clinics.length === 1) {
+        bookingForm.clinic_id = props.clinics[0].id;
+    }
+
     // Determine default time
     const now = new Date();
     let targetDate = new Date();
 
     if (day) {
-        // If specific day selected, set date to that day, time to 09:00 AM (or current time if today)
         targetDate = new Date(props.currentDate.year, props.currentDate.month - 1, day);
         if (day === now.getDate() && props.currentDate.month === now.getMonth() + 1) {
              targetDate.setHours(now.getHours(), now.getMinutes());
@@ -152,11 +171,9 @@ const openBookModal = (day = null) => {
              targetDate.setHours(9, 0, 0, 0);
         }
     } else {
-        // Generic open, use current time
         targetDate.setMinutes(now.getMinutes() - now.getTimezoneOffset());
     }
 
-    // Format for datetime-local input
     const year = targetDate.getFullYear();
     const month = String(targetDate.getMonth() + 1).padStart(2, '0');
     const d = String(targetDate.getDate()).padStart(2, '0');
@@ -219,20 +236,34 @@ const isToday = (day) => {
         <div class="py-6">
             <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
 
+                <!-- Filter Bar -->
                 <div class="flex flex-col md:flex-row justify-between items-center mb-6 gap-4 bg-white p-4 rounded-xl shadow-sm border border-gray-200">
-                    <div class="relative w-full md:w-1/3">
-                        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                            <MagnifyingGlassIcon class="h-5 w-5 text-gray-400" />
+                    <div class="flex gap-4 w-full md:w-2/3">
+                        <div class="relative flex-1">
+                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                                <MagnifyingGlassIcon class="h-5 w-5 text-gray-400" />
+                            </div>
+                            <input
+                                v-model="search"
+                                type="text"
+                                class="block w-full pl-10 border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-sm"
+                                placeholder="Search Patient / UHID..."
+                            />
                         </div>
-                        <input
-                            v-model="search"
-                            type="text"
-                            class="block w-full pl-10 border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-sm"
-                            placeholder="Search Patient / UHID..."
-                        />
+
+                        <!-- Clinic Dropdown Filter -->
+                        <div v-if="clinics.length > 1" class="relative w-48">
+                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                                <BuildingOfficeIcon class="h-5 w-5 text-gray-400" />
+                            </div>
+                            <select v-model="selectedClinicId" class="block w-full pl-10 border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-sm">
+                                <option value="">All Clinics</option>
+                                <option v-for="clinic in clinics" :key="clinic.id" :value="clinic.id">{{ clinic.name }}</option>
+                            </select>
+                        </div>
                     </div>
 
-                    <PrimaryButton @click="openBookModal()" class="shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-0.5">
+                    <PrimaryButton @click="openBookModal()" class="shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-0.5 whitespace-nowrap">
                         <PlusIcon class="h-5 w-5 mr-2" />
                         Book Appointment
                     </PrimaryButton>
@@ -264,6 +295,7 @@ const isToday = (day) => {
                                         <div class="flex items-center text-xs text-gray-500 mt-0.5">
                                             <CalendarIcon class="flex-shrink-0 mr-1 h-3.5 w-3.5 text-gray-400" />
                                             {{ formatDateFull(apt.appointment_time) }}
+                                            <span v-if="apt.clinic" class="ml-2 px-1.5 py-0.5 bg-gray-100 rounded text-gray-600 border border-gray-200">{{ apt.clinic.name }}</span>
                                         </div>
                                     </div>
                                 </div>
@@ -328,6 +360,7 @@ const isToday = (day) => {
                                          :class="getStatusColor(apt.status)">
                                         <span class="font-bold mr-1">{{ formatTime(apt.appointment_time) }}</span>
                                         {{ apt.patient?.first_name }}
+                                        <span v-if="clinics.length > 1 && apt.clinic" class="ml-1 opacity-60 text-[9px] uppercase">({{ apt.clinic.code }})</span>
                                     </div>
                                     <div v-if="appointmentsByDay[day]?.length > 3" class="text-[10px] text-gray-400 text-center mt-auto">
                                         +{{ appointmentsByDay[day].length - 3 }} more
@@ -386,6 +419,7 @@ const isToday = (day) => {
                                 <h4 class="text-base font-bold text-gray-900">{{ apt.patient?.first_name }} {{ apt.patient?.last_name }}</h4>
                                 <div class="text-sm text-gray-500 flex items-center gap-2">
                                     <UserIcon class="w-3 h-3"/> Dr. {{ apt.clinician?.name }}
+                                    <span v-if="apt.clinic" class="px-1.5 py-0.5 bg-blue-50 text-blue-700 rounded text-xs border border-blue-100 ml-1">{{ apt.clinic.name }}</span>
                                 </div>
                             </div>
                         </div>
@@ -427,6 +461,14 @@ const isToday = (day) => {
 
                     <div class="grid grid-cols-2 gap-4">
                         <div>
+                            <InputLabel for="clinic" value="Clinic" />
+                            <select id="clinic" v-model="bookingForm.clinic_id" class="mt-1 block w-full border-gray-300 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500 text-sm">
+                                <option value="">Select Clinic (Optional)</option>
+                                <option v-for="clinic in clinics" :key="clinic.id" :value="clinic.id">{{ clinic.name }}</option>
+                            </select>
+                            <InputError :message="bookingForm.errors.clinic_id" class="mt-1" />
+                        </div>
+                        <div>
                             <InputLabel for="clinician" value="Clinician" />
                             <select id="clinician" v-model="bookingForm.clinician_id" class="mt-1 block w-full border-gray-300 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500 text-sm">
                                 <option value="" disabled>Select Doctor</option>
@@ -434,7 +476,10 @@ const isToday = (day) => {
                             </select>
                             <InputError :message="bookingForm.errors.clinician_id" class="mt-1" />
                         </div>
-                        <div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="col-span-2">
                             <InputLabel for="time" value="Date & Time" />
                             <TextInput id="time" type="datetime-local" class="mt-1 block w-full" v-model="bookingForm.appointment_time" />
                             <InputError :message="bookingForm.errors.appointment_time" class="mt-1" />

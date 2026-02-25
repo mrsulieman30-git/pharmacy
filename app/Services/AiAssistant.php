@@ -4,6 +4,9 @@ namespace App\Services;
 
 use OpenAI\Laravel\Facades\OpenAI;
 use Illuminate\Support\Str;
+use App\Models\Clinic;
+use App\Models\Appointment;
+use Carbon\Carbon;
 
 class AiAssistant
 {
@@ -47,6 +50,28 @@ class AiAssistant
     }
 
     /**
+     * Get Clinic Status Summary for Context
+     */
+    public function getClinicContext($user)
+    {
+        // If user is assigned to a clinic, fetch queue stats
+        $clinic = $user->clinics()->first();
+        if (!$clinic) return "User is not assigned to a specific clinic.";
+
+        $pending = Appointment::where('clinic_id', $clinic->id)
+            ->whereDate('appointment_time', Carbon::today())
+            ->where('status', 'Scheduled')
+            ->count();
+
+        $completed = Appointment::where('clinic_id', $clinic->id)
+            ->whereDate('appointment_time', Carbon::today())
+            ->where('status', 'Completed')
+            ->count();
+
+        return "Current Clinic Status for {$clinic->name}: {$pending} patients waiting, {$completed} completed today.";
+    }
+
+    /**
      * Sanitize input to remove Potential PII.
      * Removes: Phone numbers, Emails, UHID-like patterns.
      */
@@ -67,15 +92,22 @@ class AiAssistant
         return $input;
     }
 
-    private function askAi(string $prompt)
+    private function askAi(string $prompt, $systemContext = null)
     {
         try {
+            $messages = [
+                ['role' => 'system', 'content' => 'You are a helpful medical assistant AI. You do not have access to patient records. You answer general medical questions and help with administrative summaries.'],
+            ];
+
+            if ($systemContext) {
+                $messages[] = ['role' => 'system', 'content' => "Current Context: " . $systemContext];
+            }
+
+            $messages[] = ['role' => 'user', 'content' => $prompt];
+
             $result = OpenAI::chat()->create([
                 'model' => 'gpt-3.5-turbo',
-                'messages' => [
-                    ['role' => 'system', 'content' => 'You are a helpful medical assistant AI. You do not have access to patient records. You answer general medical questions and help with administrative summaries.'],
-                    ['role' => 'user', 'content' => $prompt],
-                ],
+                'messages' => $messages,
             ]);
 
             return $result->choices[0]->message->content;
@@ -83,5 +115,15 @@ class AiAssistant
             \Illuminate\Support\Facades\Log::error('AI Error: ' . $e->getMessage());
             return "AI Service Unavailable.";
         }
+    }
+
+    /**
+     * Public wrapper for general queries with context awareness
+     */
+    public function answerQuery($query, $user)
+    {
+        $safeQuery = $this->sanitize($query);
+        $context = $this->getClinicContext($user);
+        return $this->askAi($safeQuery, $context);
     }
 }
