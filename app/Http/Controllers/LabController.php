@@ -335,21 +335,19 @@ class LabController extends Controller
         return back()->with('success', 'Results saved.');
     }
 
-    public function verifyResult(Request $request, $id)
+    public function verifyResult(Request $request, LabResult $labResult)
     {
         $this->authorize('verify', LabOrder::class);
 
-        $res = LabResult::find($id);
-        if ($res) {
-            $item = $res->orderItem;
-            DB::transaction(function () use ($item) {
-                LabResult::where('order_item_id', $item->id)->update([
-                    'verified_by_user_id' => Auth::id(),
-                    'verified_at' => now()
-                ]);
-                $item->update(['status' => 'Completed']);
-            });
-        }
+        $item = $labResult->orderItem;
+        DB::transaction(function () use ($item) {
+            LabResult::where('order_item_id', $item->id)->update([
+                'verified_by_user_id' => Auth::id(),
+                'verified_at' => now()
+            ]);
+            $item->update(['status' => 'Completed']);
+        });
+
         return back()->with('success', 'Result verified.');
     }
 
