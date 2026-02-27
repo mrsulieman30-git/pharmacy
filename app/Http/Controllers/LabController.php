@@ -12,7 +12,6 @@ use App\Models\OrderItem;
 use App\Models\Patient;
 use App\Models\Service;
 use App\Models\User;
-use App\Http\Controllers\LabInventoryController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -22,13 +21,6 @@ use Carbon\Carbon;
 
 class LabController extends Controller
 {
-    protected $labInventoryController;
-
-    public function __construct(LabInventoryController $labInventoryController)
-    {
-        $this->labInventoryController = $labInventoryController;
-    }
-
     /**
      * Display the Main Lab Dashboard (Worklist, Results, Verification).
      */
@@ -254,7 +246,7 @@ class LabController extends Controller
                     'order_id' => $order->id,
                     'service_id' => $service->id,
                     'status' => $initialStatus,
-                    'cost' => $service->price,
+                    'price' => $service->price,
                     'quantity' => 1
                 ]);
 
@@ -292,6 +284,22 @@ class LabController extends Controller
         $request->validate(['ids' => 'required|array', 'status' => 'required|string']);
         OrderItem::whereIn('id', $request->ids)->update(['status' => $request->status]);
         return back()->with('success', 'Status updated successfully.');
+    }
+
+    /**
+     * Update status for a single order item.
+     */
+    public function updateStatus(Request $request, OrderItem $orderItem)
+    {
+        $this->authorize('update', LabOrder::class);
+
+        $validated = $request->validate([
+            'status' => 'required|string|in:Pending,Pending Payment,Sample Collected,In-Progress,Result Ready,Completed,Verified,Printed,Cancelled',
+        ]);
+
+        $orderItem->update(['status' => $validated['status']]);
+
+        return back()->with('success', 'Order item status updated successfully.');
     }
 
     /**
@@ -359,73 +367,66 @@ class LabController extends Controller
     /**
      * Verify Result.
      */
-    public function verifyResult(Request $request, $id)
+    public function verifyResult(Request $request, LabResult $labResult)
     {
         $this->authorize('verify', LabOrder::class);
 
-        $res = LabResult::find($id);
-        if ($res) {
-            $item = $res->orderItem;
-            DB::transaction(function () use ($item) {
-                LabResult::where('order_item_id', $item->id)->update([
-                    'verified_by_user_id' => Auth::id(),
-                    'verified_at' => now()
-                ]);
-                $item->update(['status' => 'Completed']);
-            });
-        }
+        $item = $labResult->orderItem;
+        DB::transaction(function () use ($item) {
+            LabResult::where('order_item_id', $item->id)->update([
+                'verified_by_user_id' => Auth::id(),
+                'verified_at' => now()
+            ]);
+            $item->update(['status' => 'Completed']);
+        });
+
         return back()->with('success', 'Result verified.');
     }
 
     /**
      * Reject Result.
      */
-    public function rejectResult(Request $request, $id)
+    public function rejectResult(Request $request, LabResult $labResult)
     {
         $this->authorize('reject', LabOrder::class);
 
         $validated = $request->validate(['reason' => 'required|string']);
-        $res = LabResult::find($id);
+        $item = $labResult->orderItem;
 
-        if ($res) {
-            $item = $res->orderItem;
-            DB::transaction(function () use ($res, $item, $validated) {
-                $res->update([
-                    'notes' => $res->notes . " [REJECTED: " . $validated['reason'] . "]",
-                    'flag' => 'Rejected'
-                ]);
-                $item->update(['status' => 'Sample Collected']);
-            });
-        }
+        DB::transaction(function () use ($labResult, $item, $validated) {
+            $labResult->update([
+                'notes' => $labResult->notes . " [REJECTED: " . $validated['reason'] . "]",
+                'flag' => 'Rejected'
+            ]);
+            $item->update(['status' => 'Sample Collected']);
+        });
+
         return back()->with('warning', 'Result rejected.');
     }
 
     /**
      * Reject Result By Doctor.
      */
-    public function rejectResultByDoctor(Request $request, $id)
+    public function rejectResultByDoctor(Request $request, LabResult $labResult)
     {
         $this->authorize('update', LabOrder::class);
 
         $validated = $request->validate(['reason' => 'required|string']);
-        $res = LabResult::find($id);
+        $item = $labResult->orderItem;
+        $doctorName = Auth::user()->name;
 
-        if ($res) {
-            $item = $res->orderItem;
-            $doctorName = Auth::user()->name;
+        DB::transaction(function () use ($labResult, $item, $validated, $doctorName) {
+            $labResult->update([
+                'notes' => $labResult->notes . " [REJECTED BY DR. $doctorName: " . $validated['reason'] . " - Repeat Requested]",
+                'flag' => 'Rejected'
+            ]);
+            $item->update(['status' => 'Sample Collected']);
+            LabResult::where('order_item_id', $item->id)->update([
+                'verified_at' => null,
+                'verified_by_user_id' => null
+            ]);
+        });
 
-            DB::transaction(function () use ($res, $item, $validated, $doctorName) {
-                $res->update([
-                    'notes' => $res->notes . " [REJECTED BY DR. $doctorName: " . $validated['reason'] . " - Repeat Requested]",
-                    'flag' => 'Rejected'
-                ]);
-                $item->update(['status' => 'Sample Collected']);
-                LabResult::where('order_item_id', $item->id)->update([
-                    'verified_at' => null,
-                    'verified_by_user_id' => null
-                ]);
-            });
-        }
         return back()->with('warning', 'Result returned to Lab for repeat.');
     }
 
