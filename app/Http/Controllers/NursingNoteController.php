@@ -39,7 +39,11 @@ class NursingNoteController extends Controller
             'note'         => $validated['note'],
         ]);
 
-        // Redirect back to the patient's cockpit (correct clinical workflow)
+        // Fix: Redirect back to Nursing Station if user has that role, else stay on Dashboard
+        if (Auth::user()->role === 'nurse') {
+            return redirect()->route('ipd.nursing.index')->with('success', 'Note added.');
+        }
+
         return redirect()
             ->route('ipd.patient.dashboard', $admission->id)
             ->with('success', 'Nursing note added successfully.');

@@ -263,6 +263,11 @@ const isActive = (routeName) => {
                         <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">Services</span>
                     </Link>
 
+                    <Link v-if="checkRole('Admin')" :href="route('test-catalogue.index')" class="nav-item group" :class="{ 'active': isActive('test-catalogue') }">
+                        <BeakerIcon class="icon" />
+                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">Lab Catalogue</span>
+                    </Link>
+
                     <Link v-if="checkRole('Admin')" :href="route('analytics.index')" class="nav-item group" :class="{ 'active': isActive('analytics') }">
                         <ChartBarIcon class="icon" />
                         <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">Analytics</span>

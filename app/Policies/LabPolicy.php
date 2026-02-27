@@ -11,13 +11,13 @@ class LabPolicy
     public function viewAny(User $user)
     {
         return $user->hasPermission('view_lab_orders')
-            || in_array($user->role, ['Doctor', 'Lab Technician', 'Admin', 'Super Admin']);
+            || in_array($user->role, ['Doctor', 'Lab Technician', 'Admin', 'Super Admin', 'Nurse']);
     }
 
     public function view(User $user, LabOrder $labOrder)
     {
         return $user->hasPermission('view_lab_orders')
-            || in_array($user->role, ['Doctor', 'Lab Technician', 'Admin', 'Super Admin']);
+            || in_array($user->role, ['Doctor', 'Lab Technician', 'Admin', 'Super Admin', 'Nurse']);
     }
 
     public function create(User $user)
@@ -26,8 +26,9 @@ class LabPolicy
             || in_array($user->role, ['Doctor', 'Nurse', 'Receptionist', 'Admin', 'Super Admin']);
     }
 
-    public function update(User $user, LabOrder $labOrder)
+    public function update(User $user, LabOrder $labOrder = null)
     {
+        // Allow updating status or results
         return $user->hasPermission('update_lab_order')
             || in_array($user->role, ['Lab Technician', 'Admin', 'Super Admin']);
     }
@@ -41,6 +42,12 @@ class LabPolicy
     public function verify(User $user)
     {
         return $user->hasPermission('verify_lab_results')
+            || in_array($user->role, ['Pathologist', 'Lab Technician', 'Admin', 'Super Admin']);
+    }
+
+    public function reject(User $user)
+    {
+        return $user->hasPermission('reject_lab_results')
             || in_array($user->role, ['Pathologist', 'Lab Technician', 'Admin', 'Super Admin']);
     }
 }
