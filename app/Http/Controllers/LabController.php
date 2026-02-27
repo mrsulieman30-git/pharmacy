@@ -37,8 +37,6 @@ class LabController extends Controller
         $this->authorize('viewAny', LabOrder::class);
 
         // 1. DASHBOARD STATS
-        // Note: We deliberately exclude 'Pending Payment' from these counts
-        // The BillObserver handles flipping ER orders from 'Pending Payment' to 'Pending'
         $stats = [
             'pending'   => OrderItem::where('status', 'Pending')
                             ->whereHas('service', fn($q) => $q->where('department', 'Laboratory'))
@@ -46,13 +44,11 @@ class LabController extends Controller
             'collected' => OrderItem::where('status', 'Sample Collected')->count(),
             'verify'    => OrderItem::where('status', 'Result Ready')->count(),
             'completed' => OrderItem::where('status', 'Completed')
-                            ->whereDate('updated_at', \Carbon\Carbon::today())
+                            ->whereDate('updated_at', Carbon::today())
                             ->count(),
         ];
 
-        // 2. TAB 1: PENDING COLLECTION (The Worklist)
-        // Logic: Only show items that are 'Pending' (Paid/Admitted).
-        // Items with 'Pending Payment' are hidden by the status check.
+        // 2. WORKLIST (Pending Collection)
         $pendingOrderIds = OrderItem::where('status', 'Pending')
             ->whereHas('service', fn($q) => $q->where('department', 'Laboratory'))
             ->select('order_id')->distinct()->pluck('order_id');
@@ -63,10 +59,9 @@ class LabController extends Controller
                   ->whereHas('service', fn($sq) => $sq->where('department', 'Laboratory'))
                   ->with('service.labTest');
             }])
-            ->oldest() // First In, First Out (FIFO Queue)
+            ->oldest()
             ->get()
             ->map(function ($order) {
-                // Group items by Tube Type for Phlebotomy logic
                 $tubes = [];
                 foreach ($order->items as $item) {
                     $labTest = $item->service->labTest;
@@ -89,14 +84,13 @@ class LabController extends Controller
                     'id' => $order->id,
                     'patient' => $order->patient,
                     'priority' => $order->priority ?? 'Routine',
-                    'origin' => $order->origin ?? 'OPD', // e.g. 'Emergency'
+                    'origin' => $order->origin ?? 'OPD',
                     'created_at' => $order->created_at,
                     'tubes_required' => array_values($tubes),
                 ];
             });
 
-        // 3. TAB 2: RESULT ENTRY
-        // Shows items that have been collected or have results drafted
+        // 3. RESULT ENTRY
         $entryOrderIds = OrderItem::whereIn('status', ['Sample Collected', 'In-Progress'])
             ->whereHas('service', fn($q) => $q->where('department', 'Laboratory'))
             ->select('order_id')->distinct()->pluck('order_id');
@@ -105,18 +99,18 @@ class LabController extends Controller
             ->whereHas('patient')
             ->with([
                 'patient',
-                'doctor', // Ensure clinician is loaded
+                'doctor',
                 'items' => function($q) {
                     $q->whereIn('status', ['Sample Collected', 'In-Progress'])
                       ->whereHas('service', fn($sq) => $sq->where('department', 'Laboratory'))
                       ->with([
-                          'service.labTest.tests.referenceRanges', // Panels
-                          'service.labTest.referenceRanges',       // Single Tests
-                          'labResult'                              // Existing results
+                          'service.labTest.tests.referenceRanges',
+                          'service.labTest.referenceRanges',
+                          'labResult'
                       ]);
                 }
             ])
-            ->latest('updated_at') // Most recently collected first
+            ->latest('updated_at')
             ->get()
             ->map(function ($order) {
                 $order->items = $order->items->map(function($item) {
@@ -131,7 +125,7 @@ class LabController extends Controller
                 return $order;
             });
 
-        // 4. TAB 3: VERIFICATION (Pathologist View)
+        // 4. VERIFICATION
         $verifyOrderIds = OrderItem::where('status', 'Result Ready')
             ->select('order_id')->distinct()->pluck('order_id');
 
@@ -141,7 +135,7 @@ class LabController extends Controller
                 'patient',
                 'items' => function($q) {
                     $q->where('status', 'Result Ready')
-                      ->with(['service', 'labResults.test']); // Eager load results for preview
+                      ->with(['service', 'labResults.test']);
                 }
             ])
             ->latest()
@@ -161,12 +155,12 @@ class LabController extends Controller
                 ];
             });
 
-        // 5. TAB 4: HISTORY (Archives)
+        // 5. HISTORY
         $historyPatients = Patient::whereHas('orders.items', function($q) {
                 $q->whereIn('status', ['Completed', 'Verified', 'Printed']);
             })
             ->with(['orders' => function($q) {
-                $q->latest()->limit(5)->with('items.service'); // Show last 5 orders
+                $q->latest()->limit(5)->with('items.service');
             }])
             ->paginate(15);
 
@@ -178,11 +172,9 @@ class LabController extends Controller
             'historyPatients' => $historyPatients,
         ]);
     }
+
     // --- WORKFLOW ACTIONS ---
 
-    /**
-     * Show the Order Request Form (CPOE).
-     */
     public function createRequest(Patient $patient): Response
     {
         $this->authorize('create', LabOrder::class);
@@ -203,10 +195,6 @@ class LabController extends Controller
         ]);
     }
 
-    /**
-     * Store Lab Request (CPOE).
-     * Automatically sets status based on IPD (Pending) vs OPD (Pending Payment).
-     */
     public function storeRequest(Request $request)
     {
         $this->authorize('create', LabOrder::class);
@@ -219,19 +207,17 @@ class LabController extends Controller
             'urgency' => 'required|in:Routine,Urgent,Stat'
         ]);
 
-        DB::transaction(function () use ($validated) {
+        // Wrap transaction to ensure consistency
+        $admission = DB::transaction(function () use ($validated) {
             $user = Auth::user();
 
-            // Check if patient is admitted (IPD)
             $admission = Admission::where('patient_id', $validated['patient_id'])
                 ->where('status', 'Admitted')
                 ->latest()
                 ->first();
 
-            // Determine Status: IPD -> Pending (Worklist), OPD -> Pending Payment (Hidden)
             $initialStatus = $admission ? 'Pending' : 'Pending Payment';
 
-            // 1. Create Order Header
             $order = Order::create([
                 'patient_id' => $validated['patient_id'],
                 'doctor_id' => $user->id,
@@ -240,17 +226,18 @@ class LabController extends Controller
                 'notes' => $validated['clinical_notes'] ?? 'Lab Request'
             ]);
 
-            // 2. Find/Create Bill
-            $bill = Bill::firstOrCreate(
-                ['patient_id' => $validated['patient_id'], 'status' => 'Unpaid'],
-                ['created_by_user_id' => $user->id]
-            );
+            $bill = null;
+            if (!$admission) {
+                $bill = Bill::firstOrCreate(
+                    ['patient_id' => $validated['patient_id'], 'status' => 'Unpaid'],
+                    ['created_by_user_id' => $user->id]
+                );
+            }
 
-            // 3. Create Items
             foreach ($validated['service_ids'] as $serviceId) {
                 $service = Service::find($serviceId);
 
-                OrderItem::create([
+                $orderItem = OrderItem::create([
                     'order_id' => $order->id,
                     'service_id' => $service->id,
                     'status' => $initialStatus,
@@ -258,33 +245,27 @@ class LabController extends Controller
                     'quantity' => 1
                 ]);
 
-                // Assuming Bill model has this helper, or use relationship
-                // $bill->addService($service, 1);
-                // Manual fallback if helper doesn't exist:
-                 $bill->items()->create([
-                     'service_id' => $service->id,
-                     'amount' => $service->price,
-                     'quantity' => 1
-                 ]);
-                 $bill->increment('total_amount', $service->price);
+                if ($bill) {
+                    $bill->items()->create([
+                        'service_id' => $service->id,
+                        'amount' => $service->price,
+                        'quantity' => 1
+                    ]);
+                    $bill->increment('total_amount', $service->price);
+                }
             }
-        });
 
-        // Redirect Logic
-        $admission = Admission::where('patient_id', $validated['patient_id'])
-            ->where('status', 'Admitted')->latest()->first();
+            return $admission;
+        });
 
         if ($admission) {
             return redirect()->route('ipd.patient.dashboard', $admission->id)
-                ->with('success', 'Lab request submitted (Added to Bill).');
+                ->with('success', 'Lab request submitted (Added to IPD Bill).');
         }
 
         return redirect()->route('lab.index')->with('success', 'Lab request created (Waiting for Payment).');
     }
 
-    /**
-     * Bulk Update Status.
-     */
     public function bulkUpdateStatus(Request $request)
     {
         $this->authorize('update', LabOrder::class);
@@ -294,9 +275,6 @@ class LabController extends Controller
         return back()->with('success', 'Status updated successfully.');
     }
 
-    /**
-     * Store Results.
-     */
     public function storeResult(Request $request, OrderItem $orderItem)
     {
         $this->authorize('update', LabOrder::class);
@@ -320,6 +298,7 @@ class LabController extends Controller
                 $flag = 'Normal';
                 $rangeString = '';
 
+                // Robust numeric check: "5.5" is numeric, "Positive" is not.
                 $numVal = is_numeric($val) ? (float)$val : null;
 
                 if ($testDef && $numVal !== null) {
@@ -340,7 +319,7 @@ class LabController extends Controller
                     ['order_item_id' => $orderItem->id, 'lab_test_id' => $testId],
                     [
                         'lab_order_id' => $labOrder->id,
-                        'result_value' => $val,
+                        'result_value' => (string) $val,
                         'result_numeric' => $numVal,
                         'flag' => $flag,
                         'units' => $testDef->units ?? '',
@@ -356,9 +335,6 @@ class LabController extends Controller
         return back()->with('success', 'Results saved.');
     }
 
-    /**
-     * Verify Result.
-     */
     public function verifyResult(Request $request, $id)
     {
         $this->authorize('verify', LabOrder::class);
@@ -377,12 +353,9 @@ class LabController extends Controller
         return back()->with('success', 'Result verified.');
     }
 
-    /**
-     * Reject Result.
-     */
     public function rejectResult(Request $request, $id)
     {
-        $this->authorize('reject', LabOrder::class);
+        $this->authorize('reject', LabOrder::class); // Ensure 'reject' permission exists in Policy
 
         $validated = $request->validate(['reason' => 'required|string']);
         $res = LabResult::find($id);
@@ -400,9 +373,6 @@ class LabController extends Controller
         return back()->with('warning', 'Result rejected.');
     }
 
-    /**
-     * Reject Result By Doctor.
-     */
     public function rejectResultByDoctor(Request $request, $id)
     {
         $this->authorize('update', LabOrder::class);
@@ -429,9 +399,6 @@ class LabController extends Controller
         return back()->with('warning', 'Result returned to Lab for repeat.');
     }
 
-    /**
-     * Print Report.
-     */
     public function markAsPrinted(Request $request)
     {
         $this->authorize('viewAny', LabOrder::class);
@@ -442,9 +409,6 @@ class LabController extends Controller
         return response()->json(['message' => 'Printed']);
     }
 
-    /**
-     * Review.
-     */
     public function review(Request $request, $patientId)
     {
         $this->authorize('viewAny', LabOrder::class);
@@ -468,7 +432,6 @@ class LabController extends Controller
     {
         $this->authorize('viewAny', LabOrder::class);
 
-        // Simple API for history charts (retained from previous)
         if ($request->has('filter_type')) {
             $query = OrderItem::whereHas('order', fn($q) => $q->where('patient_id', $patientId))
                 ->whereIn('status', ['Completed', 'Result Ready'])
@@ -508,42 +471,45 @@ class LabController extends Controller
     public function cumulativeReport(Patient $patient, Service $test)
     {
         $this->authorize('viewAny', LabOrder::class);
-        return back();
+
+        // Basic Implementation for Cumulative Report
+        $results = LabResult::where('lab_test_id', $test->lab_test_id) // Assuming Service links to LabTest
+            ->whereHas('orderItem.order', fn($q) => $q->where('patient_id', $patient->id))
+            ->whereNotNull('verified_at')
+            ->orderBy('created_at', 'desc')
+            ->get();
+
+        return Inertia::render('Lab/CumulativeReport', [
+            'patient' => $patient,
+            'test' => $test,
+            'results' => $results
+        ]);
     }
 
-    // --- API FOR PATIENT DASHBOARD POPUP ---
-    /**
-     * This function adapts your existing database structure (Multiple LabResult Rows)
-     * into the Single Report Object format required by the PatientDashboard.vue
-     */
     public function getReportData(OrderItem $orderItem)
     {
         $this->authorize('viewAny', LabOrder::class);
 
-        // 1. Fetch Order details
         $orderItem->load(['service', 'order.patient', 'order.doctor']);
 
-        // 2. Fetch the Results (Your DB stores them as multiple rows per order item)
         $results = LabResult::where('order_item_id', $orderItem->id)
-                    ->with('test') // Assuming LabResult belongsTo LabTest
+                    ->with('test')
                     ->get();
 
         if ($results->isEmpty()) {
             return response()->json(['error' => 'Report not generated yet.'], 404);
         }
 
-        // 3. Extract Header Info (Technician/Verifier) from the first result row
         $firstResult = $results->first();
         $technician = User::find($firstResult->entered_by_user_id);
         $verifier = User::find($firstResult->verified_by_user_id);
 
-        // 4. Construct the "Report Object" structure for Vue
         $reportHeader = [
             'id' => $firstResult->lab_order_id,
             'created_at' => $firstResult->created_at,
             'technician' => $technician,
             'verifier' => $verifier,
-            'comments' => $results->pluck('notes')->filter()->implode("\n"), // Combine notes
+            'comments' => $results->pluck('notes')->filter()->implode("\n"),
             'items' => $results->map(function($res) {
                 return [
                     'id' => $res->id,
@@ -556,7 +522,6 @@ class LabController extends Controller
             })
         ];
 
-        // 5. Attach this constructed object to the order item
         $response = $orderItem->toArray();
         $response['lab_result'] = $reportHeader;
 
