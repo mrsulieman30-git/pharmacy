@@ -13,7 +13,7 @@ class Appointment extends Model
     use HasFactory;
 
     protected $fillable = [
-        'patient_id', 'clinician_id', 'appointment_time', 'duration_minutes',
+        'patient_id', 'clinician_id', 'clinic_id', 'appointment_time', 'duration_minutes',
         'status', 'reason_for_visit', 'notes', 'created_by_user_id',
     ];
 
@@ -30,5 +30,13 @@ class Appointment extends Model
     public function bill(): HasOne
     {
         return $this->hasOne(Bill::class);
+    }
+
+    /**
+     * Get the clinic associated with the appointment.
+     */
+    public function clinic(): BelongsTo
+    {
+        return $this->belongsTo(Clinic::class);
     }
 }

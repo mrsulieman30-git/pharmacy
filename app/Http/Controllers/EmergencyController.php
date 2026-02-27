@@ -27,7 +27,6 @@ class EmergencyController extends Controller
      */
     public function __construct()
     {
-        parent::__construct();
         // SECURITY FIX (Task 007): Limit ER registration to 10 requests per minute to prevent DoS spam
         $this->middleware('throttle:10,1')->only('store');
     }
