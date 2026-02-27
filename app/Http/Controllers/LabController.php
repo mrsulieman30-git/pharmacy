@@ -343,9 +343,6 @@ class LabController extends Controller
         return back()->with('success', 'Results saved.');
     }
 
-    /**
-     * Verify Result.
-     */
     public function verifyResult(Request $request, $id)
     {
         $this->authorize('verify', LabOrder::class);
