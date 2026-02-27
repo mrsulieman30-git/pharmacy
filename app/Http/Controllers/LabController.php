@@ -413,18 +413,32 @@ class LabController extends Controller
     {
         $this->authorize('viewAny', LabOrder::class);
 
-        $selectedIds = $request->input('selected_ids', []);
+        // Filters
+        $selectedIds = $request->input('selected_ids') ? explode(',', $request->input('selected_ids')) : [];
+        $startDate = $request->input('start_date');
+        $endDate = $request->input('end_date');
+
         $query = LabResult::whereHas('orderItem.order', fn($q) => $q->where('patient_id', $patientId))
             ->with(['orderItem.service.labTest', 'test', 'labOrder', 'orderItem.order.appointment.clinician', 'verifier'])
             ->orderBy('created_at', 'desc');
 
-        if (!empty($selectedIds)) $query->whereIn('order_item_id', $selectedIds);
-        else $query->whereNull('printed_at')->whereNotNull('verified_at');
+        // Apply Filters
+        if (!empty($selectedIds)) {
+            $query->whereIn('order_item_id', $selectedIds);
+        } elseif ($startDate && $endDate) {
+            $query->whereBetween('created_at', [$startDate, $endDate]);
+        } else {
+            // Default: Show unprinted or recently verified
+            $query->where(function($q) {
+                $q->whereNull('printed_at')->orWhere('verified_at', '>=', Carbon::now()->subDays(30));
+            })->whereNotNull('verified_at');
+        }
 
         return Inertia::render('Lab/Review', [
             'patient' => Patient::findOrFail($patientId),
             'reportData' => $query->get()->groupBy('orderItem.order_id'),
-            'printMode' => empty($selectedIds) ? 'new' : 'history'
+            'printMode' => !empty($selectedIds) || ($startDate && $endDate) ? 'history' : 'new',
+            'printedBy' => Auth::user()->name // Add footer info
         ]);
     }
 

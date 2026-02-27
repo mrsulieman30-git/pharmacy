@@ -8,12 +8,14 @@ import {
     CameraIcon,
     CheckBadgeIcon,
     ArrowLeftIcon,
-    KeyIcon
+    KeyIcon,
+    BuildingOfficeIcon
 } from '@heroicons/vue/24/solid';
 import InputError from '@/Components/InputError.vue';
 
 const props = defineProps({
-    user: Object
+    user: Object,
+    clinics: Array // Passed from controller
 });
 
 // We use POST with _method: 'PUT' to handle file uploads correctly in Laravel
@@ -34,6 +36,8 @@ const form = useForm({
     commission_percentage: props.user.commission_percentage,
     shift_rate: props.user.shift_rate,
     salary_due_day: props.user.salary_due_day,
+    // Clinic Assignment
+    assigned_clinics: props.user.clinics ? props.user.clinics.map(c => c.id) : []
 });
 
 const previewPhoto = ref(props.user.photo_url);
@@ -129,8 +133,8 @@ const submit = () => {
                                         <InputError :message="form.errors.name" class="mt-1" />
                                     </div>
                                     <div>
-                                        <label class="label">Email Address</label>
-                                        <input v-model="form.email" type="email" class="input-field" required>
+                                        <label class="label">Email Address (Read-only)</label>
+                                        <input v-model="form.email" type="email" class="input-field bg-slate-100 cursor-not-allowed" readonly>
                                         <InputError :message="form.errors.email" class="mt-1" />
                                     </div>
                                 </div>
@@ -144,6 +148,25 @@ const submit = () => {
                                         <label class="label text-indigo-900">Consultation Fee ($)</label>
                                         <input v-model="form.consultation_fee" type="number" step="0.01" class="input-field bg-white border-indigo-200 focus:border-indigo-500" placeholder="0.00">
                                     </div>
+                                </div>
+                            </div>
+
+                            <hr class="border-slate-100">
+
+                            <!-- CLINIC ASSIGNMENT -->
+                            <div class="space-y-4">
+                                <h3 class="text-lg font-black text-slate-800 flex items-center gap-2">
+                                    <BuildingOfficeIcon class="w-5 h-5 text-emerald-500"/> Clinic Assignments
+                                </h3>
+                                <div class="bg-emerald-50/50 p-5 rounded-2xl border border-emerald-100">
+                                    <label class="label text-emerald-800 mb-2">Assign to Clinics</label>
+                                    <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
+                                        <label v-for="clinic in clinics" :key="clinic.id" class="flex items-center p-3 bg-white rounded-lg border border-emerald-100 shadow-sm cursor-pointer hover:border-emerald-300">
+                                            <input type="checkbox" :value="clinic.id" v-model="form.assigned_clinics" class="rounded text-emerald-600 focus:ring-emerald-500 mr-2">
+                                            <span class="text-sm font-bold text-slate-700">{{ clinic.name }}</span>
+                                        </label>
+                                    </div>
+                                    <p class="text-xs text-emerald-600/70 mt-2 font-medium">User will see data related to these clinics only.</p>
                                 </div>
                             </div>
 
@@ -237,7 +260,6 @@ const submit = () => {
 .input-field {
     @apply w-full rounded-xl border-slate-200 focus:border-blue-500 focus:ring-blue-500 bg-white font-semibold text-slate-700 shadow-sm transition-all py-2.5;
 }
-/* Ensure disabled state looks correct */
 select.input-field {
     @apply pr-8;
 }

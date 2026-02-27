@@ -1,14 +1,18 @@
 <script setup>
 import { ref, computed } from 'vue';
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import ServiceSelector from '@/Components/ServiceSelector.vue';
 import OrderCart from '@/Components/OrderCart.vue';
+import ReceiptModal from '@/Components/ReceiptModal.vue'; // New Component
 import { ShoppingBagIcon, ArrowLeftIcon } from '@heroicons/vue/24/solid';
 
+const page = usePage();
 const cartItems = ref([]);
 const customerName = ref('');
 const paymentMethod = ref('Cash');
+const showReceipt = ref(false);
+const lastSale = ref(null);
 
 const addToCart = (item) => {
     // Check stock if available in item
@@ -45,13 +49,35 @@ const submitSale = () => {
     form.customer_name = customerName.value || 'Walk-in Customer';
     form.payment_method = paymentMethod.value;
     form.cart = cartItems.value.map(item => ({
-        service_id: item.id, // Using service_id for resolution
+        service_id: item.id,
+        name: item.name, // Pass for immediate receipt generation if needed, though backend returns it
         quantity: item.quantity,
-        dosage: `${item.dose || ''} ${item.frequency || ''} ${item.duration ? 'x'+item.duration+'days' : ''}`.trim()
+        dosage: `${item.dose || ''} ${item.frequency || ''} ${item.duration ? 'x'+item.duration+'days' : ''}`.trim(),
+        instructions: item.instructions || '' // New field
     }));
 
     form.post(route('pharmacy.direct-sale.store'), {
-        onSuccess: () => {
+        onSuccess: (page) => {
+            // Extract sale data from flash or props for Receipt
+            // Ideally backend returns the sale object in flash or we assume success
+            // Let's mock the receipt data from frontend state for immediate feedback + timestamp
+            lastSale.value = {
+                id: 'POS-' + Date.now().toString().slice(-6),
+                customer: form.customer_name,
+                cashier: page.props.auth.user.name,
+                date: new Date().toLocaleString(),
+                total: cartItems.value.reduce((s, i) => s + (i.price * i.quantity), 0).toFixed(2),
+                items: cartItems.value.map(i => ({
+                    id: i.id,
+                    name: i.name,
+                    quantity: i.quantity,
+                    total: (i.price * i.quantity).toFixed(2),
+                    dosage: `${i.dose || ''} ${i.frequency || ''}`,
+                    instructions: i.instructions
+                }))
+            };
+
+            showReceipt.value = true;
             cartItems.value = [];
             customerName.value = '';
             paymentMethod.value = 'Cash';
@@ -65,6 +91,12 @@ const submitSale = () => {
 </script>
 
 <template>
+    <ReceiptModal
+        :show="showReceipt"
+        :sale-data="lastSale"
+        :hospital-name="$page.props.hospital_name || 'HMS Hospital'"
+        @close="showReceipt = false"
+    />
     <Head title="Pharmacy POS" />
 
     <AuthenticatedLayout>

@@ -64,9 +64,6 @@ onMounted(() => {
 });
 
 const openPrintModal = () => {
-  const url = safeRoute('lab.review', props.patient.id);
-  if (!url) { alert("Route not found"); return; }
-  pdfToPrint.value = url;
   showPrintModal.value = true;
 };
 
@@ -266,7 +263,12 @@ const history = computed(() => {
 
         </div>
 
-        <PrintModal :show="showPrintModal" :pdfUrl="pdfToPrint" @close="showPrintModal=false"/>
+        <PrintModal
+            :show="showPrintModal"
+            :patient-id="patient.id"
+            :available-tests="history.filter(h => h.type === 'Laboratory')"
+            @close="showPrintModal=false"
+        />
         <ConfirmationModal :show="showConfirmModal" title="Delete Patient" message="Are you sure? This cannot be undone." @confirm="deletePatient" @cancel="showConfirmModal=false"/>
         <InvoiceHistoryModal :show="showInvoiceHistoryModal" :patient="patient" @close="showInvoiceHistoryModal=false"/>
 

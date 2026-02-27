@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Models\Clinic;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -115,8 +116,11 @@ class UserController extends Controller
      */
     public function edit(User $user): Response
     {
+        $user->load('clinics');
+
         return Inertia::render('Users/Edit', [ // CORRECTED PATH
             'user' => $user,
+            'clinics' => Clinic::all() // Fetch all clinics for assignment
         ]);
     }
 
@@ -144,6 +148,7 @@ class UserController extends Controller
             'commission_percentage' => 'nullable|numeric|min:0|max:100',
             'shift_rate' => 'nullable|numeric',
             'salary_due_day' => 'nullable|integer|min:1|max:31',
+            'assigned_clinics' => 'nullable|array'
         ]);
 
         // Handle Photo Update
@@ -175,6 +180,11 @@ class UserController extends Controller
         }
 
         $user->save();
+
+        // Clinic Assignment
+        if (isset($validated['assigned_clinics'])) {
+            $user->clinics()->sync($validated['assigned_clinics']);
+        }
 
         return redirect()->route('users.index')->with('success', 'User updated successfully.');
     }

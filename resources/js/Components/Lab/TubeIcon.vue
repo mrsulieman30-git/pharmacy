@@ -103,10 +103,10 @@ const labelTextColor = computed(() => '#1e293b');
           fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
 
     <path d="M12,100 L12,168 Q12,186 30,186 Q48,186 48,168 L48,100 Q30,110 12,100 Z"
-          :fill="'url(#liquid-'+uid)'" opacity="0.6"/>
+          :fill="'url(#liquid-'+uid+')'" opacity="0.6"/>
 
     <path d="M10,40 L10,170 Q10,190 30,190 Q50,190 50,170 L50,40"
-          :fill="'url(#glass-'+uid)'"/>
+          :fill="'url(#glass-'+uid+')'"/>
 
     <g transform="translate(11, 55)">
         <rect width="38" height="40" rx="1" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.5"/>
@@ -151,7 +151,7 @@ const labelTextColor = computed(() => '#1e293b');
           fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
 
     <path d="M25,60 L31,100 Q32,108 60,108 Q88,108 89,100 L95,60 Q60,65 25,60 Z"
-          :fill="'url(#cupLiq-'+uid)'"/>
+          :fill="'url(#cupLiq-'+uid+')'"/>
 
     <rect x="10" y="10" width="100" height="20" rx="4" :fill="capInfo.hex"/>
     <rect x="15" y="30" width="90" height="4" fill="rgba(0,0,0,0.1)"/>

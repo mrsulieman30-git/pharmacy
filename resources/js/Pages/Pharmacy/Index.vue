@@ -10,7 +10,8 @@ import {
     CubeIcon, UserIcon, MagnifyingGlassIcon, CheckCircleIcon,
     ExclamationTriangleIcon, ClockIcon, ArchiveBoxIcon, QrCodeIcon,
     BeakerIcon, ArrowPathIcon, CurrencyDollarIcon, ShoppingBagIcon,
-    TrashIcon, ShieldCheckIcon, TruckIcon, PrinterIcon, CreditCardIcon
+    TrashIcon, ShieldCheckIcon, TruckIcon, PrinterIcon, CreditCardIcon,
+    PlusIcon, PencilSquareIcon
 } from '@heroicons/vue/24/solid';
 
 const props = defineProps({
@@ -190,6 +191,19 @@ const submitDispense = () => {
         }
     });
 };
+
+const editItem = (id) => {
+    router.get(route('inventory.edit', id));
+};
+
+const deleteItem = (id) => {
+    if (confirm('Are you sure you want to remove this batch from inventory? This action cannot be undone.')) {
+        router.delete(route('inventory.destroy', id), {
+            preserveScroll: true,
+            preserveState: true,
+        });
+    }
+};
 </script>
 
 <template>
@@ -224,8 +238,8 @@ const submitDispense = () => {
                     <button @click="showOTCModal = true" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-bold shadow flex items-center transition">
                         <ShoppingBagIcon class="w-4 h-4 mr-2"/> POS Sale
                     </button>
-                    <Link :href="route('inventory.create')" class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-2 rounded-lg text-sm font-bold border transition">
-                        <ArrowPathIcon class="w-4 h-4 mr-1"/> Stock
+                    <Link :href="route('inventory.create')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-lg text-sm font-bold shadow transition flex items-center">
+                        <PlusIcon class="w-4 h-4 mr-1"/> Add New Stock
                     </Link>
                 </div>
             </div>
@@ -364,12 +378,15 @@ const submitDispense = () => {
                                                     <th class="px-6 py-3 text-right">Stock Level</th>
                                                     <th class="px-6 py-3 text-right">Cost</th>
                                                     <th class="px-6 py-3 text-center">Status</th>
+                                                    <th class="px-6 py-3 text-center">Actions</th>
                                                 </tr>
                                             </thead>
                                             <tbody class="divide-y divide-gray-100">
-                                                <tr v-for="item in inventory.data" :key="item.id" class="hover:bg-emerald-50/30 transition-colors">
+                                                <tr v-for="item in inventory.data" :key="item.id"
+                                                    class="hover:bg-emerald-50/50 transition-colors cursor-pointer group"
+                                                    @click="editItem(item.id)">
                                                     <td class="px-6 py-4">
-                                                        <div class="font-bold text-gray-900">{{ item.name }}</div>
+                                                        <div class="font-bold text-gray-900 group-hover:text-emerald-700">{{ item.name }}</div>
                                                         <div class="text-xs text-gray-500 flex items-center mt-0.5">
                                                             <QrCodeIcon class="w-3 h-3 mr-1"/> {{ item.sku || 'N/A' }}
                                                         </div>
@@ -393,6 +410,16 @@ const submitDispense = () => {
                                                         <span :class="['px-2 py-1 rounded text-[10px] font-bold uppercase border', getStockStatus(item).class]">
                                                             {{ getStockStatus(item).label }}
                                                         </span>
+                                                    </td>
+                                                    <td class="px-6 py-4 text-center" @click.stop>
+                                                        <div class="flex items-center justify-center gap-2">
+                                                            <button @click="editItem(item.id)" class="text-gray-400 hover:text-emerald-600 p-1 rounded-md hover:bg-emerald-50 transition" title="Edit Item">
+                                                                <PencilSquareIcon class="w-5 h-5"/>
+                                                            </button>
+                                                            <button @click="deleteItem(item.id)" class="text-gray-400 hover:text-red-600 p-1 rounded-md hover:bg-red-50 transition" title="Delete Item">
+                                                                <TrashIcon class="w-5 h-5"/>
+                                                            </button>
+                                                        </div>
                                                     </td>
                                                 </tr>
                                                 <tr v-if="inventory.data.length === 0">
