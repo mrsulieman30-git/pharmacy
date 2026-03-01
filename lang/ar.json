@@ -32,5 +32,20 @@
     "Log in": "تسجيل الدخول",
     "Forgot your password?": "نسيت كلمة المرور؟",
     "Welcome Back": "مرحباً بعودتك",
-    "Enter your credentials to access your account": "أدخل بيانات اعتمادك للوصول إلى حسابك"
+    "Enter your credentials to access your account": "أدخل بيانات اعتمادك للوصول إلى حسابك",
+    "Dashboard": "لوحة القيادة",
+    "Patient Registration": "تسجيل المرضى",
+    "Appointments": "المواعيد",
+    "Inpatient (IPD)": "المرضى المنومين (IPD)",
+    "Nursing Station": "محطة التمريض",
+    "Emergency": "الطوارئ",
+    "Laboratory": "المختبر",
+    "Pharmacy": "الصيدلية",
+    "Radiology": "الأشعة",
+    "Billing": "الفواتير",
+    "Finance": "المالية",
+    "User Management": "إدارة المستخدمين",
+    "Services": "الخدمات",
+    "Analytics": "التحليلات",
+    "Lab Catalogue": "كتالوج المختبر"
 }
