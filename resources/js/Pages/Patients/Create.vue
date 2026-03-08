@@ -262,27 +262,27 @@ const submit = () => {
                         <!-- Personal Info -->
                         <div class="lg:col-span-9 grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div class="md:col-span-2">
-                                <label class="block text-sm font-bold text-gray-700 mb-1">Full Name <span class="text-red-500">*</span></label>
+                                <label class="block text-sm font-bold text-gray-700 mb-1">{{ $t('Full Name') }} <span class="text-red-500">*</span></label>
                                 <input v-model="form.full_name" type="text" class="w-full rounded-lg border-gray-300 focus:ring-indigo-500 focus:border-indigo-500 shadow-sm transition" required placeholder="First Middle Last">
                                 <div v-if="form.errors.full_name" class="text-red-500 text-xs mt-1">{{ form.errors.full_name }}</div>
                             </div>
 
                             <div>
-                                <label class="block text-sm font-bold text-gray-700 mb-1">Date of Birth <span class="text-red-500">*</span></label>
+                                <label class="block text-sm font-bold text-gray-700 mb-1">{{ $t('Date of Birth') }} <span class="text-red-500">*</span></label>
                                 <input v-model="form.date_of_birth" type="date" class="w-full rounded-lg border-gray-300 focus:ring-indigo-500 focus:border-indigo-500 shadow-sm transition" required>
                                 <div v-if="form.errors.date_of_birth" class="text-red-500 text-xs mt-1">{{ form.errors.date_of_birth }}</div>
                             </div>
 
                             <div>
-                                <label class="block text-sm font-bold text-gray-700 mb-1">Gender <span class="text-red-500">*</span></label>
+                                <label class="block text-sm font-bold text-gray-700 mb-1">{{ $t('Gender') }} <span class="text-red-500">*</span></label>
                                 <select v-model="form.gender" class="w-full rounded-lg border-gray-300 focus:ring-indigo-500 focus:border-indigo-500 shadow-sm transition" required>
-                                    <option>Male</option>
-                                    <option>Female</option>
+                                    <option value="Male">{{ $t('Male') }}</option>
+                                    <option value="Female">{{ $t('Female') }}</option>
                                 </select>
                             </div>
 
                             <div>
-                                <label class="block text-sm font-bold text-gray-700 mb-1">Phone Number <span class="text-red-500">*</span></label>
+                                <label class="block text-sm font-bold text-gray-700 mb-1">{{ $t('Primary Phone') }} <span class="text-red-500">*</span></label>
                                 <div class="flex rounded-lg shadow-sm">
                                     <input v-model="form.primary_phone_country_code" type="text" class="w-20 rounded-l-lg border-gray-300 bg-gray-50 text-center focus:ring-indigo-500 focus:border-indigo-500">
                                     <input v-model="form.primary_phone" type="tel" class="flex-1 rounded-r-lg border-l-0 border-gray-300 focus:ring-indigo-500 focus:border-indigo-500" required placeholder="90...">
@@ -291,7 +291,7 @@ const submit = () => {
                             </div>
 
                             <div>
-                                <label class="block text-sm font-bold text-gray-700 mb-1">Email (Optional)</label>
+                                <label class="block text-sm font-bold text-gray-700 mb-1">{{ $t('Email') }}</label>
                                 <input v-model="form.email" type="email" class="w-full rounded-lg border-gray-300 focus:ring-indigo-500 focus:border-indigo-500 shadow-sm transition" placeholder="patient@example.com">
                                 <div v-if="form.errors.email" class="text-red-500 text-xs mt-1">{{ form.errors.email }}</div>
                             </div>

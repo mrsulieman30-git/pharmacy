@@ -139,7 +139,7 @@ const submit = () => {
   <AuthenticatedLayout>
     <template #header>
       <h2 class="font-semibold text-xl text-gray-800 leading-tight">
-        Edit Patient: {{ patient.first_name }} {{ patient.last_name }}
+        {{ $t('Edit Patient') }}: {{ patient.first_name }} {{ patient.last_name }}
       </h2>
     </template>
 
@@ -153,35 +153,35 @@ const submit = () => {
                 <!-- Personal & Contact Details -->
                 <fieldset class="grid grid-cols-1 md:grid-cols-2 gap-6 border-t pt-6">
                   <div>
-                    <label for="first_name" class="block font-medium text-sm text-gray-700">First Name</label>
+                    <label for="first_name" class="block font-medium text-sm text-gray-700">{{ $t('First Name') }}</label>
                     <input id="first_name" type="text" v-model="form.first_name" class="block mt-1 w-full rounded-md shadow-sm border-gray-300" required>
                     <div v-if="form.errors.first_name" class="text-sm text-red-600 mt-1">{{ form.errors.first_name }}</div>
                   </div>
 
                   <div>
-                    <label for="last_name" class="block font-medium text-sm text-gray-700">Last Name</label>
+                    <label for="last_name" class="block font-medium text-sm text-gray-700">{{ $t('Last Name') }}</label>
                     <input id="last_name" type="text" v-model="form.last_name" class="block mt-1 w-full rounded-md shadow-sm border-gray-300" required>
                     <div v-if="form.errors.last_name" class="text-sm text-red-600 mt-1">{{ form.errors.last_name }}</div>
                   </div>
 
                   <div>
-                    <label for="date_of_birth" class="block font-medium text-sm text-gray-700">Date of Birth</label>
+                    <label for="date_of_birth" class="block font-medium text-sm text-gray-700">{{ $t('Date of Birth') }}</label>
                     <input id="date_of_birth" type="date" v-model="form.date_of_birth" class="block mt-1 w-full rounded-md shadow-sm border-gray-300" required>
                     <div v-if="form.errors.date_of_birth" class="text-sm text-red-600 mt-1">{{ form.errors.date_of_birth }}</div>
                   </div>
 
                   <div>
-                    <label for="gender" class="block font-medium text-sm text-gray-700">Gender</label>
+                    <label for="gender" class="block font-medium text-sm text-gray-700">{{ $t('Gender') }}</label>
                     <select id="gender" v-model="form.gender" class="block mt-1 w-full rounded-md shadow-sm border-gray-300">
-                      <option>Male</option>
-                      <option>Female</option>
-                      <option>Other</option>
+                      <option value="Male">{{ $t('Male') }}</option>
+                      <option value="Female">{{ $t('Female') }}</option>
+                      <option value="Other">{{ $t('Other') }}</option>
                     </select>
                     <div v-if="form.errors.gender" class="text-sm text-red-600 mt-1">{{ form.errors.gender }}</div>
                   </div>
 
                   <div class="md:col-span-2">
-                    <label for="primary_phone" class="block font-medium text-sm text-gray-700">Primary Phone Number</label>
+                    <label for="primary_phone" class="block font-medium text-sm text-gray-700">{{ $t('Primary Phone') }}</label>
                     <div class="flex mt-1">
                       <input type="text" v-model="form.primary_phone_country_code" class="w-1/4 rounded-l-md shadow-sm border-gray-300">
                       <input id="primary_phone" type="tel" v-model="form.primary_phone" class="w-3/4 rounded-r-md shadow-sm border-gray-300" required>
@@ -190,7 +190,7 @@ const submit = () => {
                   </div>
 
                   <div class="md:col-span-2">
-                    <label for="email" class="block font-medium text-sm text-gray-700">Email (Optional)</label>
+                    <label for="email" class="block font-medium text-sm text-gray-700">{{ $t('Email') }}</label>
                     <input id="email" type="email" v-model="form.email" class="block mt-1 w-full rounded-md shadow-sm border-gray-300">
                     <div v-if="form.errors.email" class="text-sm text-red-600 mt-1">{{ form.errors.email }}</div>
                   </div>
@@ -198,7 +198,7 @@ const submit = () => {
 
                 <!-- Address Details -->
                 <fieldset class="grid grid-cols-1 gap-6 border-t pt-6">
-                  <legend class="text-lg font-medium text-gray-900">Address</legend>
+                  <legend class="text-lg font-medium text-gray-900">{{ $t('Address') }}</legend>
                   <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div>
                       <label class="block font-medium text-sm">Country</label>
@@ -268,9 +268,9 @@ const submit = () => {
               </div>
 
               <div class="flex items-center justify-between mt-6">
-                <Link :href="route('patients.show', patient.id)" class="text-sm text-gray-600 hover:underline">Cancel</Link>
+                <Link :href="route('patients.show', patient.id)" class="text-sm text-gray-600 hover:underline">{{ $t('Cancel') }}</Link>
                 <button type="submit" :disabled="form.processing" class="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700">
-                  Save Changes
+                  {{ $t('Save') }}
                 </button>
               </div>
             </form>
