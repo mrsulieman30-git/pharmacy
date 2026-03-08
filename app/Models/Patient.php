@@ -149,6 +149,11 @@ class Patient extends Authenticatable
         return $this->hasMany(ClinicalNote::class)->latest();
     }
 
+    public function bloodRequests(): HasMany
+    {
+        return $this->hasMany(BloodTransfusionRequest::class)->latest();
+    }
+
     // --- Accessors ---
 
     /**

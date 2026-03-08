@@ -38,6 +38,7 @@ const form = useForm({
   addresses: props.patient?.addresses?.length
     ? JSON.parse(JSON.stringify(props.patient.addresses))
     : [{ type: 'Home', street: '', city: '', state: '', postal_code: '', country: 'Somalia', country_iso: 'SO' }],
+  allergies: props.patient?.allergies ? props.patient.allergies.join(', ') : '',
   // insurance fields prefilled from primary policy if present
   insurance_provider_id: primaryPolicy?.insurance_provider_id || null,
   policy_number: primaryPolicy?.policy_number || '',
@@ -193,6 +194,15 @@ const submit = () => {
                     <label for="email" class="block font-medium text-sm text-gray-700">{{ $t('Email') }}</label>
                     <input id="email" type="email" v-model="form.email" class="block mt-1 w-full rounded-md shadow-sm border-gray-300">
                     <div v-if="form.errors.email" class="text-sm text-red-600 mt-1">{{ form.errors.email }}</div>
+                  </div>
+                </fieldset>
+
+                <!-- Medical Info -->
+                <fieldset class="grid grid-cols-1 gap-6 border-t pt-6">
+                  <legend class="text-lg font-medium text-gray-900">{{ $t('Medical Information') }}</legend>
+                  <div>
+                    <label for="allergies" class="block font-medium text-sm text-gray-700">{{ $t('Allergies') }} (Comma separated)</label>
+                    <input id="allergies" type="text" v-model="form.allergies" class="block mt-1 w-full rounded-md shadow-sm border-gray-300" placeholder="e.g. Penicillin, Peanuts">
                   </div>
                 </fieldset>
 

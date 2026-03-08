@@ -34,6 +34,7 @@ class ClinicalNoteController extends Controller
         // 2. Load Context
         $appointment->load([
             'patient.vitals' => fn($q) => $q->latest()->take(1),
+            'patient.bloodRequests',
             'orders.items.service',
             'clinicalNote'
         ]);

@@ -125,16 +125,17 @@ class VitalController extends Controller
                 ->with($type, $message);
         }
 
-        // Scenario B: Appointment Context + Doctor -> Redirect to Consultation
-        // If a doctor is recording vitals during an appointment, send them to the consultation note.
-        if ($appointment && ($user->role === 'clinician' || $user->role === 'doctor')) {
+        // Scenario B: Appointment Context -> Redirect to Consultation
+        // The user specifically requested that after saving vitals from consultation page,
+        // they are redirected BACK to the same consultation page.
+        if ($appointment) {
+            // Keep appointment status Active/In Progress. Do not finish it here.
+            if ($appointment->status === 'Scheduled') {
+                $appointment->update(['status' => 'In Progress']);
+            }
+
             return redirect()->route('consultation.create', $appointment->id)
                 ->with($type, $message);
-        }
-
-        // Scenario C: Generic Appointment -> Redirect to Appointment List
-        if ($appointment) {
-            return redirect()->route('appointments.index')->with($type, $message);
         }
 
         // Scenario D: Default Fallback -> Patient Profile

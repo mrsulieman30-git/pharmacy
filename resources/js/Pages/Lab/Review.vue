@@ -277,12 +277,17 @@ const filteredReportData = computed(() => {
                 <header class="border-b-2 border-gray-900 pb-6 mb-6 relative">
                     <div class="flex justify-between items-end">
                         <div class="flex flex-col">
-                            <h1 class="text-3xl font-black text-gray-900 uppercase tracking-tighter leading-none">City General Hospital</h1>
+                            <h1 class="text-3xl font-black text-gray-900 uppercase tracking-tighter leading-none">{{ $page.props.hospital_name || 'City General Hospital' }}</h1>
                             <div class="text-xs font-bold text-indigo-900 uppercase tracking-widest mt-1">Department of Pathology & Laboratory Medicine</div>
-                            <p class="text-[10px] text-gray-500 mt-2">123 Health Avenue, Medical District • +1 (555) 012-3456 • www.cityhospital.com</p>
+                            <p class="text-[10px] text-gray-500 mt-2">
+                                <span v-if="$page.props.hospital_address">{{ $page.props.hospital_address }}</span>
+                                <span v-if="$page.props.hospital_phone"> • {{ $page.props.hospital_phone }}</span>
+                                <span v-if="$page.props.hospital_website"> • {{ $page.props.hospital_website }}</span>
+                            </p>
                         </div>
                          <div class="text-right flex flex-col items-end">
-                            <img src="/images/logo.png" alt="Logo" class="h-16 mb-2 object-contain" onerror="this.style.display='none'"/>
+                            <img v-if="$page.props.hospital_logo" :src="'/storage/' + $page.props.hospital_logo" alt="Logo" class="h-16 mb-2 object-contain" />
+                            <img v-else src="/images/logo.png" alt="Logo" class="h-16 mb-2 object-contain" onerror="this.style.display='none'"/>
                         </div>
                     </div>
                 </header>

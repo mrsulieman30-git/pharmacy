@@ -113,6 +113,7 @@ class PatientController extends Controller
             'primary_phone_country_code' => 'required|string|max:5',
             'primary_phone' => 'required|string|max:20',
             'email' => ['nullable', 'email', Rule::unique('patients')->whereNull('deleted_at')],
+            'allergies' => 'nullable|string', // Comma separated
             'addresses' => 'present|array',
             'addresses.*.type' => 'required|string',
             'addresses.*.street' => 'required|string|max:255',
@@ -121,6 +122,12 @@ class PatientController extends Controller
             'insurance_provider_id' => 'nullable|exists:insurance_providers,id',
             'policy_number' => 'nullable|string|max:255',
         ]);
+
+        // Format Allergies Array
+        $allergiesArray = null;
+        if (!empty($validatedData['allergies'])) {
+            $allergiesArray = array_map('trim', explode(',', $validatedData['allergies']));
+        }
 
         // Format Phone Number Logic
         $countryCode = Str::startsWith($validatedData['primary_phone_country_code'], '+')
@@ -155,6 +162,7 @@ class PatientController extends Controller
                 'primary_phone_country_code' => $validatedData['primary_phone_country_code'],
                 'primary_phone' => $fullPhoneNumber,
                 'email' => $validatedData['email'],
+                'allergies' => $allergiesArray,
                 'addresses' => $validatedData['addresses'],
                 'patient_portal_password_hash' => $defaultPassword,
                 'uhid' => $newUhId,
@@ -237,12 +245,21 @@ class PatientController extends Controller
         $validatedData = $request->validate([
             'first_name' => 'required|string|max:255',
             'last_name' => 'required|string|max:255',
+            'allergies' => 'nullable|string',
             // Add specific validation rules for update scenarios if needed
             'insurance_provider_id' => 'nullable|exists:insurance_providers,id',
             'policy_number' => 'nullable|string|max:255',
         ]);
 
-        $patient->update($request->only(['first_name', 'last_name', 'gender', 'date_of_birth', 'email']));
+        $allergiesArray = null;
+        if (!empty($validatedData['allergies'])) {
+            $allergiesArray = array_map('trim', explode(',', $validatedData['allergies']));
+        }
+
+        $patient->update(array_merge(
+            $request->only(['first_name', 'last_name', 'gender', 'date_of_birth', 'email']),
+            ['allergies' => $allergiesArray]
+        ));
 
         // Update or Create Primary Insurance Policy
         if ($request->input('insurance_provider_id')) {

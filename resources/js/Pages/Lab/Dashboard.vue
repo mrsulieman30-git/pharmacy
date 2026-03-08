@@ -256,10 +256,55 @@ const openPreview = (patientGroup) => {
     showPreviewModal.value = true;
 };
 
-// 5. History Link
-const openHistory = (patient) => {
-    // Direct link to the revamped Review/History page
-    router.visit(route('lab.review', patient.id));
+// 5. History Link (Now a Sidebar/Popup again per request, but with Review Component logic built-in)
+// The user wants a side history sorted by date (accordion style) where they can select tests.
+const openHistory = async (patient) => {
+    historyPatient.value = patient;
+    showHistorySidebar.value = true;
+    historyOrders.value = [];
+    selectedHistoryIds.value = [];
+    historyDateFilter.value = '';
+
+    try {
+        const { data } = await axios.get(route('lab.patient.history', patient.id), {
+            params: { filter_type: 'all' }
+        });
+        historyOrders.value = data; // Note: Ensure API returns grouped by date if possible, or group on frontend
+    } catch (e) {
+        console.error(e);
+    }
+};
+
+// Group history by Date for Accordion
+const historyGroupedByDate = computed(() => {
+    const groups = {};
+    const filtered = historyDateFilter.value
+        ? historyOrders.value.filter(o => new Date(o.verified_at).toLocaleDateString('en-CA') === historyDateFilter.value)
+        : historyOrders.value;
+
+    filtered.forEach(order => {
+        const dateKey = new Date(order.verified_at).toLocaleDateString();
+        if (!groups[dateKey]) groups[dateKey] = [];
+        groups[dateKey].push(order);
+    });
+    return groups;
+});
+
+// Accordion State
+const expandedDates = ref([]);
+const toggleDate = (dateKey) => {
+    const idx = expandedDates.value.indexOf(dateKey);
+    if (idx > -1) expandedDates.value.splice(idx, 1);
+    else expandedDates.value.push(dateKey);
+};
+
+const printHistory = () => {
+    if(selectedHistoryIds.value.length) {
+        window.open(route('lab.review', {
+            patientId: historyPatient.value.id,
+            selected_ids: selectedHistoryIds.value.join(',')
+        }), '_blank');
+    }
 };
 </script>
 
@@ -455,6 +500,105 @@ const openHistory = (patient) => {
         <Modal :show="showRejectActionModal" @close="showRejectActionModal=false" maxWidth="sm"> <div class="p-6"><h3 class="text-lg font-bold mb-4 text-red-600">Reject Result</h3><textarea v-model="rejectForm.reason" class="w-full border-gray-300 rounded-lg p-3" placeholder="Reason..."></textarea><div class="flex justify-end gap-3 mt-4"><button @click="showRejectActionModal=false" class="px-4 py-2 border rounded-lg">Cancel</button><button @click="confirmReject" class="px-4 py-2 bg-red-600 text-white rounded-lg">Confirm</button></div></div> </Modal>
 
         <Modal :show="showPreviewModal" @close="showPreviewModal=false" maxWidth="4xl"> <div class="h-[85vh] flex flex-col bg-gray-100"><div class="bg-white px-6 py-4 border-b flex justify-between items-center shadow-sm z-10"><h3 class="font-bold text-gray-800 text-lg flex items-center"><DocumentTextIcon class="w-5 h-5 mr-2 text-indigo-600"/> Preview</h3><button @click="showPreviewModal=false" class="text-gray-400 hover:text-gray-600"><XMarkIcon class="w-6 h-6"/></button></div><div class="flex-1 overflow-y-auto p-8"><div class="bg-white shadow-xl mx-auto max-w-[210mm] min-h-[297mm] transform scale-95 origin-top border border-gray-200"><ReviewReport v-if="previewPatient && previewData" :patient="previewPatient" :reportData="previewData" printMode="new"/></div></div></div> </Modal>
+
+        <!-- Redesigned Lab History Sidebar Accordion -->
+        <div v-if="showHistorySidebar" class="fixed inset-0 z-50 flex justify-end">
+            <div class="absolute inset-0 bg-slate-900/50 backdrop-blur-sm transition-opacity" @click="showHistorySidebar=false"></div>
+            <div class="relative bg-white w-full max-w-xl h-full shadow-2xl p-0 flex flex-col animate-slide-in border-l border-slate-200">
+                <div class="bg-gradient-to-r from-slate-900 to-indigo-900 text-white p-6 flex justify-between items-start shadow-md z-10">
+                    <div class="flex items-center gap-4">
+                        <div class="bg-white/20 p-2 rounded-xl backdrop-blur-sm"><UserIcon class="w-8 h-8"/></div>
+                        <div>
+                            <h2 class="text-2xl font-black">{{ historyPatient?.first_name }} {{ historyPatient?.last_name }}</h2>
+                            <p class="text-sm text-indigo-200 mt-0.5 font-mono">UHID: {{ historyPatient?.uhid }}</p>
+                        </div>
+                    </div>
+                    <button @click="showHistorySidebar=false" class="text-white/50 hover:text-white transition bg-white/10 hover:bg-white/20 p-2 rounded-full"><XMarkIcon class="w-6 h-6"/></button>
+                </div>
+
+                <div class="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between shadow-sm z-10 relative">
+                    <div class="flex items-center gap-2 w-2/3">
+                        <CalendarIcon class="w-5 h-5 text-slate-400"/>
+                        <input type="date" v-model="historyDateFilter" class="w-full text-sm border-slate-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-slate-700">
+                    </div>
+                    <button @click="historyDateFilter=''" class="text-xs font-bold text-slate-500 hover:text-slate-700 underline">Clear Filter</button>
+                </div>
+
+                <div class="flex-1 overflow-y-auto p-6 space-y-4 bg-slate-50/50">
+                    <div v-if="Object.keys(historyGroupedByDate).length === 0" class="text-center text-slate-400 py-20 flex flex-col items-center">
+                        <ArchiveBoxIcon class="w-16 h-16 mb-4 opacity-20"/>
+                        <p class="font-medium text-lg">No history records found.</p>
+                        <p class="text-sm">Try adjusting the date filter.</p>
+                    </div>
+
+                    <div v-for="(orders, dateKey) in historyGroupedByDate" :key="dateKey" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden transition-all duration-300">
+
+                        <!-- Accordion Header -->
+                        <button @click="toggleDate(dateKey)" class="w-full flex items-center justify-between p-4 bg-slate-50/50 hover:bg-slate-50 transition border-b border-transparent" :class="{'border-slate-200 bg-slate-100': expandedDates.includes(dateKey)}">
+                            <div class="flex items-center gap-3">
+                                <div class="bg-indigo-100 text-indigo-700 p-2 rounded-lg font-bold shadow-inner">
+                                    <CalendarIcon class="w-5 h-5"/>
+                                </div>
+                                <div class="text-left">
+                                    <h4 class="font-black text-slate-800 text-base">{{ dateKey }}</h4>
+                                    <p class="text-xs text-slate-500 font-medium">{{ orders.length }} Panels Processed</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-4">
+                                <span class="bg-slate-200 text-slate-600 text-[10px] font-bold px-2 py-1 rounded-md uppercase tracking-wider">Select</span>
+                                <ChevronDownIcon class="w-5 h-5 text-slate-400 transition-transform duration-300" :class="{'rotate-180': expandedDates.includes(dateKey)}"/>
+                            </div>
+                        </button>
+
+                        <!-- Accordion Body -->
+                        <div v-show="expandedDates.includes(dateKey)" class="p-4 bg-white border-t border-slate-100 divide-y divide-slate-50">
+                            <div v-for="order in orders" :key="order.order_item_id" class="py-3 first:pt-0 last:pb-0">
+                                <label class="flex items-start gap-4 cursor-pointer group">
+                                    <div class="mt-1">
+                                        <input type="checkbox" :value="order.order_item_id" v-model="selectedHistoryIds" class="w-5 h-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 shadow-sm">
+                                    </div>
+                                    <div class="flex-1">
+                                        <div class="flex justify-between items-center mb-2">
+                                            <span class="font-bold text-slate-800 text-sm group-hover:text-indigo-700 transition">{{ order.panel_name }}</span>
+                                            <span class="text-[10px] font-mono text-slate-400 bg-slate-50 px-1.5 py-0.5 rounded border border-slate-100">{{ order.verified_at.split(' ')[1] }} {{ order.verified_at.split(' ')[2] }}</span>
+                                        </div>
+
+                                        <div class="bg-slate-50 rounded-xl p-3 border border-slate-100">
+                                            <table class="w-full text-xs text-left">
+                                                <tbody>
+                                                    <tr v-for="res in order.results" :key="res.id" class="border-b border-slate-100/50 last:border-0">
+                                                        <td class="py-1.5 font-medium text-slate-600 w-1/2 truncate pr-2">{{ res.test_name }}</td>
+                                                        <td class="py-1.5 whitespace-nowrap">
+                                                            <span class="font-bold text-slate-900">{{ res.result_value }}</span>
+                                                            <span class="text-[10px] text-slate-400 ml-1">{{ res.units }}</span>
+                                                        </td>
+                                                        <td class="py-1.5 text-right">
+                                                            <span v-if="res.flag && res.flag !== 'Normal'" class="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider" :class="res.flag.toLowerCase().includes('high') || res.flag.toLowerCase().includes('critical') ? 'bg-red-100 text-red-700 border border-red-200' : 'bg-amber-100 text-amber-700 border border-amber-200'">
+                                                                {{ res.flag }}
+                                                            </span>
+                                                        </td>
+                                                    </tr>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="p-6 bg-white border-t border-slate-200 shadow-[0_-10px_20px_-10px_rgba(0,0,0,0.05)] z-20">
+                    <div class="flex justify-between items-center mb-4">
+                        <span class="text-sm font-bold text-slate-600">{{ selectedHistoryIds.length }} Tests Selected</span>
+                        <button @click="selectedHistoryIds = []" class="text-xs font-bold text-indigo-600 hover:text-indigo-800 underline">Clear Selection</button>
+                    </div>
+                    <button @click="printHistory" :disabled="selectedHistoryIds.length === 0" class="w-full bg-indigo-600 text-white py-4 rounded-xl font-black text-sm uppercase tracking-wider hover:bg-indigo-700 shadow-lg shadow-indigo-200 disabled:opacity-50 disabled:cursor-not-allowed flex justify-center items-center transition transform active:scale-[0.98]">
+                        <PrinterIcon class="w-5 h-5 mr-2"/> Print Selected Reports
+                    </button>
+                </div>
+            </div>
+        </div>
 
     </AuthenticatedLayout>
 </template>

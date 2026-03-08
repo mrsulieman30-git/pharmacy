@@ -59,8 +59,15 @@ const isDoctor = computed(() => userRole.value === 'doctor' || userRole.value ==
 // ----------------------------------------------------------------------
 const getInitialFieldValue = (fieldId) => {
     if (!existingNote || !existingNote.data) return '';
-    if (Array.isArray(existingNote.data)) {
-        const found = existingNote.data.find(d => d.template_field_id == fieldId);
+
+    // Parse if string
+    let parsedData = existingNote.data;
+    if (typeof parsedData === 'string') {
+        try { parsedData = JSON.parse(parsedData); } catch(e){}
+    }
+
+    if (Array.isArray(parsedData)) {
+        const found = parsedData.find(d => d.template_field_id == fieldId);
         return found ? found.value : '';
     }
     return '';
@@ -539,6 +546,14 @@ const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currenc
                                             </div>
                                         </div>
 
+                                        <div v-if="existingNote" class="mt-8 bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3">
+                                            <CheckCircleIcon class="w-6 h-6 text-emerald-600" />
+                                            <div>
+                                                <p class="text-sm font-bold text-emerald-800">Draft Saved</p>
+                                                <p class="text-xs text-emerald-600">Last updated: {{ new Date(existingNote.updated_at).toLocaleString() }}</p>
+                                            </div>
+                                        </div>
+
                                         <div class="flex justify-end pt-6 border-t border-slate-100">
                                             <button type="submit" :disabled="noteForm.processing" class="px-6 py-3 bg-white border border-slate-200 text-slate-600 font-bold rounded-xl hover:bg-slate-50 transition flex items-center shadow-sm">
                                                 <PencilSquareIcon class="w-4 h-4 mr-2"/> Save Draft
@@ -593,8 +608,11 @@ const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currenc
                                                 <span class="w-3 h-3 rounded-full bg-slate-800 mr-3"></span> Order Basket
                                             </h3>
                                             <div class="flex gap-3">
-                                                <button @click="showTransfusionModal = true" class="text-xs bg-red-50 text-red-600 px-4 py-2 rounded-xl border border-red-200 font-bold hover:bg-red-100 flex items-center transition">
+                                                <button @click="showTransfusionModal = true" class="text-xs bg-red-50 text-red-600 px-4 py-2 rounded-xl border border-red-200 font-bold hover:bg-red-100 flex items-center transition relative">
                                                     <HeartIcon class="w-4 h-4 mr-2"/> Request Blood
+                                                    <span v-if="patient.blood_requests?.filter(r => r.status === 'Pending').length > 0" class="absolute -top-2 -right-2 bg-red-600 text-white text-[10px] w-5 h-5 flex items-center justify-center rounded-full animate-bounce">
+                                                        {{ patient.blood_requests.filter(r => r.status === 'Pending').length }}
+                                                    </span>
                                                 </button>
                                                 <button @click="openLabExplorer" class="text-xs bg-blue-50 text-blue-600 px-4 py-2 rounded-xl border border-blue-200 font-bold hover:bg-blue-100 flex items-center transition">
                                                     <BeakerIcon class="w-4 h-4 mr-2"/> Lab Results
@@ -635,6 +653,25 @@ const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currenc
                                                     <div v-for="(item, i) in noteForm.orders.general" :key="i" class="bg-white p-4 rounded-xl border border-amber-100 shadow-sm flex justify-between items-center group hover:border-amber-300 transition">
                                                         <span class="font-bold text-slate-800 text-sm">{{ item.name }}</span>
                                                         <button @click="removeItem('general', i)" class="text-slate-300 hover:text-red-500 bg-slate-50 p-2 rounded-lg hover:bg-red-50 transition"><TrashIcon class="w-4 h-4"/></button>
+                                                    </div>
+                                                </div>
+
+                                                <div v-if="patient.blood_requests && patient.blood_requests.length > 0" class="space-y-2">
+                                                    <h4 class="text-xs font-black text-red-600 uppercase tracking-widest pl-1 mb-2">Active Blood Requests</h4>
+                                                    <div v-for="req in patient.blood_requests" :key="req.id" class="bg-red-50 p-4 rounded-xl border border-red-200 shadow-sm flex justify-between items-center">
+                                                        <div>
+                                                            <span class="font-bold text-slate-800 text-sm">{{ req.component }} ({{ req.blood_group }}) - {{ req.units }} Unit(s)</span>
+                                                            <div class="text-xs text-slate-500 mt-0.5">Requested: {{ new Date(req.created_at).toLocaleTimeString() }}</div>
+                                                        </div>
+                                                        <span class="text-xs font-bold px-2 py-1 rounded-full uppercase border"
+                                                              :class="{
+                                                                  'bg-yellow-100 text-yellow-800 border-yellow-200': req.status === 'Pending',
+                                                                  'bg-blue-100 text-blue-800 border-blue-200': req.status === 'Cross-Matching',
+                                                                  'bg-green-100 text-green-800 border-green-200': req.status === 'Ready',
+                                                                  'bg-red-100 text-red-800 border-red-200': req.status === 'Rejected' || req.status === 'Transfused'
+                                                              }">
+                                                            {{ req.status }}
+                                                        </span>
                                                     </div>
                                                 </div>
                                             </div>

@@ -298,6 +298,17 @@ const submit = () => {
                         </div>
                     </div>
 
+                    <!-- Medical Details (Allergies) -->
+                    <div class="border-t border-gray-100 pt-6">
+                        <h4 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-4 flex items-center">
+                            <ExclamationTriangleIcon class="w-4 h-4 mr-2 text-gray-400"/> Medical Info
+                        </h4>
+                        <div>
+                            <label class="block text-sm font-bold text-gray-700 mb-1">{{ $t('Allergies') }} (Comma separated)</label>
+                            <input v-model="form.allergies" type="text" class="w-full rounded-lg border-gray-300 focus:ring-indigo-500 focus:border-indigo-500 shadow-sm transition" placeholder="e.g. Penicillin, Peanuts">
+                        </div>
+                    </div>
+
                     <!-- 2. Address Info -->
                     <div class="border-t border-gray-100 pt-6">
                         <h4 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-4 flex items-center">
