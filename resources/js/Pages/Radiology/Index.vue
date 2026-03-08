@@ -129,9 +129,9 @@ const getStatusColor = (status) => {
                                     <Link v-if="activeTab === 'scheduled'" :href="route('radiology.report.create', item.id)" class="text-white bg-indigo-600 hover:bg-indigo-700 px-4 py-2 rounded-lg font-bold text-xs shadow-sm inline-flex items-center transition">
                                         Write Report <FilmIcon class="w-3 h-3 ml-1.5"/>
                                     </Link>
-                                    <span v-if="activeTab === 'completed'" class="text-emerald-600 font-bold text-xs flex items-center justify-end">
-                                        <CheckBadgeIcon class="w-4 h-4 mr-1"/> Finalized
-                                    </span>
+                                    <Link v-if="activeTab === 'completed'" :href="route('radiology.report.show', item.id)" class="text-emerald-600 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-4 py-2 rounded-lg font-bold text-xs inline-flex items-center transition">
+                                        <CheckBadgeIcon class="w-4 h-4 mr-1.5"/> Finalized (Print)
+                                    </Link>
                                 </td>
                             </tr>
                             <tr v-if="currentList.length === 0">

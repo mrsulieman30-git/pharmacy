@@ -22,11 +22,22 @@ class RadiologyController extends Controller
         $scheduledOrders = (clone $baseQuery)->where('status', 'Scheduled')->latest()->get();
         $completedOrders = (clone $baseQuery)->where('status', 'Completed')->latest()->limit(10)->get();
 
-
         return Inertia::render('Radiology/Index', [
             'pendingOrders' => $pendingOrders,
             'scheduledOrders' => $scheduledOrders,
             'completedOrders' => $completedOrders,
+        ]);
+    }
+
+    /**
+     * Display a specific completed Radiology Report for printing.
+     */
+    public function showReport(OrderItem $orderItem): Response
+    {
+        $orderItem->load(['order.patient', 'order.doctor', 'service', 'radiologyReport.images', 'radiologyReport.reporter']);
+
+        return Inertia::render('Radiology/Reports/Show', [
+            'orderItem' => $orderItem
         ]);
     }
 }

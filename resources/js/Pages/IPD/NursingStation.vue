@@ -60,9 +60,12 @@ const getVitalsColor = (vital) => {
 
                     <div class="flex justify-between items-start mb-4">
                         <div class="flex gap-3 items-center">
-                            <div class="h-14 w-14 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 text-white flex flex-col items-center justify-center shadow-lg shadow-indigo-500/30">
-                                <span class="text-[10px] font-medium opacity-80 uppercase leading-none">{{ adm.bed.ward }}</span>
-                                <span class="font-black text-xl leading-none mt-0.5">{{ adm.bed.bed_number }}</span>
+                            <div class="h-14 w-14 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 flex flex-col items-center justify-center shadow-sm">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-5 h-5 mb-0.5 opacity-80">
+                                  <path d="M3.75 3.75a.75.75 0 0 0-1.5 0v16.5a.75.75 0 0 0 1.5 0v-1.5h16.5v1.5a.75.75 0 0 0 1.5 0v-16.5a.75.75 0 0 0-1.5 0v1.5h-16.5v-1.5Z" />
+                                  <path fill-rule="evenodd" d="M4.5 12.75v-2.25A2.25 2.25 0 0 1 6.75 8.25h10.5a2.25 2.25 0 0 1 2.25 2.25v2.25A2.25 2.25 0 0 1 17.25 15H6.75A2.25 2.25 0 0 1 4.5 12.75ZM6.75 9.75a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z" clip-rule="evenodd" />
+                                </svg>
+                                <span class="font-black text-xs uppercase leading-none tracking-tighter">{{ adm.bed.ward[0] }}{{ adm.bed.bed_number }}</span>
                             </div>
                             <div>
                                 <h3 class="font-bold text-slate-800 text-lg leading-tight truncate w-40">{{ adm.patient.first_name }} {{ adm.patient.last_name }}</h3>

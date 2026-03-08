@@ -12,8 +12,9 @@ const isOpen = ref(false);
 const fetchNotifications = async () => {
     try {
         const { data } = await axios.get(route('notifications.index'));
-        notifications.value = data;
-        unreadCount.value = data.filter(n => !n.read_at).length;
+        // The controller returns an object { unread_count: 0, notifications: [] }
+        notifications.value = data.notifications || [];
+        unreadCount.value = data.unread_count || 0;
     } catch (e) {
         console.error("Notification fetch failed", e);
     }
@@ -66,19 +67,18 @@ onMounted(() => {
                     <Link
                         v-for="n in notifications"
                         :key="n.id"
-                        :href="n.data.link || '#'"
+                        :href="n.data?.link || '#'"
                         @click="markAsRead(n.id)"
                         class="block px-4 py-3 hover:bg-slate-50 transition border-b border-slate-50 last:border-0"
                         :class="{'bg-indigo-50/30': !n.read_at}"
                     >
                         <div class="flex gap-3">
-                            <!-- Icon Placeholder logic could go here based on n.data.icon -->
                             <div class="mt-1">
                                 <div class="w-2 h-2 rounded-full" :class="!n.read_at ? 'bg-indigo-500' : 'bg-slate-300'"></div>
                             </div>
                             <div>
-                                <p class="text-sm font-bold text-slate-800">{{ n.data.type }}</p>
-                                <p class="text-xs text-slate-500 mt-0.5">{{ n.data.message }}</p>
+                                <p class="text-sm font-bold text-slate-800">{{ n.data?.type || 'Notification' }}</p>
+                                <p class="text-xs text-slate-500 mt-0.5">{{ n.data?.message || 'You have a new alert.' }}</p>
                                 <p class="text-[10px] text-slate-400 mt-1">{{ new Date(n.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) }}</p>
                             </div>
                         </div>
