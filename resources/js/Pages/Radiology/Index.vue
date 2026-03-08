@@ -54,107 +54,96 @@ const getStatusColor = (status) => {
             </h2>
         </template>
 
-        <div class="py-8 max-w-[98%] mx-auto">
+        <div class="py-8 max-w-7xl mx-auto sm:px-6 lg:px-8 space-y-6">
 
             <!-- Quick Stats -->
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-                <button @click="activeTab='pending'" class="relative overflow-hidden bg-white p-6 rounded-3xl shadow-sm border border-slate-100 group transition hover:shadow-md text-left" :class="activeTab==='pending' ? 'ring-2 ring-amber-400' : ''">
-                    <div class="absolute right-0 top-0 p-4 opacity-5 group-hover:opacity-10 transition"><ClockIcon class="w-24 h-24"/></div>
-                    <p class="text-sm font-bold text-slate-400 uppercase tracking-wider">Pending Orders</p>
-                    <p class="text-4xl font-black text-slate-800 mt-2">{{ pendingOrders.length }}</p>
-                    <div class="mt-4 h-1 w-full bg-slate-100 rounded-full overflow-hidden"><div class="h-full bg-amber-400 w-1/3"></div></div>
-                </button>
+            <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-wrap gap-4 justify-between items-center">
+                <div class="flex gap-6 text-sm font-medium text-slate-600">
+                    <div class="flex items-center"><span class="w-2.5 h-2.5 rounded-full bg-amber-400 mr-2"></span> Pending: <b class="ml-1 text-slate-900">{{ pendingOrders.length }}</b></div>
+                    <div class="flex items-center"><span class="w-2.5 h-2.5 rounded-full bg-blue-500 mr-2"></span> Scheduled: <b class="ml-1 text-slate-900">{{ scheduledOrders.length }}</b></div>
+                    <div class="flex items-center"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500 mr-2"></span> Finalized: <b class="ml-1 text-slate-900">{{ completedOrders.length }}</b></div>
+                </div>
+                <div class="relative w-full md:w-80">
+                    <MagnifyingGlassIcon class="w-5 h-5 absolute left-3 top-2.5 text-slate-400"/>
+                    <input v-model="search" type="text" placeholder="Search patient by name or UHID..." class="pl-10 w-full rounded-lg border-slate-300 text-sm shadow-sm focus:ring-indigo-500 focus:border-indigo-500">
+                </div>
+            </div>
 
-                <button @click="activeTab='scheduled'" class="relative overflow-hidden bg-white p-6 rounded-3xl shadow-sm border border-slate-100 group transition hover:shadow-md text-left" :class="activeTab==='scheduled' ? 'ring-2 ring-blue-500' : ''">
-                    <div class="absolute right-0 top-0 p-4 opacity-5 group-hover:opacity-10 transition"><CalendarDaysIcon class="w-24 h-24"/></div>
-                    <p class="text-sm font-bold text-slate-400 uppercase tracking-wider">Scheduled Today</p>
-                    <p class="text-4xl font-black text-slate-800 mt-2">{{ scheduledOrders.length }}</p>
-                    <div class="mt-4 h-1 w-full bg-slate-100 rounded-full overflow-hidden"><div class="h-full bg-blue-500 w-1/2"></div></div>
+            <!-- EXPLICIT TABS (Matching Lab Dashboard Style) -->
+            <div class="bg-white rounded-t-2xl border-b border-slate-200 flex overflow-x-auto shadow-sm">
+                <button @click="activeTab='pending'" class="flex-1 py-4 text-sm font-bold text-center border-b-2 transition flex justify-center items-center gap-2" :class="activeTab==='pending' ? 'bg-amber-50 text-amber-700 border-amber-500' : 'text-slate-500 hover:bg-slate-50 border-transparent'">
+                    <ClockIcon class="w-5 h-5"/> Pending Orders
                 </button>
-
-                <button @click="activeTab='completed'" class="relative overflow-hidden bg-white p-6 rounded-3xl shadow-sm border border-slate-100 group transition hover:shadow-md text-left" :class="activeTab==='completed' ? 'ring-2 ring-emerald-500' : ''">
-                    <div class="absolute right-0 top-0 p-4 opacity-5 group-hover:opacity-10 transition"><CheckBadgeIcon class="w-24 h-24"/></div>
-                    <p class="text-sm font-bold text-slate-400 uppercase tracking-wider">Reports Finalized</p>
-                    <p class="text-4xl font-black text-slate-800 mt-2">{{ completedOrders.length }}</p>
-                    <div class="mt-4 h-1 w-full bg-slate-100 rounded-full overflow-hidden"><div class="h-full bg-emerald-500 w-3/4"></div></div>
+                <button @click="activeTab='scheduled'" class="flex-1 py-4 text-sm font-bold text-center border-b-2 transition flex justify-center items-center gap-2" :class="activeTab==='scheduled' ? 'bg-blue-50 text-blue-700 border-blue-500' : 'text-slate-500 hover:bg-slate-50 border-transparent'">
+                    <CalendarDaysIcon class="w-5 h-5"/> Scheduled Today
+                </button>
+                <button @click="activeTab='completed'" class="flex-1 py-4 text-sm font-bold text-center border-b-2 transition flex justify-center items-center gap-2" :class="activeTab==='completed' ? 'bg-emerald-50 text-emerald-700 border-emerald-500' : 'text-slate-500 hover:bg-slate-50 border-transparent'">
+                    <CheckBadgeIcon class="w-5 h-5"/> Finalized Reports
                 </button>
             </div>
 
             <!-- Worklist -->
-            <div class="bg-white rounded-3xl shadow-lg border border-slate-100 overflow-hidden flex flex-col min-h-[600px]">
+            <div class="bg-white rounded-b-2xl shadow-sm border border-t-0 border-slate-200 min-h-[500px] p-6 bg-slate-50/30">
 
-                <!-- Toolbar -->
-                <div class="px-8 py-6 border-b border-slate-100 flex flex-col md:flex-row justify-between items-center bg-slate-50/50">
-                    <h3 class="text-xl font-black text-slate-800 capitalize flex items-center">
-                        <span class="w-2 h-8 bg-indigo-500 rounded-full mr-3"></span>
-                        {{ activeTab }} Worklist
-                    </h3>
-                    <div class="relative w-full md:w-96 mt-4 md:mt-0">
-                        <MagnifyingGlassIcon class="w-5 h-5 absolute left-4 top-3.5 text-slate-400"/>
-                        <input v-model="search" type="text" placeholder="Search patient by name or UHID..." class="w-full pl-12 pr-4 py-3 rounded-xl border-none bg-white shadow-sm ring-1 ring-slate-200 focus:ring-2 focus:ring-indigo-500 text-sm font-bold text-slate-600 placeholder:font-normal transition">
-                    </div>
-                </div>
-
-                <!-- Table -->
-                <div class="flex-1 overflow-x-auto">
-                    <table class="w-full text-left border-collapse">
-                        <thead class="bg-slate-50 text-slate-500 text-xs uppercase font-bold tracking-wider">
+                <div class="bg-white border rounded-xl overflow-hidden shadow-sm">
+                    <table class="w-full text-left text-sm">
+                        <thead class="bg-slate-50 text-slate-500 text-xs uppercase font-bold tracking-wider border-b">
                             <tr>
-                                <th class="px-8 py-4">Date & Time</th>
-                                <th class="px-8 py-4">Patient Details</th>
-                                <th class="px-8 py-4">Examination</th>
-                                <th class="px-8 py-4">Status</th>
-                                <th class="px-8 py-4 text-right">Action</th>
+                                <th class="p-4 pl-6">Date & Time</th>
+                                <th class="p-4">Patient Details</th>
+                                <th class="p-4">Examination</th>
+                                <th class="p-4">Status</th>
+                                <th class="p-4 text-right pr-6">Action</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-slate-100 text-sm font-medium text-slate-600">
-                            <tr v-for="item in currentList" :key="item.id" class="hover:bg-slate-50/80 transition group">
-                                <td class="px-8 py-5">
+                        <tbody class="divide-y divide-slate-100 text-slate-600">
+                            <tr v-for="item in currentList" :key="item.id" class="hover:bg-slate-50 transition group">
+                                <td class="p-4 pl-6 align-middle">
                                     <div class="font-bold text-slate-800">{{ new Date(item.created_at).toLocaleDateString() }}</div>
-                                    <div class="text-xs text-slate-400">{{ new Date(item.created_at).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) }}</div>
+                                    <div class="text-xs text-slate-400 mt-1 flex items-center"><ClockIcon class="w-3 h-3 mr-1"/>{{ new Date(item.created_at).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) }}</div>
                                 </td>
-                                <td class="px-8 py-5">
+                                <td class="p-4 align-middle">
                                     <div class="flex items-center">
-                                        <div class="h-10 w-10 rounded-full bg-slate-200 flex items-center justify-center text-slate-500 mr-4 font-black text-xs">
+                                        <div class="h-9 w-9 rounded-full bg-slate-200 flex items-center justify-center text-slate-500 mr-3 font-black text-xs">
                                             {{ item.order.patient.first_name[0] }}{{ item.order.patient.last_name[0] }}
                                         </div>
                                         <div>
-                                            <div class="font-bold text-slate-900 text-base">{{ item.order.patient.first_name }} {{ item.order.patient.last_name }}</div>
-                                            <div class="text-xs font-mono bg-slate-100 px-2 py-0.5 rounded inline-block text-slate-500 mt-1">{{ item.order.patient.uhid }}</div>
+                                            <div class="font-bold text-slate-900">{{ item.order.patient.first_name }} {{ item.order.patient.last_name }}</div>
+                                            <div class="text-[10px] font-mono bg-slate-100 px-1.5 py-0.5 rounded text-slate-500 mt-0.5 inline-block">{{ item.order.patient.uhid }}</div>
                                         </div>
                                     </div>
                                 </td>
-                                <td class="px-8 py-5">
-                                    <span class="font-bold text-indigo-700 bg-indigo-50 px-3 py-1.5 rounded-lg border border-indigo-100">{{ item.service.name }}</span>
+                                <td class="p-4 align-middle">
+                                    <span class="font-bold text-slate-800">{{ item.service.name }}</span>
+                                    <div class="text-[10px] text-slate-400 uppercase tracking-wider mt-1">{{ item.service.code || 'RAD' }}</div>
                                 </td>
-                                <td class="px-8 py-5">
-                                    <span class="px-3 py-1 rounded-full text-xs font-bold uppercase border" :class="getStatusColor(item.status)">
+                                <td class="p-4 align-middle">
+                                    <span class="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase border" :class="getStatusColor(item.status)">
                                         {{ item.status }}
                                     </span>
                                 </td>
-                                <td class="px-8 py-5 text-right">
-                                    <Link v-if="activeTab === 'pending'" :href="route('radiology.schedule.create', item.id)" class="text-indigo-600 bg-white border border-indigo-100 hover:bg-indigo-50 px-4 py-2 rounded-xl font-bold shadow-sm inline-flex items-center transition transform active:scale-95">
-                                        Schedule <ChevronRightIcon class="w-4 h-4 ml-2"/>
+                                <td class="p-4 text-right pr-6 align-middle">
+                                    <Link v-if="activeTab === 'pending'" :href="route('radiology.schedule.create', item.id)" class="text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-4 py-2 rounded-lg font-bold text-xs inline-flex items-center transition">
+                                        Schedule <ChevronRightIcon class="w-3 h-3 ml-1"/>
                                     </Link>
-                                    <Link v-if="activeTab === 'scheduled'" :href="route('radiology.report.create', item.id)" class="text-white bg-indigo-600 hover:bg-indigo-700 px-5 py-2.5 rounded-xl font-bold shadow-lg shadow-indigo-200 inline-flex items-center transition transform active:scale-95">
-                                        Start Report <FilmIcon class="w-4 h-4 ml-2"/>
+                                    <Link v-if="activeTab === 'scheduled'" :href="route('radiology.report.create', item.id)" class="text-white bg-indigo-600 hover:bg-indigo-700 px-4 py-2 rounded-lg font-bold text-xs shadow-sm inline-flex items-center transition">
+                                        Write Report <FilmIcon class="w-3 h-3 ml-1.5"/>
                                     </Link>
-                                    <button v-if="activeTab === 'completed'" class="text-emerald-600 font-bold flex items-center justify-end w-full cursor-default opacity-60">
-                                        <CheckBadgeIcon class="w-5 h-5 mr-1"/> Finalized
-                                    </button>
+                                    <span v-if="activeTab === 'completed'" class="text-emerald-600 font-bold text-xs flex items-center justify-end">
+                                        <CheckBadgeIcon class="w-4 h-4 mr-1"/> Finalized
+                                    </span>
                                 </td>
                             </tr>
                             <tr v-if="currentList.length === 0">
-                                <td colspan="5" class="px-8 py-20 text-center">
-                                    <div class="flex flex-col items-center justify-center opacity-30">
-                                        <FilmIcon class="w-16 h-16 text-slate-400 mb-4"/>
-                                        <p class="text-xl font-bold text-slate-500">No records found</p>
-                                    </div>
+                                <td colspan="5" class="p-12 text-center text-slate-400 italic">
+                                    <FilmIcon class="w-10 h-10 mx-auto mb-3 opacity-20"/>
+                                    No records found in this category.
                                 </td>
                             </tr>
                         </tbody>
                     </table>
                 </div>
+
             </div>
 
         </div>
