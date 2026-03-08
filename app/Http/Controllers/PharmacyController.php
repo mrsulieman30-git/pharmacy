@@ -43,7 +43,7 @@ class PharmacyController extends Controller
                 $q->whereHas('service', fn($s) => $s->where('department', 'Pharmacy'))
                   ->where('status', '!=', 'Dispensed');
             })
-            ->orderBy('created_at', 'asc')
+            ->latest()
             ->get()
             ->map(function($order) {
                  return [

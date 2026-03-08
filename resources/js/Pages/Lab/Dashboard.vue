@@ -256,26 +256,10 @@ const openPreview = (patientGroup) => {
     showPreviewModal.value = true;
 };
 
-// 5. History Sidebar
-const openHistory = async (patient) => {
-    historyPatient.value = patient;
-    showHistorySidebar.value = true;
-    historyOrders.value = [];
-    selectedHistoryIds.value = [];
-    historyDateFilter.value = ''; // Reset filter
-    try {
-        const res = await axios.get(route('lab.patient.history', patient.id));
-        historyOrders.value = res.data;
-    } catch (e) { console.error(e); }
-};
-
-const printHistory = () => {
-    if(selectedHistoryIds.value.length) {
-        window.open(route('lab.review', {
-            patientId: historyPatient.value.id,
-            selected_ids: selectedHistoryIds.value
-        }), '_blank');
-    }
+// 5. History Link
+const openHistory = (patient) => {
+    // Direct link to the revamped Review/History page
+    router.visit(route('lab.review', patient.id));
 };
 </script>
 
@@ -432,7 +416,7 @@ const printHistory = () => {
                                 <td class="p-4 pl-6"><div class="font-bold text-gray-900">{{ p.first_name }} {{ p.last_name }}</div><div class="text-xs text-gray-500 font-mono">{{ p.uhid }}</div></td>
                                 <td class="p-4 text-center"><span class="bg-green-100 text-green-800 px-3 py-1 rounded-full text-xs font-bold border border-green-200">{{ p.completed_tests_count }}</span></td>
                                 <td class="p-4 text-right text-gray-500 font-mono text-xs">{{ new Date(p.latest_test_date || p.updated_at).toLocaleDateString() }}</td>
-                                <td class="p-4 text-right pr-6"><span class="text-blue-600 font-bold text-xs flex justify-end items-center opacity-0 group-hover:opacity-100 transition-opacity">View History <ArrowPathIcon class="w-3 h-3 ml-1 transform -rotate-90"/></span></td>
+                                <td class="p-4 text-right pr-6"><span class="text-blue-600 font-bold text-xs flex justify-end items-center opacity-0 group-hover:opacity-100 transition-opacity">Open Record <ArrowPathIcon class="w-3 h-3 ml-1 transform -rotate-90"/></span></td>
                             </tr>
                         </tbody>
                     </table>
@@ -472,26 +456,6 @@ const printHistory = () => {
 
         <Modal :show="showPreviewModal" @close="showPreviewModal=false" maxWidth="4xl"> <div class="h-[85vh] flex flex-col bg-gray-100"><div class="bg-white px-6 py-4 border-b flex justify-between items-center shadow-sm z-10"><h3 class="font-bold text-gray-800 text-lg flex items-center"><DocumentTextIcon class="w-5 h-5 mr-2 text-indigo-600"/> Preview</h3><button @click="showPreviewModal=false" class="text-gray-400 hover:text-gray-600"><XMarkIcon class="w-6 h-6"/></button></div><div class="flex-1 overflow-y-auto p-8"><div class="bg-white shadow-xl mx-auto max-w-[210mm] min-h-[297mm] transform scale-95 origin-top border border-gray-200"><ReviewReport v-if="previewPatient && previewData" :patient="previewPatient" :reportData="previewData" printMode="new"/></div></div></div> </Modal>
 
-        <div v-if="showHistorySidebar" class="fixed inset-0 z-50 flex justify-end">
-            <div class="absolute inset-0 bg-black/30 backdrop-blur-sm" @click="showHistorySidebar=false"></div>
-            <div class="relative bg-white w-full max-w-lg h-full shadow-2xl p-0 flex flex-col animate-slide-in">
-                <div class="bg-gray-900 text-white p-6 flex justify-between items-start"><div><h2 class="text-xl font-bold">{{ historyPatient?.first_name }} {{ historyPatient?.last_name }}</h2><p class="text-sm opacity-70 mt-1 font-mono">{{ historyPatient?.uhid }}</p></div><button @click="showHistorySidebar=false"><XMarkIcon class="w-6 h-6"/></button></div>
-
-                <div class="p-3 bg-gray-50 border-b flex items-center justify-between">
-                    <span class="text-xs font-bold text-gray-500 uppercase">Filter Date:</span>
-                    <input type="date" v-model="historyDateFilter" class="text-xs border-gray-300 rounded p-1.5 focus:ring-indigo-500">
-                </div>
-
-                <div class="flex-1 overflow-y-auto p-6 space-y-6">
-                    <div v-if="filteredSidebarOrders.length === 0" class="text-center text-gray-400 py-10 italic">No tests found for this date.</div>
-                    <div v-for="order in filteredSidebarOrders" :key="order.id" class="border-l-2 border-gray-200 pl-4 relative">
-                        <div class="absolute -left-[9px] top-0 w-4 h-4 bg-white rounded-full border-4 border-gray-300"></div>
-                        <div class="mb-3 flex justify-between"><span class="font-bold text-sm bg-gray-100 px-2 py-1 rounded">{{ order.date }}</span><span class="text-xs text-gray-500 font-mono flex items-center"><ClockIcon class="w-3 h-3 mr-1"/>{{ order.time }}</span></div><div class="text-xs text-gray-400 mb-2 pl-1 flex items-center"><UserIcon class="w-3 h-3 mr-1"/> Dr. {{ order.doctor }}</div><div class="space-y-2"><div v-for="t in order.tests" :key="t.id" class="flex items-center justify-between p-3 border rounded-lg cursor-pointer hover:border-blue-400 transition" @click="!selectedHistoryIds.includes(t.id)?selectedHistoryIds.push(t.id):selectedHistoryIds=selectedHistoryIds.filter(id=>id!==t.id)" :class="selectedHistoryIds.includes(t.id) ? 'border-blue-500 bg-blue-50' : 'bg-white'"><div class="flex items-center gap-3"><input type="checkbox" :checked="selectedHistoryIds.includes(t.id)" class="rounded border-gray-300 text-blue-600 pointer-events-none"><span class="text-sm font-bold text-gray-700">{{ t.name }}</span></div><CheckIcon class="w-4 h-4 text-green-500"/></div></div>
-                    </div>
-                </div>
-                <div class="mt-4 border-t pt-4 p-6"><button @click="printHistory" class="w-full bg-indigo-600 text-white py-3 rounded-lg font-bold hover:bg-indigo-700 shadow-sm disabled:opacity-50 flex justify-center items-center"><PrinterIcon class="w-5 h-5 mr-2"/> Print Selected</button></div>
-            </div>
-        </div>
     </AuthenticatedLayout>
 </template>
 

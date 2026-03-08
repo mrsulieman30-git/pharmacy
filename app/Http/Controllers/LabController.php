@@ -59,7 +59,7 @@ class LabController extends Controller
                   ->whereHas('service', fn($sq) => $sq->where('department', 'Laboratory'))
                   ->with('service.labTest');
             }])
-            ->oldest()
+            ->latest()
             ->get()
             ->map(function ($order) {
                 $tubes = [];

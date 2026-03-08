@@ -9,6 +9,8 @@ import {
     ExclamationTriangleIcon
 } from '@heroicons/vue/24/outline';
 
+import { usePage } from '@inertiajs/vue3';
+
 const props = defineProps({
     items: {
         type: Array,
@@ -21,6 +23,13 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['update:items', 'checkout']);
+
+const page = usePage();
+const userRole = computed(() => page.props.auth?.user?.role || 'Guest');
+const canSeePrices = computed(() => {
+    const r = userRole.value.toLowerCase();
+    return ['admin', 'accountant', 'clerk', 'pharmacy', 'pharmacist', 'reception'].includes(r);
+});
 
 const total = computed(() => {
     return props.items.reduce((sum, item) => sum + (parseFloat(item.price) * (item.quantity || 1)), 0).toFixed(2);
@@ -103,7 +112,7 @@ const updateField = (index, field, val) => {
                                 class="w-12 h-7 text-xs font-bold text-center border-slate-300 rounded focus:ring-blue-500 focus:border-blue-500"
                             />
                         </div>
-                        <div class="text-sm font-bold font-mono">{{ currencySymbol }}{{ (item.price * (item.quantity || 1)).toFixed(2) }}</div>
+                        <div v-if="canSeePrices" class="text-sm font-bold font-mono">{{ currencySymbol }}{{ (item.price * (item.quantity || 1)).toFixed(2) }}</div>
                     </div>
 
                     <!-- Pharmacy Specific Fields -->
@@ -131,7 +140,7 @@ const updateField = (index, field, val) => {
         </div>
 
         <div class="p-4 bg-slate-50 border-t border-slate-200">
-            <div class="flex justify-between items-center mb-4 text-slate-600 font-bold text-sm">
+            <div v-if="canSeePrices" class="flex justify-between items-center mb-4 text-slate-600 font-bold text-sm">
                 <span>Total</span>
                 <span class="text-xl text-slate-800">{{ currencySymbol }}{{ total }}</span>
             </div>

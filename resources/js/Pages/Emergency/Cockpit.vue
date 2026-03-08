@@ -599,86 +599,126 @@ const getStatusColor = (status) => {
         </div>
 
         <div v-if="showReportModal && activeReport" class="fixed inset-0 bg-white z-[100] overflow-y-auto animate-fade-in">
-            <div class="max-w-4xl mx-auto p-12 bg-white min-h-screen print-container">
-                <div class="flex justify-between items-end border-b-4 border-slate-900 pb-6 mb-8">
-                    <div>
-                        <h1 class="text-4xl font-black text-slate-900 uppercase">Lab Report</h1>
-                        <p class="text-slate-500 mt-2 font-bold text-xl">{{ activeReport.service?.name }}</p>
-                    </div>
-                    <div class="text-right">
-                        <div class="text-2xl font-bold text-slate-900">HMS HOSPITAL</div>
-                        <p class="font-mono text-sm text-slate-600">Generated: {{ new Date().toLocaleDateString() }}</p>
-                    </div>
-                </div>
+            <div class="max-w-[210mm] mx-auto bg-white min-h-[297mm] flex flex-col print-container relative shadow-2xl print:shadow-none print:m-0 print:w-full">
 
-                <div class="grid grid-cols-2 gap-8 mb-8 text-sm border-b border-gray-200 pb-8">
-                    <div>
-                        <span class="block text-xs font-bold text-slate-400 uppercase tracking-wider">Patient</span>
-                        <span class="font-bold text-lg text-slate-900">{{ visit.patient.first_name }} {{ visit.patient.last_name }}</span>
-                        <span class="block text-slate-500">{{ visit.patient.gender }} / {{ visit.patient.age }} Yrs</span>
-                    </div>
-                    <div class="text-right">
-                        <span class="block text-xs font-bold text-slate-400 uppercase tracking-wider">Ordering Physician</span>
-                        <span class="font-bold text-lg text-slate-900">{{ activeReport.doctor || 'Duty Doctor' }}</span>
-                        <span class="block text-slate-500 font-mono">Sample ID: #{{ activeReport.id }}</span>
-                    </div>
-                </div>
+                <div class="px-10 pt-10 pb-4 relative z-10 flex-1">
+                    <!-- Header -->
+                    <header class="border-b-2 border-gray-900 pb-4 mb-6 relative">
+                        <div class="text-center flex flex-col items-center justify-center mb-4">
+                            <h1 class="text-3xl font-black text-gray-900 uppercase tracking-tighter leading-none">City General Hospital</h1>
+                            <div class="text-xs font-bold text-indigo-900 uppercase tracking-widest mt-1">Department of Pathology & Laboratory Medicine</div>
+                            <p class="text-[10px] text-gray-500 mt-1">123 Health Avenue, Medical District • +1 (555) 012-3456</p>
+                        </div>
+                    </header>
 
-                <div class="mb-12">
-                    <h3 class="font-bold text-slate-900 uppercase tracking-widest mb-4 border-b border-gray-100 pb-2">Diagnostic Findings</h3>
-
-                    <div class="font-mono text-slate-800 leading-relaxed text-base">
-                        <div v-if="activeReport.lab_result">
-                            <div class="grid grid-cols-3 gap-4 border-b border-gray-100 py-2 font-bold text-xs uppercase text-slate-400">
-                                <div>Component</div>
-                                <div>Result</div>
-                                <div>Range</div>
+                    <!-- Patient Info -->
+                    <div class="bg-gray-50 rounded-lg p-3 border-l-4 border-gray-900 print:bg-transparent print:border-gray-300 mb-8">
+                        <div class="grid grid-cols-2 gap-x-8 gap-y-1 text-sm">
+                            <div class="flex justify-between border-b border-gray-200 pb-0.5 print:border-gray-100">
+                                <span class="text-[10px] uppercase font-bold text-gray-500">Patient Name</span>
+                                <span class="font-bold text-gray-900">{{ visit.patient.first_name }} {{ visit.patient.last_name }}</span>
                             </div>
-
-                            <template v-if="activeReport.lab_result.items && activeReport.lab_result.items.length">
-                                <div v-for="res in activeReport.lab_result.items" :key="res.id" class="grid grid-cols-3 gap-4 py-4 border-b border-gray-50 items-center">
-                                    <div class="font-bold">{{ res.parameter_name }}</div>
-                                    <div class="text-lg" :class="{'text-red-600 font-black': res.is_abnormal}">
-                                        {{ res.result_value }}
-                                        <span class="text-xs text-slate-500 font-normal">{{ res.unit }}</span>
-                                    </div>
-                                    <div class="text-slate-500">{{ res.reference_range || '--' }}</div>
-                                </div>
-                            </template>
-
-                            <div v-else class="grid grid-cols-3 gap-4 py-4 border-b border-gray-50">
-                                <div class="font-bold">{{ activeReport.service?.name }}</div>
-                                <div class="text-lg">
-                                    {{ activeReport.lab_result.result_value || 'N/A' }}
-                                    <span class="text-xs text-slate-500">{{ activeReport.lab_result.unit }}</span>
-                                </div>
-                                <div class="text-slate-500">{{ activeReport.lab_result.reference_range || '--' }}</div>
+                            <div class="flex justify-between border-b border-gray-200 pb-0.5 print:border-gray-100">
+                                <span class="text-[10px] uppercase font-bold text-gray-500">Lab Ref / ID</span>
+                                <span class="font-bold text-gray-900 font-mono">{{ activeReport.lab_result?.id || activeReport.id }}</span>
                             </div>
-
-                            <div class="mt-6">
-                                <span class="block text-xs font-bold text-slate-400 uppercase">Pathologist Comments</span>
-                                <p class="mt-1 text-slate-600 italic">{{ activeReport.lab_result.comments || activeReport.lab_result.remarks || 'No comments recorded.' }}</p>
+                            <div class="flex justify-between border-b border-gray-200 pb-0.5 print:border-gray-100">
+                                <span class="text-[10px] uppercase font-bold text-gray-500">Age / Gender</span>
+                                <span class="font-bold text-gray-900">{{ visit.patient.age }} / {{ visit.patient.gender }}</span>
+                            </div>
+                            <div class="flex justify-between border-b border-gray-200 pb-0.5 print:border-gray-100">
+                                <span class="text-[10px] uppercase font-bold text-gray-500">Collection Date</span>
+                                <span class="font-bold text-gray-900">{{ new Date(activeReport.date || activeReport.created_at).toLocaleString() }}</span>
+                            </div>
+                            <div class="flex justify-between border-b border-gray-200 pb-0.5 print:border-gray-100">
+                                <span class="text-[10px] uppercase font-bold text-gray-500">Referring Dr.</span>
+                                <span class="font-bold text-gray-900">{{ activeReport.doctor || 'Duty Doctor' }}</span>
+                            </div>
+                            <div class="flex justify-between border-b border-gray-200 pb-0.5 print:border-gray-100">
+                                <span class="text-[10px] uppercase font-bold text-gray-500">UHID</span>
+                                <span class="font-bold text-gray-900">{{ visit.patient.uhid }}</span>
                             </div>
                         </div>
+                    </div>
 
-                        <div v-else class="p-6 bg-red-50 border border-red-100 rounded text-red-600 text-center">
-                            Result data is verified but not linked properly. Please contact IT.
+                    <!-- Results Table -->
+                    <div class="mb-4">
+                        <div class="mb-1 pl-2 border-l-4 border-indigo-600 bg-indigo-50/30 print:bg-transparent print:border-l-2 print:border-black">
+                            <h4 class="text-sm font-bold text-indigo-900 uppercase tracking-wide print:text-black">{{ activeReport.service?.name }}</h4>
+                        </div>
+
+                        <table class="w-full text-left border-collapse text-sm">
+                            <thead>
+                                <tr class="border-b-2 border-gray-300 text-[10px] text-gray-500 font-bold uppercase">
+                                    <th class="py-1 pl-2 w-[45%]">Test Name</th>
+                                    <th class="py-1 text-center w-[20%]">Result</th>
+                                    <th class="py-1 w-[15%] pl-2">Unit</th>
+                                    <th class="py-1 w-[20%] pl-2">Ref. Range</th>
+                                </tr>
+                            </thead>
+                            <tbody class="font-mono text-gray-700 text-sm">
+                                <template v-if="activeReport.lab_result?.items && activeReport.lab_result.items.length">
+                                    <tr v-for="res in activeReport.lab_result.items" :key="res.id" class="border-b border-gray-100 last:border-0">
+                                        <td class="py-2 pl-2 align-top font-sans font-medium text-gray-800">
+                                            {{ res.parameter_name }}
+                                        </td>
+                                        <td class="py-2 align-top text-center whitespace-nowrap">
+                                            <div class="flex items-center justify-center gap-1.5">
+                                                <span v-if="res.is_abnormal" class="text-[9px] font-sans font-bold uppercase tracking-tighter px-1 rounded-sm border bg-red-100 text-red-800 border-red-200 print:border-black print:text-black leading-none py-0.5">
+                                                    Flag
+                                                </span>
+                                                <span class="font-bold text-gray-900 text-sm">{{ res.result_value }}</span>
+                                            </div>
+                                        </td>
+                                        <td class="py-2 align-top text-gray-600 text-xs pl-2 pt-2 font-sans">{{ res.unit }}</td>
+                                        <td class="py-2 align-top text-gray-600 text-[10px] pl-2 pt-2">{{ res.reference_range || '-' }}</td>
+                                    </tr>
+                                </template>
+                                <template v-else-if="activeReport.lab_result">
+                                     <tr class="border-b border-gray-100 last:border-0">
+                                        <td class="py-2 pl-2 align-top font-sans font-medium text-gray-800">
+                                            {{ activeReport.service?.name }}
+                                        </td>
+                                        <td class="py-2 align-top text-center whitespace-nowrap">
+                                             <span class="font-bold text-gray-900 text-sm">{{ activeReport.lab_result.result_value || 'N/A' }}</span>
+                                        </td>
+                                        <td class="py-2 align-top text-gray-600 text-xs pl-2 pt-2 font-sans">{{ activeReport.lab_result.unit }}</td>
+                                        <td class="py-2 align-top text-gray-600 text-[10px] pl-2 pt-2">{{ activeReport.lab_result.reference_range || '-' }}</td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+
+                         <div v-if="activeReport.lab_result?.comments" class="mt-4 pt-2 border-t border-gray-100">
+                            <span class="block text-[10px] font-bold text-gray-400 uppercase">Comments</span>
+                            <p class="text-xs text-gray-600 italic font-sans">{{ activeReport.lab_result.comments }}</p>
                         </div>
                     </div>
                 </div>
 
-                <div class="mt-20 pt-8 border-t border-gray-200 flex justify-between items-center text-xs text-slate-400 font-mono">
-                    <div v-if="activeReport.lab_result?.technician">
-                        Technician: {{ activeReport.lab_result.technician.name }}
+                <!-- Footer -->
+                <div class="px-10 pb-10 pt-4 mt-auto">
+                    <div class="border-t-2 border-gray-200 pt-2 flex justify-between items-end print:border-gray-400">
+                        <div class="text-[9px] text-gray-400 print:text-black w-1/3">
+                            <p class="uppercase font-bold text-gray-600 mb-0.5 print:text-black">End of Report</p>
+                            <p>Printed: {{ new Date().toLocaleString() }}</p>
+                        </div>
+                        <div class="text-center w-1/3">
+                            <p class="text-[10px] italic">Electronically validated.</p>
+                        </div>
+                        <div class="text-right w-1/3">
+                            <p class="text-[9px] uppercase font-bold text-gray-500 print:text-black">Authorized Signature</p>
+                            <div class="h-8 mt-1 font-bold text-xs text-gray-800">{{ activeReport.lab_result?.verifier?.name || 'Lab Admin' }}</div>
+                        </div>
                     </div>
-                    <p>Electronically Verified: {{ activeReport.status }}</p>
-                    <p>End of Report</p>
                 </div>
 
-                <div class="fixed bottom-8 right-8 flex gap-4 print:hidden">
-                    <button @click="showReportModal = false" class="px-6 py-3 bg-white border border-gray-300 rounded-[11px] shadow-lg font-bold text-slate-700 hover:bg-gray-50 uppercase text-xs tracking-wider">Close</button>
-                    <button @click="printReport" class="px-6 py-3 bg-slate-900 text-white rounded-[11px] shadow-lg font-bold hover:bg-black flex items-center uppercase text-xs tracking-wider">
-                        <PrinterIcon class="w-5 h-5 mr-2"/> Print Report
+                <div class="fixed top-8 right-8 flex flex-col gap-2 print:hidden z-50">
+                    <button @click="printReport" class="px-4 py-3 bg-gray-900 text-white rounded-xl shadow-2xl font-bold hover:bg-black flex items-center justify-center uppercase text-xs tracking-wider transition transform hover:-translate-y-1">
+                        <PrinterIcon class="w-5 h-5 mr-2"/> Print
+                    </button>
+                    <button @click="showReportModal = false" class="px-4 py-2 bg-white border border-gray-200 rounded-xl shadow-lg font-bold text-gray-600 hover:bg-gray-50 uppercase text-xs tracking-wider transition text-center">
+                        Close
                     </button>
                 </div>
             </div>

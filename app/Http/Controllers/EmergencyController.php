@@ -284,12 +284,13 @@ class EmergencyController extends Controller
                 $isPharmacy = in_array($service->department, ['Pharmacy', 'Medicines']);
 
                 // A. Determine Status
-                // Lab/Radio: Pending Payment (blocked)
                 // Pharmacy: Prescribed (sent to pharmacy queue, not blocked by finance yet)
+                // Emergency Lab/Radio: 'Pending' (bypass billing blockade for ER patients)
                 if ($isPharmacy) {
                     $status = 'Prescribed';
                 } else {
-                    $status = ($visit->status === 'Admitted') ? 'Pending' : 'Pending Payment';
+                    // Force Pending so it shows up in Lab/Radiology immediately
+                    $status = 'Pending';
                 }
 
                 // B. Create Clinical Order Item
