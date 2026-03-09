@@ -1,5 +1,6 @@
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
+import Modal from '@/Components/Modal.vue';
 import { Head, useForm, usePage } from '@inertiajs/vue3';
 import { ref, computed } from 'vue';
 import axios from 'axios';
@@ -176,7 +177,7 @@ const viewReport = async (item) => {
     showReportModal.value = true;
 
     try {
-        const response = await axios.get(route('lab.report.data', item.id));
+        const response = await axios.get(route('lab.results.report.data', item.id));
         activeReport.value = response.data;
 
         // Transform the data into the structure expected by Lab/Review.vue
