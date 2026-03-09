@@ -116,7 +116,6 @@ const printAudit = () => {
                                 <th class="px-6 py-4">Entity/Model</th>
                                 <th class="px-6 py-4">Record ID</th>
                                 <th class="px-6 py-4 w-1/3">Changes / Details</th>
-                                <th class="px-6 py-4">IP Address</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100 font-mono text-xs">
@@ -133,14 +132,29 @@ const printAudit = () => {
                                         {{ log.action }}
                                     </span>
                                 </td>
-                                <td class="px-6 py-3 text-gray-500">{{ log.model_type ? log.model_type.split('\\').pop() : '-' }}</td>
-                                <td class="px-6 py-3 text-gray-800 font-bold">{{ log.model_id || '-' }}</td>
+                                <td class="px-6 py-3 text-gray-500">{{ log.auditable_type ? log.auditable_type.split('\\').pop() : '-' }}</td>
+                                <td class="px-6 py-3 text-gray-800 font-bold">{{ log.auditable_id || '-' }}</td>
                                 <td class="px-6 py-3">
-                                    <div class="max-w-xs truncate overflow-hidden cursor-help text-[10px] text-gray-500 print:max-w-none print:whitespace-normal" :title="JSON.stringify(log.changes)">
-                                        {{ log.changes ? JSON.stringify(log.changes).substring(0, 50) + '...' : '-' }}
+                                    <!-- Human Readable Description Logic -->
+                                    <div class="font-sans text-sm text-gray-800 mb-1">
+                                        User <span class="font-bold text-indigo-600">{{ log.user?.name || 'System' }}</span>
+                                        {{ log.action }}
+                                        {{ log.auditable_type ? log.auditable_type.split('\\').pop() : 'record' }}
+                                        #{{ log.auditable_id }}
+                                    </div>
+                                    <!-- Raw Changes -->
+                                    <div class="text-[10px] text-gray-500 bg-gray-50 p-2 rounded-md max-w-md overflow-x-auto print:max-w-none print:whitespace-normal border border-gray-100">
+                                        <div v-if="log.old_values && Object.keys(log.old_values).length > 0" class="mb-1">
+                                            <span class="font-bold text-red-400">Old:</span> {{ JSON.stringify(log.old_values) }}
+                                        </div>
+                                        <div v-if="log.new_values && Object.keys(log.new_values).length > 0">
+                                            <span class="font-bold text-green-500">New:</span> {{ JSON.stringify(log.new_values) }}
+                                        </div>
+                                        <div v-if="(!log.old_values || Object.keys(log.old_values).length === 0) && (!log.new_values || Object.keys(log.new_values).length === 0)">
+                                            No field changes recorded.
+                                        </div>
                                     </div>
                                 </td>
-                                <td class="px-6 py-3 text-gray-400">{{ log.ip_address || '-' }}</td>
                             </tr>
                             <tr v-if="logs.data.length === 0">
                                 <td colspan="7" class="px-6 py-12 text-center text-gray-400 font-sans italic">No audit records found matching your filters.</td>
