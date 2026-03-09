@@ -55,9 +55,9 @@ const submitOrder = () => {
 
             <div class="bg-white border-b px-6 py-4 flex justify-between items-center shadow-sm z-20">
                 <div class="flex items-center gap-4">
-                    <Link :href="route('lab.index')" class="p-2 rounded-lg hover:bg-slate-100 transition text-slate-500">
+                    <button @click="() => window.history.back()" class="p-2 rounded-lg hover:bg-slate-100 transition text-slate-500">
                         <ArrowLeftIcon class="w-5 h-5"/>
-                    </Link>
+                    </button>
                     <div>
                         <h1 class="text-xl font-black text-slate-800 tracking-tight">New Lab Request</h1>
                         <p class="text-slate-500 text-sm font-medium">

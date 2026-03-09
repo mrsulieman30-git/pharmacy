@@ -69,6 +69,9 @@ const totalUnits = computed(() => (parseInt(form.frequency)||0) * (parseInt(form
 const activeReport = ref(null);
 const isLoadingReport = ref(false);
 
+// --- VITALS HISTORY STATE ---
+const showVitalsHistory = ref(false);
+
 // --- DATE HELPERS ---
 const formatDate = (dateString) => {
     if (!dateString) return '--';
@@ -244,15 +247,14 @@ const getLabStatusColor = (s) => ({
         <div class="max-w-7xl mx-auto px-6 lg:px-10 -mt-20 pb-20 relative z-20 print:hidden">
             <div class="grid grid-cols-1 lg:grid-cols-4 gap-8">
 
-                <div class="space-y-2 relative">
+                <div class="space-y-3 relative">
                     <button v-for="tab in tabs" :key="tab.id" @click="activeTab = tab.id"
-                        class="w-full p-4 rounded-2xl flex items-center gap-4 transition-all duration-300 relative overflow-hidden group"
-                        :class="activeTab === tab.id ? 'bg-white shadow-xl text-slate-800 translate-x-2' : 'bg-white/60 text-slate-500 hover:bg-white hover:text-slate-700'">
-                        <div v-if="activeTab === tab.id" class="absolute left-0 top-0 bottom-0 w-1.5 bg-blue-500 rounded-l-2xl"></div>
-                        <div class="p-2 rounded-xl transition-colors relative z-10" :class="activeTab === tab.id ? 'bg-blue-50 text-blue-600' : 'bg-slate-100 group-hover:bg-slate-200'">
-                            <component :is="tab.icon" class="w-5 h-5"/>
+                        class="w-full p-4 rounded-2xl flex items-center gap-4 transition-all duration-300 relative overflow-hidden group border"
+                        :class="activeTab === tab.id ? 'bg-indigo-600 shadow-xl text-white border-indigo-700 translate-x-2' : 'bg-white text-slate-500 hover:bg-indigo-50 hover:text-indigo-700 border-slate-200'">
+                        <div class="p-2 rounded-xl transition-colors relative z-10" :class="activeTab === tab.id ? 'bg-indigo-500/50 text-white' : 'bg-slate-100 group-hover:bg-indigo-100 text-slate-400 group-hover:text-indigo-600'">
+                            <component :is="tab.icon" class="w-6 h-6"/>
                         </div>
-                        <span class="font-bold text-sm relative z-10">{{ tab.label }}</span>
+                        <span class="font-bold text-base relative z-10">{{ tab.label }}</span>
                     </button>
                 </div>
 
@@ -345,7 +347,12 @@ const getLabStatusColor = (s) => ({
                     <div v-if="activeTab === 'vitals'" class="animate-in">
                         <div class="flex justify-between mb-8">
                             <h3 class="text-2xl font-black text-slate-800">Vital Signs</h3>
-                            <Link :href="route('patients.vitals.create', patient.id)" class="text-sm font-bold text-blue-600 bg-blue-50 px-5 py-2.5 rounded-xl hover:bg-blue-100 flex items-center"><PlusIcon class="w-4 h-4 mr-2"/> Record</Link>
+                            <div class="flex gap-3">
+                                <button @click="showVitalsHistory = true" class="text-sm font-bold text-slate-600 bg-white border border-slate-200 px-5 py-2.5 rounded-xl hover:bg-slate-50 flex items-center">
+                                    <ClipboardDocumentListIcon class="w-4 h-4 mr-2"/> History
+                                </button>
+                                <Link :href="route('patients.vitals.create', patient.id)" class="text-sm font-bold text-blue-600 bg-blue-50 px-5 py-2.5 rounded-xl hover:bg-blue-100 flex items-center"><PlusIcon class="w-4 h-4 mr-2"/> Record</Link>
+                            </div>
                         </div>
                         <div v-if="vitals && vitals.length" class="grid grid-cols-2 md:grid-cols-4 gap-5">
                             <div class="p-5 bg-rose-50 border-rose-100 rounded-2xl text-center"><div class="text-xs font-black text-rose-400">HEART RATE</div><div class="text-3xl font-black text-rose-600">{{ vitals[0]?.heart_rate }}</div></div>
@@ -506,6 +513,40 @@ const getLabStatusColor = (s) => ({
                 <div class="flex items-start gap-4 mb-4"><div class="bg-amber-100 p-3 rounded-full text-amber-600"><ExclamationTriangleIcon class="w-8 h-8"/></div><div><h3 class="text-lg font-black text-slate-800">Off-Schedule Dose</h3><p class="text-sm text-slate-500 mt-1">Dose is significantly early or late.</p></div></div>
                 <div class="bg-slate-50 p-4 rounded-xl mb-6"><label class="flex items-start gap-3 cursor-pointer"><input type="checkbox" v-model="rescheduleFuture" class="mt-1 rounded text-blue-600 focus:ring-blue-500 border-gray-300"><div class="text-sm"><span class="font-bold text-slate-700">Auto-Update Future Schedule?</span><p class="text-xs text-slate-500 mt-0.5">Shift future doses to match this new time.</p></div></label></div>
                 <div class="flex justify-end gap-3"><button @click="showWarningModal = false" class="px-4 py-2 text-slate-500 font-bold hover:bg-slate-100 rounded-lg">Cancel</button><button @click="confirmLateDose" class="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-lg shadow-lg">Yes, Record Dose</button></div>
+            </div>
+        </div>
+
+        <div v-if="showVitalsHistory" class="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 print:hidden">
+            <div class="bg-white w-full max-w-4xl h-[80vh] shadow-2xl rounded-2xl flex flex-col overflow-hidden animate-in zoom-in-95">
+                <div class="p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50">
+                    <h2 class="text-xl font-black text-slate-800 flex items-center"><HeartIcon class="w-6 h-6 mr-2 text-rose-500"/> Vitals History</h2>
+                    <button @click="showVitalsHistory = false" class="p-2 bg-white rounded-full text-slate-400 hover:text-slate-600 border border-slate-200"><XMarkIcon class="w-5 h-5"/></button>
+                </div>
+                <div class="flex-1 overflow-y-auto p-6 bg-white">
+                    <table class="w-full text-left text-sm">
+                        <thead class="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider font-bold">
+                            <tr>
+                                <th class="py-3 px-4 rounded-tl-lg">Date & Time</th>
+                                <th class="py-3 px-4">BP</th>
+                                <th class="py-3 px-4">HR</th>
+                                <th class="py-3 px-4">Temp</th>
+                                <th class="py-3 px-4">SpO2</th>
+                                <th class="py-3 px-4 rounded-tr-lg">Recorded By</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            <tr v-for="v in vitals" :key="v.id" class="hover:bg-slate-50 font-mono text-sm">
+                                <td class="py-3 px-4 text-slate-600">{{ formatDate(v.created_at) }} {{ formatTime(v.created_at) }}</td>
+                                <td class="py-3 px-4 font-bold" :class="parseInt(v.bp_systolic) > 140 || parseInt(v.bp_systolic) < 90 ? 'text-red-600' : 'text-slate-800'">{{ v.bp_systolic }}/{{ v.bp_diastolic }}</td>
+                                <td class="py-3 px-4 font-bold" :class="parseInt(v.heart_rate) > 100 || parseInt(v.heart_rate) < 60 ? 'text-red-600' : 'text-rose-600'">{{ v.heart_rate }}</td>
+                                <td class="py-3 px-4 font-bold" :class="parseFloat(v.temperature_celsius) > 37.5 ? 'text-red-600' : 'text-amber-600'">{{ v.temperature_celsius }}°</td>
+                                <td class="py-3 px-4 font-bold" :class="parseInt(v.oxygen_saturation) < 95 ? 'text-red-600' : 'text-sky-600'">{{ v.oxygen_saturation }}%</td>
+                                <td class="py-3 px-4 text-xs font-sans text-slate-400">{{ v.user?.name || 'Nurse' }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <div v-if="!vitals || vitals.length === 0" class="text-center py-10 text-slate-400 italic">No historical data available.</div>
+                </div>
             </div>
         </div>
 

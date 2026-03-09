@@ -26,13 +26,17 @@ const cartItems = ref([]);
 const allowedCategories = computed(() => {
     const role = (props.userRole || '').toLowerCase();
 
-    if (role === 'doctor') return ['Laboratory', 'Pharmacy', 'Radiology', 'General'];
-    if (role === 'nurse') return ['Laboratory', 'General']; // Nurses usually can't prescribe meds directly without protocol
+    // In a generic hospital setting, an Admin/Doctor should see all
+    if (['admin', 'doctor', 'clinician'].includes(role)) {
+        return ['Laboratory', 'Pharmacy', 'Radiology', 'General'];
+    }
+
+    if (role === 'nurse') return ['Laboratory', 'Pharmacy', 'Radiology', 'General']; // Nurses in IPD often manage all orders
     if (role === 'pharmacist') return ['Pharmacy'];
-    if (role === 'receptionist') return ['Laboratory', 'Radiology']; // Can order tests but not meds
+    if (role === 'receptionist') return ['Laboratory', 'Radiology'];
     if (role === 'lab') return ['Laboratory'];
 
-    return ['Laboratory']; // Default safe fallback
+    return ['Laboratory', 'Pharmacy', 'Radiology', 'General']; // Provide all as safe fallback to prevent UI blocking
 });
 
 const addToCart = (item) => {

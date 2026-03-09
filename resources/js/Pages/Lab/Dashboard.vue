@@ -12,7 +12,7 @@ import {
     XMarkIcon, ArrowPathIcon, CubeIcon, PrinterIcon,
     ChevronDownIcon, EyeIcon, XCircleIcon,
     DocumentTextIcon, CheckIcon, UserIcon, CalendarIcon,
-    ExclamationCircleIcon, HeartIcon
+    ExclamationCircleIcon, HeartIcon, ArchiveBoxIcon
 } from '@heroicons/vue/24/outline';
 
 const props = defineProps({

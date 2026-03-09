@@ -26,22 +26,29 @@ class AiController extends Controller
         $input = $request->input('prompt');
         $user = Auth::user();
 
-        // Route to correct method
-        switch ($request->input('type')) {
-            case 'explain':
-                $response = $this->ai->explainMedicalTerm($input);
-                break;
-            case 'interaction':
-                // Expects comma separated list
-                $drugs = array_map('trim', explode(',', $input));
-                $response = $this->ai->checkDrugInteractions($drugs);
-                break;
-            default:
-                // General query (Sanitized + Context Aware)
-                $response = $this->ai->answerQuery($input, $user);
-                break;
-        }
+        try {
+            // Route to correct method
+            switch ($request->input('type')) {
+                case 'explain':
+                    $response = $this->ai->explainMedicalTerm($input);
+                    break;
+                case 'interaction':
+                    // Expects comma separated list
+                    $drugs = array_map('trim', explode(',', $input));
+                    $response = $this->ai->checkDrugInteractions($drugs);
+                    break;
+                default:
+                    // General query (Sanitized + Context Aware)
+                    $response = $this->ai->answerQuery($input, $user);
+                    break;
+            }
 
-        return response()->json(['answer' => $response]);
+            return response()->json(['answer' => $response]);
+        } catch (\Exception $e) {
+            \Illuminate\Support\Facades\Log::error('AI Assistant Error: ' . $e->getMessage());
+            return response()->json([
+                'answer' => "I am currently unavailable or not configured. Please contact the administrator."
+            ], 200); // Return 200 so the UI doesn't crash, just shows the polite message.
+        }
     }
 }
