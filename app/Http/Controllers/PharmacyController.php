@@ -103,9 +103,10 @@ class PharmacyController extends Controller
     {
         $validated = $request->validate([
             'customer_name' => 'nullable|string',
-            'payment_method' => 'required|string|in:Cash,Card,Mobile',
+            'payment_method' => 'required|string|in:Cash,Card,Mobile,Mobile Money',
             'cart' => 'required|array|min:1',
             'cart.*.service_id' => 'required|exists:services,id',
+            'cart.*.price' => 'nullable|numeric',
             'cart.*.quantity' => 'required|integer|min:1',
             'cart.*.dosage' => 'nullable|string', // Instructions/Indications
         ]);
@@ -200,7 +201,25 @@ class PharmacyController extends Controller
                 'transaction_ref' => 'POS-' . strtoupper(uniqid())
             ]);
 
-            return redirect()->back()->with('success', 'Sale completed successfully. Receipt printing...');
+            return redirect()->back()->with('success', 'Sale completed successfully. Receipt printing...')
+                             ->with('receipt', [
+                                 'customer' => $validated['customer_name'] ?? 'Guest',
+                                 'date' => now()->format('Y-m-d H:i:s'),
+                                 'id' => 'POS-' . rand(1000, 9999),
+                                 'items' => array_map(function($item) {
+                                     // Just fetching some basic names back for the receipt
+                                     $service = \App\Models\Service::find($item['service_id']);
+                                     return [
+                                         'id' => $item['service_id'],
+                                         'name' => $service ? $service->name : 'Unknown Item',
+                                         'price' => $item['price'] ?? 0,
+                                         'quantity' => $item['quantity'],
+                                         'dosage' => $item['dosage'] ?? ''
+                                     ];
+                                 }, $validated['cart']),
+                                 'total' => $totalAmount,
+                                 'method' => $validated['payment_method']
+                             ]);
         });
     }
 

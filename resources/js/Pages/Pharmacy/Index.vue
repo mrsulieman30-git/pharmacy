@@ -115,6 +115,7 @@ const addToCart = (item) => {
     } else {
         otcCart.value.push({
             inventory_item_id: item.id,
+            service_id: item.service_id,
             name: item.name,
             brand: item.brand,
             price: parseFloat(item.service?.price || item.unit_cost * 1.5),
@@ -235,9 +236,9 @@ const deleteItem = (id) => {
                      </div>
                 </div>
                 <div class="flex items-center justify-end gap-2">
-                    <button @click="showOTCModal = true" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-bold shadow flex items-center transition">
+                    <Link :href="route('pharmacy.pos')" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-bold shadow flex items-center transition">
                         <ShoppingBagIcon class="w-4 h-4 mr-2"/> POS Sale
-                    </button>
+                    </Link>
                     <Link :href="route('inventory.create')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-lg text-sm font-bold shadow transition flex items-center">
                         <PlusIcon class="w-4 h-4 mr-1"/> Add New Stock
                     </Link>

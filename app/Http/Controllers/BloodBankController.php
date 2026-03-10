@@ -25,8 +25,10 @@ class BloodBankController extends Controller
     public function index()
     {
         // 1. Inventory Stats & Expiration Tracking
-        $totalBags = BloodBag::where('status', 'Available')->count();
+        $totalBags = BloodBag::where('status', 'Available')->where('is_safe', true)->where('is_screened', true)->count();
         $expiringBags = BloodBag::where('status', 'Available')
+            ->where('is_safe', true)
+            ->where('is_screened', true)
             ->whereDate('expires_at', '<=', Carbon::now()->addDays(5))
             ->count();
 
@@ -43,6 +45,8 @@ class BloodBankController extends Controller
 
         // 4. Virtual Fridge Grouping (Matrix Data)
         $inventorySummary = BloodBag::where('status', 'Available')
+            ->where('is_safe', true)
+            ->where('is_screened', true)
             ->select('blood_group', DB::raw('count(*) as total'))
             ->groupBy('blood_group')
             ->pluck('total', 'blood_group')
@@ -142,7 +146,7 @@ class BloodBankController extends Controller
     public function storeBag(Request $request)
     {
         $validated = $request->validate([
-            'donor_id' => 'required|exists:blood_donors,id',
+            'donor_id' => 'nullable|exists:blood_donors,id',
             'blood_group' => 'required|string',
             'volume_ml' => 'required|numeric',
             'collection_date' => 'required|date',

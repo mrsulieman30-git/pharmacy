@@ -64,7 +64,14 @@ const submitBag = () => {
         d.setDate(d.getDate() + 35); // Standard 35 days for blood
         bagForm.expiry_date = d.toISOString().split('T')[0];
     }
-    bagForm.post(route('blood-bank.bag.store'), {
+
+    // Ensure donor_id is null if it's an empty string to pass validation if nullable or avoid exists: rule failure
+    const payload = { ...bagForm };
+    if (payload.donor_id === "") {
+        payload.donor_id = null;
+    }
+
+    router.post(route('blood-bank.bag.store'), payload, {
         onSuccess: () => { showBagModal.value = false; bagForm.reset(); }
     });
 };
@@ -85,13 +92,18 @@ const submitDischarge = () => {
 
 const openAssignBag = (req) => {
     selectedRequest.value = req;
+    bagSelectionForm.clearErrors();
     // Auto-select first compatible bag based on FEFO (First Expire, First Out)
-    const match = props.bloodBags.find(b => b.status === 'Available' && b.blood_group === req.blood_group_requested);
-    if(match) bagSelectionForm.bag_id = match.id;
+    const match = props.bloodBags.find(b => b.status === 'Available' && b.is_safe && b.is_screened && (b.blood_group === req.blood_group_requested || b.blood_group === 'O-'));
+    if(match) {
+        bagSelectionForm.bag_id = match.id;
+    } else {
+        bagSelectionForm.bag_id = '';
+    }
 };
 
 const assignBag = () => {
-    if(!selectedRequest.value) return;
+    if(!selectedRequest.value || !bagSelectionForm.bag_id) return;
     bagSelectionForm.post(route('blood-bank.assign', selectedRequest.value.id), {
         onSuccess: () => selectedRequest.value = null
     });
@@ -313,9 +325,9 @@ const checkDonorEligibility = (lastDate) => {
                                         <div v-if="selectedRequest?.id === req.id" class="flex items-center justify-end gap-2 bg-gray-50 p-2 rounded-lg border border-gray-200 shadow-inner">
                                             <select v-model="bagSelectionForm.bag_id" class="text-xs border-gray-300 rounded font-bold focus:ring-red-500 focus:border-red-500">
                                                 <option value="" disabled>Select Bag (FEFO)</option>
-                                                <option v-for="b in props.bloodBags.filter(x=>x.status==='Available')" :value="b.id">{{ b.bag_number }} ({{ b.blood_group }}) - Exp: {{ b.expiry_date }}</option>
+                                                <option v-for="b in props.bloodBags.filter(x=>x.status==='Available' && x.is_safe && x.is_screened)" :value="b.id">{{ b.bag_number }} ({{ b.blood_group }}) - Exp: {{ new Date(b.expires_at).toLocaleDateString() }}</option>
                                             </select>
-                                            <button @click="assignBag" class="px-3 py-1.5 bg-gray-900 hover:bg-black text-white rounded text-xs font-bold transition shadow">Lock</button>
+                                            <button @click="assignBag" :disabled="bagSelectionForm.processing" class="px-3 py-1.5 bg-gray-900 hover:bg-black text-white rounded text-xs font-bold transition shadow disabled:opacity-50">Lock</button>
                                             <button @click="selectedRequest=null" class="p-1.5 text-gray-400 hover:text-gray-800 transition"><XMarkIcon class="w-4 h-4"/></button>
                                         </div>
                                         <button v-else @click="openAssignBag(req)" class="text-xs border-2 border-gray-900 text-gray-900 hover:bg-gray-900 hover:text-white px-3 py-1.5 rounded-lg font-bold transition">Assign Bag</button>

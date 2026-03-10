@@ -224,6 +224,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/dispense/{orderItemId}', [PharmacyDispensationController::class, 'store'])->name('dispense.store');
         Route::get('/batches/{serviceId}', [PharmacyController::class, 'getBatches'])->name('batches');
         Route::post('/direct-sale', [PharmacyController::class, 'storeDirectSale'])->name('direct-sale.store');
+        Route::get('/pos', function () {
+            return Inertia\Inertia::render('Pharmacy/Pos');
+        })->name('pos');
     });
 
     Route::resource('inventory', PharmacyInventoryController::class);
