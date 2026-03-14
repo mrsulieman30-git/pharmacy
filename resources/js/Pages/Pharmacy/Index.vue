@@ -38,10 +38,57 @@ const isLoadingBatches = ref(false);
 // --- OTC / POS Cart State ---
 const showOTCModal = ref(false);
 const otcSearch = ref('');
+const qtyMap = ref({});
 const otcCart = ref([]);
 const otcCustomer = ref('');
 const paymentMethod = ref('Cash');
+const printSize = ref('auto');
 const receiptData = ref(null);
+// Auto-compute doses (frequency x duration) and alert map
+const autoComputeDoses = ref(true);
+const doseAlerted = ref({});
+
+// When OTC cart or autoCompute flag changes, update quantities or alert user
+watch([otcCart, autoComputeDoses], () => {
+    if (!Array.isArray(otcCart.value)) return;
+    otcCart.value.forEach(item => {
+        const freq = Number(item.frequency) || 0;
+        const dur = Number(item.duration) || 0;
+        const doses = freq * dur;
+        const id = item.inventory_item_id || item.id || ('_' + (item.name || 'item'));
+
+        if (autoComputeDoses.value) {
+            if (doses > 0) {
+                const target = Math.min(Number(item.max_qty) || doses, doses);
+                if (Number(item.quantity) !== target) {
+                    item.quantity = target;
+                }
+                // clear any previous alert state
+                if (doseAlerted.value[id]) delete doseAlerted.value[id];
+            }
+        } else {
+            // If auto-compute is disabled, warn if quantity is less than computed doses
+            if (doses > 0 && (Number(item.quantity) || 0) < doses) {
+                if (doseAlerted.value[id] !== doses) {
+                    // Friendly alert; keep a simple per-item throttle so alerts aren't spammy
+                    window.alert(`Computed total doses for "${item.name}" is ${doses}. The current quantity (${item.quantity}) is less than that.`);
+                    doseAlerted.value[id] = doses;
+                }
+            } else {
+                if (doseAlerted.value[id]) delete doseAlerted.value[id];
+            }
+        }
+    });
+}, { deep: true });
+
+const printWidth = computed(() => {
+    switch (printSize.value) {
+        case 'a4': return '210mm';
+        case 'a5': return '148mm';
+        case 'thermal': return '80mm';
+        default: return '80mm'; // sensible default for POS
+    }
+});
 
 // --- Forms ---
 const dispenseForm = useForm({
@@ -99,63 +146,132 @@ watch(() => page.props.flash?.receipt, (newReceipt) => {
 // --- Logic: OTC / POS System ---
 const filteredOtcItems = computed(() => {
     if (!otcSearch.value) return [];
-    if (!props.inventory || !props.inventory.data) return [];
+    if (!props.inventory || !Array.isArray(props.inventory.data)) return [];
 
     const q = otcSearch.value.toLowerCase();
-    return props.inventory.data.filter(i =>
-        (i.name.toLowerCase().includes(q) || (i.brand && i.brand.toLowerCase().includes(q))) &&
-        i.quantity_in_stock > 0
-    );
+    return props.inventory.data.filter(i => {
+        if (!i || typeof i !== 'object') return false;
+        const name = (typeof i.name === 'string') ? i.name : '';
+        const brand = (typeof i.brand === 'string') ? i.brand : '';
+        const qty = Number(i.quantity_in_stock) || 0;
+        return (name.toLowerCase().includes(q) || brand.toLowerCase().includes(q)) && qty > 0;
+    });
 });
 
-const addToCart = (item) => {
+const addToCart = (item, quantity = 1) => {
+    if (!item || typeof item !== 'object') return;
+    const qty = Math.max(1, Math.min(quantity || 1, Number(item.quantity_in_stock) || 1));
     const existing = otcCart.value.find(i => i.inventory_item_id === item.id);
     if (existing) {
-        if (existing.quantity < item.quantity_in_stock) existing.quantity++;
+        existing.quantity = Math.min(Number(existing.max_qty) || 1, existing.quantity + qty);
     } else {
+        const servicePrice = (item.service && item.service.price) ? Number(item.service.price) : null;
+        const unitCost = (item.unit_cost !== undefined && item.unit_cost !== null) ? Number(item.unit_cost) : 0;
+        const price = (servicePrice !== null && !Number.isNaN(servicePrice)) ? servicePrice : (unitCost ? unitCost * 1.5 : 0);
         otcCart.value.push({
             inventory_item_id: item.id,
             service_id: item.service_id,
-            name: item.name,
-            brand: item.brand,
-            price: parseFloat(item.service?.price || item.unit_cost * 1.5),
-            quantity: 1,
-            max_qty: item.quantity_in_stock,
-            dosage: '',
+            name: (typeof item.name === 'string') ? item.name : 'Unknown',
+            brand: (typeof item.brand === 'string') ? item.brand : '',
+            price: Number(price) || 0,
+            quantity: qty,
+            max_qty: Number(item.quantity_in_stock) || 1,
+            dosage: (typeof item.service === 'object' && item.service) ? (item.service.units || item.service.description || '') : '',
+            frequency: '1',
+            duration: '1',
         });
+    }
+
+    // Reset quick-add quantity helper
+    if (qtyMap.value && typeof qtyMap.value === 'object') {
+        qtyMap.value[item.id] = 1;
     }
     otcSearch.value = '';
 };
 
-const cartTotal = computed(() => otcCart.value.reduce((sum, item) => sum + (item.price * item.quantity), 0));
+const cartTotal = computed(() => {
+    if (!Array.isArray(otcCart.value)) return 0;
+    return otcCart.value.reduce((sum, item) => {
+        const price = parseFloat(item.price) || 0;
+        const qty = parseFloat(item.quantity) || 0;
+        return sum + (price * qty);
+    }, 0);
+});
 
 const submitOTC = () => {
     if (otcCart.value.length === 0) return;
 
+    // Prepare form and optimistic receipt data (so print view isn't blank)
     otcForm.customer_name = otcCustomer.value;
     otcForm.cart = otcCart.value;
     otcForm.payment_method = paymentMethod.value;
 
-    otcForm.post(route('pharmacy.direct-sale.store'), {
-        preserveScroll: true,
-        onSuccess: () => {
-            receiptData.value = {
-                customer: otcCustomer.value || 'Guest',
-                date: new Date().toLocaleString(),
-                id: 'POS-' + Math.floor(Math.random() * 10000),
-                items: JSON.parse(JSON.stringify(otcCart.value)),
-                total: cartTotal.value,
-                method: paymentMethod.value
-            };
+    const preparedReceipt = {
+        hospitalName: page.props.hospital_name || 'My Hospital',
+        hospitalAddress: page.props.hospital_address || '',
+        hospitalPhone: page.props.hospital_phone || '',
+        header: 'Pharmacy Department',
+        customer: otcCustomer.value || 'Guest',
+        date: new Date().toLocaleString(),
+        id: 'POS-' + Math.floor(Math.random() * 10000),
+        method: paymentMethod.value,
+        items: otcCart.value.map(item => ({
+            id: item.inventory_item_id,
+            name: item.name,
+            quantity: Number(item.quantity) || 0,
+            unit_price: Number(item.price) || 0,
+            line_total: (Number(item.price) || 0) * (Number(item.quantity) || 0),
+            dosage: item.dosage || '',
+            frequency: item.frequency || '',
+            duration: item.duration || ''
+        })),
+        total: Number(cartTotal.value) || 0
+    };
 
+    // Set receipt data locally so the print template has content even if network is slow
+    receiptData.value = preparedReceipt;
+
+    // Use axios instead of Inertia form post to receive JSON receipt reliably
+    axios.post(route('pharmacy.direct-sale.store'), otcForm.data())
+        .then(resp => {
+            const data = resp.data || {};
+            // Prefer server-provided receipt if available
+            if (data.receipt) {
+                receiptData.value = {
+                    hospitalName: page.props.hospital_name || 'My Hospital',
+                    hospitalAddress: page.props.hospital_address || '',
+                    hospitalPhone: page.props.hospital_phone || '',
+                    header: 'Pharmacy Department',
+                    customer: data.receipt.customer || (otcCustomer.value || 'Guest'),
+                    date: data.receipt.date || new Date().toLocaleString(),
+                    id: data.receipt.id || preparedReceipt.id,
+                    method: data.receipt.method || paymentMethod.value,
+                    items: data.receipt.items || preparedReceipt.items,
+                    total: data.receipt.total ?? preparedReceipt.total
+                };
+            }
+
+            // Close modal and clear cart after successful save, then print
             showOTCModal.value = false;
             otcCart.value = [];
             otcCustomer.value = '';
             otcForm.reset();
 
-            setTimeout(() => window.print(), 500);
-        }
-    });
+            setTimeout(() => {
+                const el = document.getElementById('print-area');
+                if (el) el.style.display = 'block';
+                // Give browser a moment to apply styles then print
+                setTimeout(() => {
+                    window.print();
+                    // Refresh page shortly after printing to reload server-side stats
+                    setTimeout(() => window.location.reload(), 1200);
+                }, 80);
+            }, 500);
+        })
+        .catch(err => {
+            // If save failed, keep optimistic receiptData so user can inspect
+            console.error('Direct sale failed', err);
+        });
 };
 
 // --- Logic: Prescription Dispensing ---
@@ -236,9 +352,9 @@ const deleteItem = (id) => {
                      </div>
                 </div>
                 <div class="flex items-center justify-end gap-2">
-                    <Link :href="route('pharmacy.pos')" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-bold shadow flex items-center transition">
+                    <button @click="showOTCModal = true" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-bold shadow flex items-center transition">
                         <ShoppingBagIcon class="w-4 h-4 mr-2"/> POS Sale
-                    </Link>
+                    </button>
                     <Link :href="route('inventory.create')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-lg text-sm font-bold shadow transition flex items-center">
                         <PlusIcon class="w-4 h-4 mr-1"/> Add New Stock
                     </Link>
@@ -525,19 +641,36 @@ const deleteItem = (id) => {
                     </h3>
                     <div class="relative mb-2">
                         <MagnifyingGlassIcon class="w-4 h-4 absolute left-3 top-3 text-gray-400"/>
-                        <input v-model="otcSearch" placeholder="Search medication..." class="w-full pl-9 border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500" autofocus>
+                        <input v-model="otcSearch" placeholder="Search medication..." class="w-full pl-9 border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500">
                     </div>
 
                     <div class="flex-1 overflow-y-auto space-y-2 pr-1">
-                        <div v-for="item in filteredOtcItems" :key="item.id" @click="addToCart(item)"
-                             class="bg-white p-3 rounded shadow-sm border cursor-pointer hover:border-indigo-500 flex justify-between group transition">
-                            <div>
-                                <div class="font-bold text-gray-800">{{ item.name }}</div>
-                                <div class="text-xs text-gray-500">{{ item.brand }} | {{ item.expiry_date }}</div>
+                        <div v-if="filteredOtcItems.length === 0" class="text-center py-10 text-gray-400">
+                            Type to search for medications or adjust your query.
+                        </div>
+
+                        <div v-for="item in filteredOtcItems" :key="item.id" class="bg-white p-4 rounded-xl border border-gray-200 shadow-sm transition hover:shadow-md">
+                            <div class="flex justify-between items-start">
+                                <div class="space-y-1">
+                                    <div class="font-bold text-gray-800">{{ item.name }}</div>
+                                    <div class="text-xs text-gray-500">{{ item.brand || 'Generic' }} • Exp: {{ item.expiry_date || 'N/A' }}</div>
+                                    <div class="text-xs" :class="getStockStatus(item).class">{{ getStockStatus(item).label }}</div>
+                                </div>
+
+                                <div class="text-right">
+                                    <div class="font-bold text-indigo-600">{{ formatCurrency(item.service?.price || (item.unit_cost ? item.unit_cost * 1.5 : 0)) }}</div>
+                                    <div class="text-xs text-gray-400">{{ item.quantity_in_stock }} left</div>
+                                </div>
                             </div>
-                            <div class="text-right">
-                                <div class="font-bold text-indigo-600">{{ formatCurrency(item.service?.price || item.unit_cost * 1.5) }}</div>
-                                <div class="text-xs" :class="getStockStatus(item).class">{{ item.quantity_in_stock }} left</div>
+
+                            <div class="mt-3 flex items-center gap-2">
+                                <button
+                                    @click.prevent="addToCart(item, 1)"
+                                    :disabled="item.quantity_in_stock <= 0"
+                                    class="flex-1 py-2 bg-indigo-600 text-white rounded-lg font-semibold hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
+                                >
+                                    Add to cart
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -546,11 +679,17 @@ const deleteItem = (id) => {
                 <div class="w-1/2 p-4 flex flex-col bg-white">
                     <div class="flex justify-between items-center mb-4 border-b pb-2">
                         <h3 class="font-bold text-lg">Current Sale</h3>
-                        <select v-model="paymentMethod" class="text-sm border-gray-300 rounded focus:ring-indigo-500">
-                            <option>Cash</option>
-                            <option>Card</option>
-                            <option>Mobile Money</option>
-                        </select>
+                        <div class="flex items-center gap-3">
+                            <label class="inline-flex items-center text-sm text-gray-600">
+                                <input type="checkbox" v-model="autoComputeDoses" class="h-4 w-4 mr-2" />
+                                <span>Auto qty from freq×days</span>
+                            </label>
+                            <select v-model="paymentMethod" class="text-sm border-gray-300 rounded focus:ring-indigo-500">
+                                <option>Cash</option>
+                                <option>Card</option>
+                                <option>Mobile Money</option>
+                            </select>
+                        </div>
                     </div>
 
                     <input v-model="otcCustomer" placeholder="Customer Name (Optional)" class="w-full border-gray-300 rounded-lg mb-4 text-sm focus:ring-indigo-500">
@@ -567,10 +706,16 @@ const deleteItem = (id) => {
                             </div>
                             <div class="flex items-center gap-2 mt-2">
                                 <input type="number" v-model="item.quantity" min="1" :max="item.max_qty" class="w-16 border-gray-300 rounded text-center font-bold h-8 text-sm focus:ring-indigo-500">
-                                <span class="text-xs text-gray-500">x {{ formatCurrency(item.price) }}</span>
-                                <span class="flex-1 text-right font-bold text-gray-800">{{ formatCurrency(item.price * item.quantity) }}</span>
+                                <span class="text-xs text-gray-500">x {{ formatCurrency(item.price || 0) }}</span>
+                                <span class="flex-1 text-right font-bold text-gray-800">{{ formatCurrency((item.price || 0) * (item.quantity || 0)) }}</span>
                             </div>
-                            <input v-model="item.dosage" placeholder="Instructions (e.g. 1 tab daily)" class="w-full mt-2 border-0 border-b border-gray-300 bg-transparent text-xs p-0 focus:ring-0 placeholder-gray-400">
+                            <div class="mt-2 grid grid-cols-3 gap-2">
+                                <input v-model="item.dosage" placeholder="Instructions (e.g. 1 tab daily)" class="col-span-2 w-full border-0 border-b border-gray-300 bg-transparent text-xs p-0 focus:ring-0 placeholder-gray-400">
+                                <div class="flex gap-2">
+                                    <input v-model.number="item.frequency" type="number" min="1" placeholder="/day" class="w-16 text-center border-gray-300 rounded text-sm bg-transparent" />
+                                    <input v-model.number="item.duration" type="number" min="1" placeholder="days" class="w-16 text-center border-gray-300 rounded text-sm bg-transparent" />
+                                </div>
+                            </div>
                         </div>
                     </div>
 
@@ -593,42 +738,53 @@ const deleteItem = (id) => {
 
         <div id="print-area" v-if="receiptData" class="hidden print:block absolute top-0 left-0 bg-white z-50">
             <div class="w-[80mm] p-2 text-[12px] font-mono leading-tight">
-                <div class="text-center mb-4">
-                    <h2 class="text-lg font-bold">CITY HOSPITAL</h2>
-                    <p>Pharmacy Department</p>
-                    <p>{{ receiptData.date }}</p>
+                <div class="text-center mb-3">
+                    <div class="text-lg font-bold">{{ receiptData.hospitalName }}</div>
+                    <div class="text-xs text-gray-700">{{ receiptData.hospitalAddress }}</div>
+                    <div class="text-xs text-gray-700">Tel: {{ receiptData.hospitalPhone }}</div>
+                    <div class="mt-2 uppercase text-xs font-semibold">{{ receiptData.header }}</div>
                 </div>
                 <div class="border-b border-dashed mb-2"></div>
-                <div class="flex justify-between mb-2">
-                    <span>Receipt: {{ receiptData.id }}</span>
-                    <span>{{ receiptData.method }}</span>
+                <div class="flex justify-between text-xs mb-2">
+                    <div>Receipt: <span class="font-bold">{{ receiptData.id }}</span></div>
+                    <div>{{ receiptData.date }}</div>
                 </div>
-                <div class="mb-4">To: {{ receiptData.customer }}</div>
+                <div class="flex justify-between text-xs mb-2">
+                    <div>Customer: <span class="font-bold">{{ receiptData.customer }}</span></div>
+                    <div>{{ receiptData.method }}</div>
+                </div>
+                <div class="border-b border-dashed my-2"></div>
 
-                <table class="w-full mb-4">
-                    <thead><tr class="text-left border-b"><th class="w-1/2">Item</th><th>Qty</th><th class="text-right">Price</th></tr></thead>
+                <table class="w-full text-[11px] mb-2">
+                    <thead>
+                        <tr class="text-left border-b">
+                            <th>Item</th>
+                            <th class="text-right">Qty</th>
+                            <th class="text-right">Total</th>
+                        </tr>
+                    </thead>
                     <tbody>
-                        <tr v-for="item in receiptData.items" :key="item.id">
-                            <td class="pt-2">
+                        <tr v-for="(item, idx) in receiptData.items" :key="idx">
+                            <td class="pt-1">
                                 <div class="font-bold">{{ item.name }}</div>
-                                <div class="italic text-[10px]">{{ item.dosage }}</div>
+                                <div class="text-[10px] text-gray-600">{{ item.dosage }}<span v-if="item.frequency"> • {{ item.frequency }}x/day</span><span v-if="item.duration"> • {{ item.duration }}d</span></div>
                             </td>
-                            <td class="pt-2 align-top">{{ item.quantity }}</td>
-                            <td class="pt-2 text-right align-top">{{ formatCurrency(item.price * item.quantity) }}</td>
+                            <td class="pt-1 text-right">{{ item.quantity }}</td>
+                            <td class="pt-1 text-right">{{ formatCurrency(item.line_total) }}</td>
                         </tr>
                     </tbody>
                 </table>
 
-                <div class="border-t border-dashed pt-2 mb-6">
-                    <div class="flex justify-between text-lg font-bold">
+                <div class="border-t border-dashed pt-2 mb-4">
+                    <div class="flex justify-between font-bold">
                         <span>TOTAL</span>
                         <span>{{ formatCurrency(receiptData.total) }}</span>
                     </div>
                 </div>
 
-                <div class="text-center text-[10px]">
-                    <p>Served by: {{ $page.props.auth.user.name }}</p>
-                    <p class="mt-2">Get Well Soon!</p>
+                <div class="text-[10px] text-center">
+                    <div>Served by: {{ $page.props.auth.user.name }}</div>
+                    <div class="mt-2">Thank you for your business.</div>
                 </div>
             </div>
         </div>
@@ -638,23 +794,22 @@ const deleteItem = (id) => {
 
 <style>
 @media print {
-    /* Hide everything by default */
-    body > * { display: none !important; }
+    /* Hide everything by default using visibility so descendants can be revealed */
+    body * { visibility: hidden !important; }
 
-    /* Only show the print area */
+    /* Reveal print area and its children */
+    #print-area, #print-area * { visibility: visible !important; }
+
+    /* Position print area nicely */
     #print-area {
-        display: block !important;
         position: absolute;
         left: 0;
         top: 0;
-        width: 100%;
+        width: 80mm;
         margin: 0;
         padding: 0;
         background: white;
         z-index: 9999;
     }
-
-    /* Ensure visibility of children */
-    #print-area * { visibility: visible !important; }
 }
 </style>

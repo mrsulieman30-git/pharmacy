@@ -12,6 +12,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Auth;
 
 class PharmacyController extends Controller
 {
@@ -103,13 +105,29 @@ class PharmacyController extends Controller
     {
         $validated = $request->validate([
             'customer_name' => 'nullable|string',
-            'payment_method' => 'required|string|in:Cash,Card,Mobile,Mobile Money',
+            'payment_method' => 'required|string|in:Cash,Card,Mobile Money',
             'cart' => 'required|array|min:1',
             'cart.*.service_id' => 'required|exists:services,id',
             'cart.*.price' => 'nullable|numeric',
             'cart.*.quantity' => 'required|integer|min:1',
             'cart.*.dosage' => 'nullable|string', // Instructions/Indications
+            'cart.*.frequency' => 'nullable|integer|min:1',
+            'cart.*.duration' => 'nullable|integer|min:1',
         ]);
+
+        // Pre-check aggregate availability for each service to avoid mid-transaction failures.
+        $byService = [];
+        foreach ($validated['cart'] as $c) {
+            $sid = $c['service_id'];
+            $byService[$sid] = ($byService[$sid] ?? 0) + intval($c['quantity']);
+        }
+
+        foreach ($byService as $serviceId => $requiredQty) {
+            $available = InventoryItem::where('service_id', $serviceId)->sum('quantity_in_stock');
+            if ($available < $requiredQty) {
+                return response()->json(["message" => "Insufficient stock for service id {$serviceId}"], 422);
+            }
+        }
 
         return DB::transaction(function () use ($validated) {
             $totalAmount = 0;
@@ -117,7 +135,7 @@ class PharmacyController extends Controller
             // 1. Create a "Shadow Order" for clinical history (Guest)
             $order = Order::create([
                 'patient_id' => null, // Guest / Walk-in
-                'clinician_id' => auth()->id(), // Pharmacist records the sale
+                'clinician_id' => Auth::id(), // Pharmacist records the sale
                 'order_date' => now(),
                 'status' => 'Completed', // Instantly completed
                 'notes' => 'OTC POS Sale: ' . ($validated['customer_name'] ?? 'Guest'),
@@ -128,8 +146,10 @@ class PharmacyController extends Controller
                 'patient_id' => null,
                 'guest_name' => $validated['customer_name'] ?? 'Walk-in Customer',
                 'status' => 'Paid', // Instantly paid
-                'created_by_user_id' => auth()->id()
+                'created_by_user_id' => Auth::id()
             ]);
+
+            $receiptItems = [];
 
             // 3. Process Cart Items
             foreach ($validated['cart'] as $item) {
@@ -142,7 +162,8 @@ class PharmacyController extends Controller
                     ->first();
 
                 if (!$invItem || $invItem->quantity_in_stock < $item['quantity']) {
-                    throw new \Exception("Insufficient stock for Service ID: {$item['service_id']}");
+                    // This should be rare because of the pre-check; return a graceful error
+                    return response()->json(["message" => "Insufficient stock for Service ID: {$item['service_id']}"], 422);
                 }
 
                 // Pricing Logic: Use Master Service Price, or calculate markup on the fly if needed
@@ -152,13 +173,25 @@ class PharmacyController extends Controller
                 $totalAmount += $lineTotal;
 
                 // A. Add to Clinical Order
+                $dosageParts = [];
+                if (!empty($item['dosage'])) {
+                    $dosageParts[] = $item['dosage'];
+                }
+                if (!empty($item['frequency'])) {
+                    $dosageParts[] = $item['frequency'] . 'x/day';
+                }
+                if (!empty($item['duration'])) {
+                    $dosageParts[] = $item['duration'] . 'd';
+                }
+                $dosageText = trim(implode(' ', $dosageParts));
+
                 $orderItem = OrderItem::create([
                     'order_id' => $order->id,
                     'service_id' => $invItem->service_id,
                     'quantity' => $item['quantity'],
                     'status' => 'Dispensed',
-                    'cost' => $lineTotal, // This is technically revenue here
-                    'dosage' => $item['dosage'] ?? 'Use as directed'
+                    'price' => $unitPrice,
+                    'dosage' => $dosageText ?: 'Use as directed'
                 ]);
 
                 // B. Add to Financial Bill
@@ -176,12 +209,24 @@ class PharmacyController extends Controller
                     'order_item_id' => $orderItem->id,
                     'inventory_item_id' => $invItem->id,
                     'quantity_dispensed' => $item['quantity'],
-                    'dispensed_by_user_id' => auth()->id(),
+                    'dispensed_by_user_id' => Auth::id(),
                     'verified_at' => now(),
                 ]);
 
                 // D. Deduct Stock
                 $invItem->decrement('quantity_in_stock', $item['quantity']);
+
+                // Prepare receipt line using the actual unit price used above
+                $receiptItems[] = [
+                    'id' => $invItem->service_id,
+                    'name' => $invItem->service?->name ?? 'Unknown Item',
+                    'quantity' => $item['quantity'],
+                    'unit_price' => $unitPrice,
+                    'line_total' => $unitPrice * $item['quantity'],
+                    'dosage' => $item['dosage'] ?? '',
+                    'frequency' => $item['frequency'] ?? null,
+                    'duration' => $item['duration'] ?? null,
+                ];
             }
 
             // 4. Finalize Bill Totals
@@ -197,29 +242,31 @@ class PharmacyController extends Controller
                 'amount' => $totalAmount,
                 'method' => $validated['payment_method'],
                 'department' => 'Pharmacy',
-                'recorded_by' => auth()->id(),
+                'recorded_by' => Auth::id(),
                 'transaction_ref' => 'POS-' . strtoupper(uniqid())
             ]);
 
-            return redirect()->back()->with('success', 'Sale completed successfully. Receipt printing...')
-                             ->with('receipt', [
-                                 'customer' => $validated['customer_name'] ?? 'Guest',
-                                 'date' => now()->format('Y-m-d H:i:s'),
-                                 'id' => 'POS-' . rand(1000, 9999),
-                                 'items' => array_map(function($item) {
-                                     // Just fetching some basic names back for the receipt
-                                     $service = \App\Models\Service::find($item['service_id']);
-                                     return [
-                                         'id' => $item['service_id'],
-                                         'name' => $service ? $service->name : 'Unknown Item',
-                                         'price' => $item['price'] ?? 0,
-                                         'quantity' => $item['quantity'],
-                                         'dosage' => $item['dosage'] ?? ''
-                                     ];
-                                 }, $validated['cart']),
-                                 'total' => $totalAmount,
-                                 'method' => $validated['payment_method']
-                             ]);
+            $responsePayload = [
+                'message' => 'Sale completed successfully',
+                'receipt' => [
+                    'customer' => $validated['customer_name'] ?? 'Guest',
+                    'date' => now()->format('Y-m-d H:i:s'),
+                    'id' => 'POS-' . strtoupper(uniqid()),
+                    'department' => 'Pharmacy Department',
+                    'items' => $receiptItems,
+                    'total' => $totalAmount,
+                    'method' => $validated['payment_method'],
+                ]
+            ];
+
+            // If this was an Inertia request, return an Inertia location so the Inertia client
+            // receives a valid Inertia response instead of plain JSON.
+            if (request()->header('X-Inertia')) {
+                return Inertia::location(route('pharmacy.index'));
+            }
+
+            // Non-Inertia clients can receive JSON (API or direct AJAX)
+            return response()->json($responsePayload, 200);
         });
     }
 

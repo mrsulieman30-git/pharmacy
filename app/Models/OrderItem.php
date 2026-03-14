@@ -15,6 +15,7 @@ class OrderItem extends Model
         'status', // Pending, Sample Collected, Result Ready, Completed
         'price',
         'quantity',
+        'dosage',
         'rejection_reason' // Added
     ];
 

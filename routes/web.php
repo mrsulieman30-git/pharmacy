@@ -225,7 +225,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/batches/{serviceId}', [PharmacyController::class, 'getBatches'])->name('batches');
         Route::post('/direct-sale', [PharmacyController::class, 'storeDirectSale'])->name('direct-sale.store');
         Route::get('/pos', function () {
-            return Inertia\Inertia::render('Pharmacy/Pos');
+            // POS is now handled via a modal in the Pharmacy dashboard.
+            return redirect()->route('pharmacy.index');
         })->name('pos');
     });
 
