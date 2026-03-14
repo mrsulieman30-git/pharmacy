@@ -39,9 +39,19 @@ class PharmacyInventoryController extends Controller
             'currency' => 'required|string|size:3',
             'supplier' => 'nullable|string|max:255',
             'description' => 'nullable|string',
+            'drug_info' => 'nullable|string',
+            'diseases_treated' => 'nullable|array',
+            'image' => 'nullable|image|max:2048' // max 2MB
         ]);
 
-        // ... rest of the logic remains exactly the same ...
+        $imagePath = null;
+        if ($request->hasFile('image')) {
+            $imagePath = $request->file('image')->store('medications', 'public');
+            $validated['image_path'] = '/storage/' . $imagePath;
+        }
+
+        // Remove image from validated array before passing to create (since we mapped it to image_path)
+        unset($validated['image']);
 
         // Smart Logic: Link or Create Service
         if (empty($validated['service_id'])) {
@@ -53,6 +63,15 @@ class PharmacyInventoryController extends Controller
                 $validated['service_id'] = $existingService->id;
                 // Sync name to ensure consistency
                 $validated['name'] = $existingService->name;
+
+                // Update service with new info if provided
+                if (!empty($validated['drug_info']) || !empty($validated['image_path']) || !empty($validated['diseases_treated'])) {
+                    $existingService->update([
+                        'drug_info' => $validated['drug_info'] ?? $existingService->drug_info,
+                        'image_path' => $validated['image_path'] ?? $existingService->image_path,
+                        'diseases_treated' => $validated['diseases_treated'] ? json_encode($validated['diseases_treated']) : $existingService->diseases_treated,
+                    ]);
+                }
             } else {
                 $newService = \App\Models\Service::create([
                     'name' => $validated['name'],
@@ -62,17 +81,34 @@ class PharmacyInventoryController extends Controller
                     'cost' => $validated['unit_cost'],
                     'units' => $validated['unit'],
                     'status' => 'Active',
-                    'formulary_status' => 'Formulary'
+                    'formulary_status' => 'Formulary',
+                    'drug_info' => $validated['drug_info'] ?? null,
+                    'image_path' => $validated['image_path'] ?? null,
+                    'diseases_treated' => !empty($validated['diseases_treated']) ? json_encode($validated['diseases_treated']) : null,
                 ]);
                 $validated['service_id'] = $newService->id;
             }
         } else {
             $service = \App\Models\Service::find($validated['service_id']);
             $validated['name'] = $service->name;
+
+            // Update service with new info if provided
+            if (!empty($validated['drug_info']) || !empty($validated['image_path']) || !empty($validated['diseases_treated'])) {
+                $service->update([
+                    'drug_info' => $validated['drug_info'] ?? $service->drug_info,
+                    'image_path' => $validated['image_path'] ?? $service->image_path,
+                    'diseases_treated' => $validated['diseases_treated'] ? json_encode($validated['diseases_treated']) : $service->diseases_treated,
+                ]);
+            }
         }
 
         if (empty($validated['sku'])) {
             $validated['sku'] = 'RX-' . strtoupper(uniqid());
+        }
+
+        // Ensure json is saved properly in inventory items if the DB column expects string json or native json.
+        if (isset($validated['diseases_treated']) && is_array($validated['diseases_treated'])) {
+            $validated['diseases_treated'] = json_encode($validated['diseases_treated']);
         }
 
         \App\Models\InventoryItem::create($validated);

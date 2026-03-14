@@ -46,7 +46,7 @@ const finalTotal = computed(() => {
 });
 
 const submitPayment = () => {
-    if(!confirm(`Confirm payment of $${finalTotal.value}?`)) return;
+    if(!confirm(`Confirm payment of ${currencySymbol.value}${finalTotal.value}?`)) return;
 
     // Create a copy of the form and only send the selected items to the backend
     const submissionForm = useForm({
@@ -59,7 +59,13 @@ const submitPayment = () => {
     submissionForm.post(route('pharmacy.billing.store'));
 };
 
-const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(val);
+import { usePage } from '@inertiajs/vue3';
+const page = usePage();
+const currencySymbol = computed(() => page.props.settings?.currency_symbol || '$');
+
+const formatCurrency = (val) => {
+    return `${currencySymbol.value}${Number(val).toFixed(2)}`;
+};
 </script>
 
 <template>

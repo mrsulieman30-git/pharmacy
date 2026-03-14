@@ -18,7 +18,7 @@ const props = defineProps({
     },
     currencySymbol: {
         type: String,
-        default: '$'
+        default: () => window.Inertia?.page?.props?.settings?.currency_symbol || '$'
     }
 });
 

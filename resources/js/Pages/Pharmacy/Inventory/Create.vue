@@ -28,7 +28,40 @@ const form = useForm({
     reorder_level: 20,
     supplier: '',
     description: '',
+    drug_info: '',
+    diseases_treated: [],
+    image: null,
 });
+
+const imagePreview = ref(null);
+
+const handleImageUpload = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+        form.image = file;
+        const reader = new FileReader();
+        reader.onload = e => imagePreview.value = e.target.result;
+        reader.readAsDataURL(file);
+    }
+};
+
+const newDisease = ref('');
+const addDisease = () => {
+    if (newDisease.value.trim() && !form.diseases_treated.includes(newDisease.value.trim())) {
+        form.diseases_treated.push(newDisease.value.trim());
+        newDisease.value = '';
+    }
+};
+const removeDisease = (idx) => {
+    form.diseases_treated.splice(idx, 1);
+};
+
+const commonDiseases = ['Malaria', 'Typhoid', 'Diabetes', 'Hypertension', 'Asthma', 'Infection', 'Pain/Fever'];
+const selectCommonDisease = (d) => {
+    if (!form.diseases_treated.includes(d)) {
+        form.diseases_treated.push(d);
+    }
+};
 
 // --- Service Search Logic ---
 const serviceSearch = ref('');
@@ -64,6 +97,13 @@ const selectService = (service) => {
     // 2. Auto-fill fields for convenience
     form.name = service.name;
     form.unit = service.units || 'Tablet';
+    if(service.drug_info) form.drug_info = service.drug_info;
+    if(service.diseases_treated) {
+        try {
+            form.diseases_treated = typeof service.diseases_treated === 'string' ? JSON.parse(service.diseases_treated) : service.diseases_treated;
+        } catch(e) {}
+    }
+    if(service.image_path) imagePreview.value = service.image_path;
 
     // 3. UI cleanup
     serviceSearch.value = service.name;
@@ -190,6 +230,42 @@ const submit = () => {
                                     <div>
                                         <label class="form-label">Supplier</label>
                                         <input v-model="form.supplier" type="text" class="form-input">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
+                                <h3 class="text-sm font-bold text-gray-800 uppercase tracking-wide mb-4 flex items-center">
+                                    <TagIcon class="w-4 h-4 mr-2 text-emerald-500"/> Drug Information
+                                </h3>
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                    <div class="md:col-span-2">
+                                        <label class="form-label">Purpose of Use & Description</label>
+                                        <textarea v-model="form.drug_info" class="form-input" rows="2" placeholder="Brief info about the medication..."></textarea>
+                                    </div>
+                                    <div class="md:col-span-2">
+                                        <label class="form-label">Medication Image</label>
+                                        <input type="file" @change="handleImageUpload" accept="image/*" class="form-input" />
+                                        <img v-if="imagePreview" :src="imagePreview" class="mt-2 h-20 w-20 object-cover rounded-lg border border-gray-200" />
+                                    </div>
+                                    <div class="md:col-span-2">
+                                        <label class="form-label">Diseases Treated</label>
+                                        <div class="flex flex-wrap gap-2 mb-2">
+                                            <span v-for="(disease, idx) in form.diseases_treated" :key="idx" class="px-2 py-1 bg-emerald-100 text-emerald-800 text-xs rounded-full flex items-center">
+                                                {{ disease }}
+                                                <button type="button" @click="removeDisease(idx)" class="ml-1 text-emerald-500 hover:text-emerald-700">×</button>
+                                            </span>
+                                        </div>
+                                        <div class="flex gap-2 mb-2">
+                                            <input v-model="newDisease" @keyup.enter="addDisease" type="text" class="form-input flex-1" placeholder="Type disease and press enter or add...">
+                                            <button type="button" @click="addDisease" class="px-3 py-2 bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200 text-sm">Add</button>
+                                        </div>
+                                        <div class="flex flex-wrap gap-1 mt-1">
+                                            <button type="button" v-for="d in commonDiseases" :key="d" @click="selectCommonDisease(d)"
+                                                class="text-xs px-2 py-0.5 border border-slate-200 rounded-full text-slate-500 hover:bg-slate-50">
+                                                + {{ d }}
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
                             </div>

@@ -1,6 +1,7 @@
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import Modal from '@/Components/Modal.vue';
+import MedicationProfileModal from '@/Components/MedicationProfileModal.vue';
 import { Head, useForm, router, Link, usePage } from '@inertiajs/vue3';
 import { ref, watch, computed } from 'vue';
 import { debounce } from 'lodash';
@@ -34,6 +35,15 @@ const showDispenseModal = ref(false);
 const itemToDispense = ref(null);
 const availableBatches = ref([]);
 const isLoadingBatches = ref(false);
+
+// --- Medication Profile Modal ---
+const showProfileModal = ref(false);
+const selectedMedicationProfile = ref(null);
+
+const viewMedicationProfile = (medication) => {
+    selectedMedicationProfile.value = medication;
+    showProfileModal.value = true;
+};
 
 // --- OTC / POS Cart State ---
 const showOTCModal = ref(false);
@@ -452,12 +462,12 @@ const deleteItem = (id) => {
                                             <div v-for="item in selectedPatientGroup.items" :key="item.id"
                                                  class="flex items-center justify-between p-4 rounded-lg border border-gray-200 hover:border-emerald-300 transition-colors bg-white shadow-sm">
 
-                                                <div class="flex items-start gap-4">
-                                                    <div class="bg-gray-100 p-2 rounded-md text-gray-500">
+                                                <div class="flex items-start gap-4 cursor-pointer group" @click="viewMedicationProfile(item.service)">
+                                                    <div class="bg-gray-100 p-2 rounded-md text-gray-500 group-hover:bg-emerald-100 group-hover:text-emerald-600 transition-colors">
                                                         <BeakerIcon class="w-6 h-6"/>
                                                     </div>
                                                     <div>
-                                                        <h4 class="text-lg font-bold text-gray-800">{{ item.service.name }}</h4>
+                                                        <h4 class="text-lg font-bold text-gray-800 group-hover:text-emerald-700 transition-colors">{{ item.service.name }}</h4>
                                                         <div class="flex flex-wrap gap-2 mt-1">
                                                             <span v-if="item.service.is_controlled_substance" class="text-[10px] bg-red-100 text-red-700 px-2 py-0.5 rounded font-bold uppercase tracking-wide border border-red-200">Controlled</span>
                                                             <span class="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded border border-gray-200">
@@ -516,16 +526,28 @@ const deleteItem = (id) => {
                                                         </div>
                                                     </td>
                                                     <td class="px-6 py-4 text-right">
-                                                        <div class="font-bold text-base" :class="item.quantity_in_stock <= item.reorder_level ? 'text-red-600' : 'text-gray-900'">
-                                                            {{ item.quantity_in_stock }} <span class="text-xs font-normal text-gray-500">{{ item.unit }}</span>
+                                                        <div class="flex items-center justify-end gap-2">
+                                                            <div class="font-bold text-base" :class="item.quantity_in_stock <= item.reorder_level ? 'text-red-600' : 'text-gray-900'">
+                                                                {{ item.quantity_in_stock }} <span class="text-xs font-normal text-gray-500">{{ item.unit }}</span>
+                                                            </div>
+                                                            <div class="flex flex-col gap-1 opacity-0 group-hover:opacity-100 transition-opacity" @click.stop>
+                                                                <button @click="router.put(route('inventory.update', item.id), { quantity_in_stock: item.quantity_in_stock + 1, name: item.name, sku: item.sku, batch_number: item.batch_number, expiry_date: item.expiry_date, item_type: item.item_type, unit: item.unit, reorder_level: item.reorder_level, unit_cost: item.unit_cost }, {preserveScroll: true})" class="w-5 h-5 flex items-center justify-center bg-emerald-100 hover:bg-emerald-200 text-emerald-700 rounded text-xs font-bold transition">+</button>
+                                                                <button @click="item.quantity_in_stock > 0 && router.put(route('inventory.update', item.id), { quantity_in_stock: item.quantity_in_stock - 1, name: item.name, sku: item.sku, batch_number: item.batch_number, expiry_date: item.expiry_date, item_type: item.item_type, unit: item.unit, reorder_level: item.reorder_level, unit_cost: item.unit_cost }, {preserveScroll: true})" class="w-5 h-5 flex items-center justify-center bg-red-100 hover:bg-red-200 text-red-700 rounded text-xs font-bold transition">-</button>
+                                                            </div>
                                                         </div>
                                                     </td>
                                                     <td class="px-6 py-4 text-right font-mono text-gray-600">
                                                         {{ formatCurrency(item.unit_cost) }}
                                                     </td>
                                                     <td class="px-6 py-4 text-center">
-                                                        <span :class="['px-2 py-1 rounded text-[10px] font-bold uppercase border', getStockStatus(item).class]">
-                                                            {{ getStockStatus(item).label }}
+                                                        <span v-if="item.quantity_in_stock === 0" class="px-2 py-1 rounded text-[10px] font-bold uppercase border text-red-700 bg-red-50 border-red-200">
+                                                            Out of Stock
+                                                        </span>
+                                                        <span v-else-if="item.quantity_in_stock <= item.reorder_level" class="px-2 py-1 rounded text-[10px] font-bold uppercase border text-amber-700 bg-amber-50 border-amber-200">
+                                                            Low Stock
+                                                        </span>
+                                                        <span v-else class="px-2 py-1 rounded text-[10px] font-bold uppercase border text-emerald-700 bg-emerald-50 border-emerald-200">
+                                                            In Stock
                                                         </span>
                                                     </td>
                                                     <td class="px-6 py-4 text-center" @click.stop>
@@ -558,6 +580,12 @@ const deleteItem = (id) => {
                 </div>
             </div>
         </div>
+
+        <MedicationProfileModal
+            :show="showProfileModal"
+            :medication="selectedMedicationProfile"
+            @close="showProfileModal = false"
+        />
 
         <Modal :show="showDispenseModal" @close="showDispenseModal = false" maxWidth="md">
             <div class="p-6">

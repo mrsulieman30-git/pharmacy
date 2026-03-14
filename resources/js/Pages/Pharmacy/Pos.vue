@@ -6,6 +6,7 @@ import ServiceSelector from '@/Components/ServiceSelector.vue';
 import OrderCart from '@/Components/OrderCart.vue';
 import ReceiptModal from '@/Components/ReceiptModal.vue';
 import SearchPatient from '@/Components/SearchPatient.vue';
+import MedicationProfileModal from '@/Components/MedicationProfileModal.vue';
 import { ShoppingBagIcon, ArrowLeftIcon, UserCircleIcon, XMarkIcon } from '@heroicons/vue/24/solid';
 
 const page = usePage();
@@ -22,6 +23,14 @@ const splitPayments = ref([
 ]);
 const showReceipt = ref(false);
 const lastSale = ref(null);
+
+const showProfileModal = ref(false);
+const selectedMedicationProfile = ref(null);
+
+const viewMedicationProfile = (medication) => {
+    selectedMedicationProfile.value = medication;
+    showProfileModal.value = true;
+};
 
 const selectPatient = (patient) => {
     selectedPatient.value = patient;
@@ -129,6 +138,12 @@ const submitSale = () => {
     />
     <Head title="Pharmacy POS" />
 
+    <MedicationProfileModal
+        :show="showProfileModal"
+        :medication="selectedMedicationProfile"
+        @close="showProfileModal = false"
+    />
+
     <AuthenticatedLayout>
         <div class="h-[calc(100vh-65px)] flex flex-col bg-slate-50 font-sans">
 
@@ -180,6 +195,7 @@ const submitSale = () => {
                     <ServiceSelector
                         :allowed-categories="['Pharmacy']"
                         @add-to-cart="addToCart"
+                        @view-profile="viewMedicationProfile"
                     />
                 </div>
 
@@ -204,7 +220,7 @@ const submitSale = () => {
                                     <option>Insurance</option>
                                 </select>
                                 <div class="relative flex-1">
-                                    <span class="absolute inset-y-0 left-0 pl-2 flex items-center text-slate-400 text-sm">$</span>
+                                    <span class="absolute inset-y-0 left-0 pl-2 flex items-center text-slate-400 text-sm">{{ $page.props.settings?.currency_symbol || '$' }}</span>
                                     <input type="number" step="0.01" v-model.number="split.amount" class="text-sm border-slate-300 rounded-md py-1 pl-6 w-full text-right font-mono" placeholder="0.00">
                                 </div>
                                 <button v-if="index > 1" @click="splitPayments.splice(index, 1)" class="text-red-500 hover:text-red-700">

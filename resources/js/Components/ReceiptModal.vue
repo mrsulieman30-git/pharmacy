@@ -71,7 +71,7 @@ const printReceipt = () => {
                                                 </div>
                                             </td>
                                             <td class="py-4 text-center font-black text-gray-900 bg-gray-50/50">{{ item.quantity }}</td>
-                                            <td class="py-4 text-right tabular-nums font-mono text-gray-700">${{ item.total }}</td>
+                                            <td class="py-4 text-right tabular-nums font-mono text-gray-700">{{ $page.props.settings?.currency_symbol || '$' }}{{ item.total }}</td>
                                         </tr>
                                     </tbody>
                                 </table>
@@ -80,16 +80,16 @@ const printReceipt = () => {
                                     <div class="space-y-2 mb-4">
                                         <div class="flex justify-between text-sm text-gray-500">
                                             <span>Subtotal</span>
-                                            <span class="tabular-nums">${{ saleData?.subtotal || saleData?.total }}</span>
+                                            <span class="tabular-nums">{{ $page.props.settings?.currency_symbol || '$' }}{{ saleData?.subtotal || saleData?.total }}</span>
                                         </div>
                                         <div v-if="saleData?.discount > 0" class="flex justify-between text-sm text-emerald-600 font-medium">
                                             <span>Discount Applied</span>
-                                            <span class="tabular-nums">-${{ saleData?.discount }}</span>
+                                            <span class="tabular-nums">-{{ $page.props.settings?.currency_symbol || '$' }}{{ saleData?.discount }}</span>
                                         </div>
                                     </div>
                                     <div class="border-t border-gray-200 pt-4 flex justify-between items-center">
                                         <span class="text-lg font-black text-gray-900 uppercase tracking-widest">Total Paid</span>
-                                        <span class="text-2xl font-black text-blue-600 tabular-nums">${{ saleData?.total }}</span>
+                                        <span class="text-2xl font-black text-blue-600 tabular-nums">{{ $page.props.settings?.currency_symbol || '$' }}{{ saleData?.total }}</span>
                                     </div>
                                     <div v-if="saleData?.loyalty_earned > 0" class="mt-4 flex items-center justify-center text-sm font-medium text-emerald-700 bg-emerald-50 py-2 rounded-lg border border-emerald-100 shadow-sm">
                                         <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"></path></svg>

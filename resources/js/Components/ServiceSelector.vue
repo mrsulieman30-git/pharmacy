@@ -19,7 +19,7 @@ const props = defineProps({
     }
 });
 
-const emit = defineEmits(['add-to-cart']);
+const emit = defineEmits(['add-to-cart', 'view-profile']);
 
 const activeTab = ref(props.allowedCategories[0]);
 const searchQuery = ref('');
@@ -115,14 +115,13 @@ const getColor = (category) => {
                 Type to search...
             </div>
 
-            <button
+            <div
                 v-for="item in searchResults"
                 :key="item.id"
-                @click="selectItem(item)"
-                class="w-full text-left p-3 rounded-lg border hover:border-blue-400 transition-colors flex justify-between items-center group bg-white shadow-sm"
+                class="w-full text-left p-3 rounded-lg border hover:border-blue-400 transition-colors flex justify-between items-center group bg-white shadow-sm cursor-pointer"
             >
-                <div>
-                    <div class="font-bold text-slate-700">{{ item.name }}</div>
+                <div class="flex-1" @click="$emit('view-profile', item)">
+                    <div class="font-bold text-slate-700 group-hover:text-blue-600 transition-colors">{{ item.name }}</div>
                     <div class="flex items-center gap-2 mt-1">
                         <span class="text-xs font-mono px-1.5 py-0.5 rounded border bg-slate-50 text-slate-500">{{ item.code }}</span>
                         <span v-if="item.stock !== undefined" class="text-xs font-bold" :class="item.stock > 0 ? 'text-green-600' : 'text-red-500'">
@@ -130,11 +129,11 @@ const getColor = (category) => {
                         </span>
                     </div>
                 </div>
-                <div class="flex items-center gap-3">
-                     <span class="text-sm font-bold text-slate-600">${{ item.price }}</span>
+                <button @click.stop="selectItem(item)" class="flex items-center gap-3 p-2 hover:bg-slate-50 rounded-lg transition-colors">
+                     <span class="text-sm font-bold text-slate-600">{{ $page.props.settings?.currency_symbol || '$' }}{{ item.price }}</span>
                      <PlusIcon class="w-5 h-5 text-slate-300 group-hover:text-blue-500" />
-                </div>
-            </button>
+                </button>
+            </div>
         </div>
     </div>
 </template>

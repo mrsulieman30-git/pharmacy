@@ -25,17 +25,18 @@ class ServiceController extends Controller
     public function searchApi(Request $request)
     {
         // OPTIMIZATION: Select only necessary columns.
-        // We include price just in case other modules need it, but you can remove it if strictly required.
+        // Include new columns (drug_info, image_path, diseases_treated) to populate the profile modals.
         $query = Service::query()
-            ->select('id', 'name', 'code', 'price', 'department', 'category')
+            ->select('id', 'name', 'code', 'price', 'department', 'category', 'is_controlled_substance', 'drug_info', 'image_path', 'diseases_treated')
             ->where('status', 'Active');
 
-        // 1. Search Term (Name or Code)
+        // 1. Search Term (Name, Code, or Disease Treated)
         if ($request->filled('q')) {
             $term = $request->q;
             $query->where(function($q) use ($term) {
                 $q->where('name', 'like', "%{$term}%")
-                  ->orWhere('code', 'like', "%{$term}%");
+                  ->orWhere('code', 'like', "%{$term}%")
+                  ->orWhere('diseases_treated', 'like', "%{$term}%");
             });
         }
 
