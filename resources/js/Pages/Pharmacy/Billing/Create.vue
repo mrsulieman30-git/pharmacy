@@ -26,6 +26,7 @@ const form = useForm({
             service_name: item.service.name,
             requested_qty: item.quantity,
             // Pharmacist Inputs:
+            selected: true,
             inventory_item_id: bestBatch?.id || '',
             quantity: item.quantity,
             price: Number(item.service.price),
@@ -34,8 +35,10 @@ const form = useForm({
     })
 });
 
+const activeItems = computed(() => form.items.filter(item => item.selected));
+
 const subtotal = computed(() => {
-    return form.items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+    return activeItems.value.reduce((sum, item) => sum + (item.price * item.quantity), 0);
 });
 
 const finalTotal = computed(() => {
@@ -44,7 +47,16 @@ const finalTotal = computed(() => {
 
 const submitPayment = () => {
     if(!confirm(`Confirm payment of $${finalTotal.value}?`)) return;
-    form.post(route('pharmacy.billing.store'));
+
+    // Create a copy of the form and only send the selected items to the backend
+    const submissionForm = useForm({
+        order_id: form.order_id,
+        payment_method: form.payment_method,
+        discount: form.discount,
+        items: activeItems.value
+    });
+
+    submissionForm.post(route('pharmacy.billing.store'));
 };
 
 const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(val);
@@ -76,18 +88,30 @@ const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currenc
                         <div class="p-6 space-y-6">
                             <div v-for="(item, index) in form.items" :key="item.order_item_id" class="flex flex-col gap-3 pb-6 border-b last:border-0 last:pb-0">
 
-                                <div class="flex justify-between">
-                                    <div class="font-bold text-lg text-gray-800">{{ item.service_name }}</div>
-                                    <div class="text-sm text-gray-500">Doc Requested: {{ item.requested_qty }}</div>
+                                <div class="flex items-center gap-3">
+                                    <!-- Selection Checkbox -->
+                                    <input
+                                        type="checkbox"
+                                        v-model="item.selected"
+                                        class="w-5 h-5 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500 cursor-pointer"
+                                        :id="`select-${item.order_item_id}`"
+                                    >
+                                    <div class="flex-1 flex justify-between items-center" :class="{ 'opacity-50': !item.selected }">
+                                        <label :for="`select-${item.order_item_id}`" class="font-bold text-lg text-gray-800 cursor-pointer select-none flex items-center">
+                                            {{ item.service_name }}
+                                            <span v-if="!item.selected" class="ml-2 text-xs font-semibold px-2 py-0.5 rounded-full bg-gray-200 text-gray-600 uppercase">Skipped</span>
+                                        </label>
+                                        <div class="text-sm text-gray-500">Doc Requested: {{ item.requested_qty }}</div>
+                                    </div>
                                 </div>
 
-                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4" v-show="item.selected">
                                     <div>
                                         <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Select Batch</label>
                                         <select v-model="item.inventory_item_id" class="w-full border-gray-300 rounded-lg text-sm">
                                             <option value="" disabled>Select Stock...</option>
                                             <option v-for="batch in item.batches" :key="batch.id" :value="batch.id">
-                                                {{ batch.brand || 'Generic' }} (Exp: {{ batch.expiry_date }}) - Stock: {{ batch.quantity_in_stock }}
+                                                {{ item.service_name }} (Exp: {{ batch.expiry_date }}) - Stock: {{ batch.quantity_in_stock }}
                                             </option>
                                         </select>
                                         <div v-if="!item.inventory_item_id" class="text-xs text-red-500 mt-1 flex items-center">
@@ -144,10 +168,13 @@ const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currenc
                             </select>
                         </div>
 
-                        <button @click="submitPayment" :disabled="form.processing || !form.items.every(i => i.inventory_item_id)"
+                        <button @click="submitPayment" :disabled="form.processing || activeItems.length === 0 || !activeItems.every(i => i.inventory_item_id)"
                                 class="w-full py-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-lg shadow-lg flex justify-center items-center disabled:opacity-50 disabled:cursor-not-allowed transition">
                             <BanknotesIcon class="w-6 h-6 mr-2"/> Confirm & Dispense
                         </button>
+                        <div v-if="activeItems.length === 0" class="text-xs text-red-500 text-center mt-3 font-bold">
+                            Select at least one medication to dispense.
+                        </div>
                     </div>
                 </div>
 
