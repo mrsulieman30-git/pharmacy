@@ -1,18 +1,40 @@
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import ServiceSelector from '@/Components/ServiceSelector.vue';
 import OrderCart from '@/Components/OrderCart.vue';
-import ReceiptModal from '@/Components/ReceiptModal.vue'; // New Component
-import { ShoppingBagIcon, ArrowLeftIcon } from '@heroicons/vue/24/solid';
+import ReceiptModal from '@/Components/ReceiptModal.vue';
+import SearchPatient from '@/Components/SearchPatient.vue';
+import { ShoppingBagIcon, ArrowLeftIcon, UserCircleIcon, XMarkIcon } from '@heroicons/vue/24/solid';
 
 const page = usePage();
 const cartItems = ref([]);
 const customerName = ref('');
+const selectedPatient = ref(null);
+const patientId = ref(null);
+const applyLoyalty = ref(false);
+const couponCode = ref('');
 const paymentMethod = ref('Cash');
+const splitPayments = ref([
+    { method: 'Cash', amount: 0 },
+    { method: 'Card', amount: 0 }
+]);
 const showReceipt = ref(false);
 const lastSale = ref(null);
+
+const selectPatient = (patient) => {
+    selectedPatient.value = patient;
+    patientId.value = patient.id;
+    customerName.value = patient.full_name || patient.first_name + ' ' + patient.last_name;
+};
+
+const clearPatient = () => {
+    selectedPatient.value = null;
+    patientId.value = null;
+    customerName.value = '';
+    applyLoyalty.value = false;
+};
 
 const addToCart = (item) => {
     // Check stock if available in item
@@ -39,7 +61,11 @@ const addToCart = (item) => {
 
 const form = useForm({
     customer_name: '',
+    patient_id: null,
+    apply_loyalty: false,
+    coupon_code: '',
     payment_method: 'Cash',
+    split_payments: [],
     cart: []
 });
 
@@ -47,13 +73,17 @@ const submitSale = () => {
     if (cartItems.value.length === 0) return;
 
     form.customer_name = customerName.value || 'Walk-in Customer';
+    form.patient_id = patientId.value;
+    form.apply_loyalty = applyLoyalty.value;
+    form.coupon_code = couponCode.value;
     form.payment_method = paymentMethod.value;
+    form.split_payments = paymentMethod.value === 'Split' ? splitPayments.value : [];
     form.cart = cartItems.value.map(item => ({
         service_id: item.id,
-        name: item.name, // Pass for immediate receipt generation if needed, though backend returns it
+        name: item.name,
         quantity: item.quantity,
         dosage: `${item.dose || ''} ${item.frequency || ''} ${item.duration ? 'x'+item.duration+'days' : ''}`.trim(),
-        instructions: item.instructions || '' // New field
+        instructions: item.instructions || ''
     }));
 
     form.post(route('pharmacy.direct-sale.store'), {
@@ -117,14 +147,29 @@ const submitSale = () => {
                     </div>
                 </div>
 
-                <div class="flex items-center gap-4">
-                    <div class="flex items-center bg-slate-100 rounded-lg p-1">
-                        <input v-model="customerName" placeholder="Guest Name (Optional)" class="bg-transparent border-none text-sm w-48 focus:ring-0">
+                <div class="flex items-center gap-4 relative">
+                    <div v-if="!selectedPatient" class="w-64 relative">
+                        <SearchPatient @selected="selectPatient" placeholder="Search Patient..." />
                     </div>
-                    <select v-model="paymentMethod" class="rounded-lg border-slate-200 text-sm font-bold bg-slate-50">
+                    <div v-else class="flex items-center bg-emerald-50 text-emerald-800 rounded-lg py-1 px-3 border border-emerald-200 shadow-sm relative">
+                        <UserCircleIcon class="w-5 h-5 mr-2 text-emerald-500" />
+                        <span class="text-sm font-bold mr-3">{{ selectedPatient.first_name }} {{ selectedPatient.last_name }}</span>
+                        <div class="text-[10px] bg-emerald-200 text-emerald-800 px-1.5 py-0.5 rounded-full font-bold mr-3" title="Loyalty Points">
+                            ★ {{ selectedPatient.loyalty_points || 0 }}
+                        </div>
+                        <button @click="clearPatient" class="p-1 hover:bg-emerald-200 rounded-full transition"><XMarkIcon class="w-4 h-4" /></button>
+                    </div>
+
+                    <div v-if="!selectedPatient" class="flex items-center bg-slate-100 rounded-lg p-1">
+                        <input v-model="customerName" placeholder="Guest Name" class="bg-transparent border-none text-sm w-32 focus:ring-0">
+                    </div>
+
+                    <select v-model="paymentMethod" class="rounded-lg border-emerald-200 text-sm font-bold bg-emerald-50 text-emerald-800 focus:ring-emerald-500 focus:border-emerald-500">
                         <option>Cash</option>
                         <option>Card</option>
                         <option>Mobile</option>
+                        <option>Insurance</option>
+                        <option>Split</option>
                     </select>
                 </div>
             </div>
@@ -139,7 +184,39 @@ const submitSale = () => {
                 </div>
 
                 <!-- Right: Cart -->
-                <div class="w-full md:w-1/3 p-6 bg-emerald-50/30 flex flex-col shadow-inner">
+                <div class="w-full md:w-1/3 p-6 bg-emerald-50/30 flex flex-col shadow-inner border-l border-emerald-100">
+                    <div class="mb-4 bg-white p-4 rounded-xl shadow-sm border border-emerald-100">
+                        <div class="flex items-center gap-2 mb-3">
+                            <input type="checkbox" id="loyalty" v-model="applyLoyalty" :disabled="!selectedPatient" class="rounded text-emerald-600 focus:ring-emerald-500 disabled:opacity-50">
+                            <label for="loyalty" class="text-sm font-medium text-slate-700" :class="{'opacity-50': !selectedPatient}">Apply Loyalty Points</label>
+                        </div>
+                        <div class="flex items-center gap-2 mb-3">
+                            <input type="text" v-model="couponCode" placeholder="Coupon Code (e.g. HEALTH10)" class="text-sm w-full rounded-lg border-slate-200 focus:ring-emerald-500 focus:border-emerald-500">
+                        </div>
+
+                        <div v-if="paymentMethod === 'Split'" class="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2 mt-2">
+                            <div class="text-xs font-bold text-slate-500 mb-2 uppercase tracking-wide">Split Payment Amounts</div>
+                            <div v-for="(split, index) in splitPayments" :key="index" class="flex items-center gap-2">
+                                <select v-model="split.method" class="text-sm border-slate-300 rounded-md py-1">
+                                    <option>Cash</option>
+                                    <option>Card</option>
+                                    <option>Mobile</option>
+                                    <option>Insurance</option>
+                                </select>
+                                <div class="relative flex-1">
+                                    <span class="absolute inset-y-0 left-0 pl-2 flex items-center text-slate-400 text-sm">$</span>
+                                    <input type="number" step="0.01" v-model.number="split.amount" class="text-sm border-slate-300 rounded-md py-1 pl-6 w-full text-right font-mono" placeholder="0.00">
+                                </div>
+                                <button v-if="index > 1" @click="splitPayments.splice(index, 1)" class="text-red-500 hover:text-red-700">
+                                    <XMarkIcon class="w-4 h-4"/>
+                                </button>
+                            </div>
+                            <button @click="splitPayments.push({method: 'Cash', amount: 0})" class="text-xs font-bold text-blue-600 hover:text-blue-800 mt-2 flex items-center">
+                                + Add Split
+                            </button>
+                        </div>
+                    </div>
+
                     <OrderCart
                         v-model:items="cartItems"
                         @checkout="submitSale"

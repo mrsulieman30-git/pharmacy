@@ -1,11 +1,14 @@
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
+import SecondaryButton from '@/Components/SecondaryButton.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import TextInput from '@/Components/TextInput.vue';
 import InputError from '@/Components/InputError.vue';
+import Modal from '@/Components/Modal.vue';
 import { Head, useForm, Link } from '@inertiajs/vue3';
-import { ExclamationTriangleIcon } from '@heroicons/vue/24/solid';
+import { ExclamationTriangleIcon, ArrowPathIcon } from '@heroicons/vue/24/solid';
+import { ref } from 'vue';
 
 const props = defineProps({
     orderItem: Object,
@@ -21,8 +24,23 @@ const form = useForm({
     verifier_password: '',
 });
 
+const showReturnModal = ref(false);
+const returnForm = useForm({
+    dispensation_id: props.orderItem.dispensation?.id || '',
+    quantity_returned: 1,
+    reason_code: 'Wrong Item',
+    restock: true,
+    notes: ''
+});
+
 const submit = () => {
     form.post(route('pharmacy.dispense.store', props.orderItem.id));
+};
+
+const submitReturn = () => {
+    returnForm.post(route('pharmacy.return.store'), {
+        onSuccess: () => showReturnModal.value = false
+    });
 };
 </script>
 
@@ -31,7 +49,14 @@ const submit = () => {
 
     <AuthenticatedLayout>
         <template #header>
-            <h2 class="font-semibold text-xl text-gray-800 leading-tight">Dispense Medication</h2>
+            <div class="flex justify-between items-center">
+                <h2 class="font-semibold text-xl text-gray-800 leading-tight">Dispense Medication</h2>
+
+                <SecondaryButton v-if="orderItem.status === 'Completed'" @click="showReturnModal = true" class="text-orange-600 border-orange-200 bg-orange-50 hover:bg-orange-100">
+                    <ArrowPathIcon class="w-4 h-4 mr-2" />
+                    Process Return
+                </SecondaryButton>
+            </div>
         </template>
 
         <div class="py-12">
@@ -101,5 +126,53 @@ const submit = () => {
                 </div>
             </div>
         </div>
+
+        <Modal :show="showReturnModal" @close="showReturnModal = false">
+            <div class="p-6">
+                <h2 class="text-lg font-bold text-gray-900 mb-4">Return Medication</h2>
+
+                <form @submit.prevent="submitReturn" class="space-y-4">
+                    <div v-if="orderItem.dispensation">
+                        <InputLabel value="Quantity to Return" />
+                        <TextInput type="number" v-model="returnForm.quantity_returned" class="w-full mt-1" :max="orderItem.dispensation.quantity_dispensed" min="1" required />
+                        <InputError :message="returnForm.errors.quantity_returned" class="mt-1" />
+                        <p class="text-xs text-gray-500 mt-1">Max available to return: {{ orderItem.dispensation.quantity_dispensed }}</p>
+                    </div>
+
+                    <div>
+                        <InputLabel value="Reason Code" />
+                        <select v-model="returnForm.reason_code" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 text-sm">
+                            <option>Wrong Item</option>
+                            <option>Patient Discharge</option>
+                            <option>Expired</option>
+                            <option>Damaged</option>
+                            <option>Refused by Patient</option>
+                        </select>
+                        <InputError :message="returnForm.errors.reason_code" class="mt-1" />
+                    </div>
+
+                    <div>
+                        <InputLabel value="Notes (Optional)" />
+                        <TextInput type="text" v-model="returnForm.notes" class="w-full mt-1" />
+                        <InputError :message="returnForm.errors.notes" class="mt-1" />
+                    </div>
+
+                    <div class="flex items-center mt-4">
+                        <input type="checkbox" id="restock" v-model="returnForm.restock" class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                        <label for="restock" class="ml-2 text-sm text-gray-600">Restock to Inventory</label>
+                    </div>
+
+                    <div class="flex justify-end gap-3 pt-4">
+                        <SecondaryButton @click="showReturnModal = false">Cancel</SecondaryButton>
+                        <PrimaryButton :class="{ 'opacity-50': returnForm.processing }" :disabled="returnForm.processing || !orderItem.dispensation">Confirm Return</PrimaryButton>
+                    </div>
+
+                    <div v-if="!orderItem.dispensation" class="text-red-500 text-sm mt-2">
+                        Dispensation record not found. Cannot process return.
+                    </div>
+                </form>
+            </div>
+        </Modal>
+
     </AuthenticatedLayout>
 </template>

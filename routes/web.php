@@ -222,11 +222,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/billing/create/{orderId}', [PharmacyBillingController::class, 'create'])->name('billing.create');
         Route::post('/billing/pay', [PharmacyBillingController::class, 'store'])->name('billing.store');
         Route::post('/dispense/{orderItemId}', [PharmacyDispensationController::class, 'store'])->name('dispense.store');
+        Route::post('/return', [\App\Http\Controllers\PharmacyReturnController::class, 'store'])->name('return.store');
         Route::get('/batches/{serviceId}', [PharmacyController::class, 'getBatches'])->name('batches');
         Route::post('/direct-sale', [PharmacyController::class, 'storeDirectSale'])->name('direct-sale.store');
         Route::get('/pos', function () {
-            // POS is now handled via a modal in the Pharmacy dashboard.
-            return redirect()->route('pharmacy.index');
+            return Inertia::render('Pharmacy/Pos');
         })->name('pos');
     });
 

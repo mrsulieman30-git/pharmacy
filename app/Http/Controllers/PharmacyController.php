@@ -105,7 +105,10 @@ class PharmacyController extends Controller
     {
         $validated = $request->validate([
             'customer_name' => 'nullable|string',
-            'payment_method' => 'required|string|in:Cash,Card,Mobile Money',
+            'payment_method' => 'required|string|in:Cash,Card,Mobile Money,Insurance,Split',
+            'split_payments' => 'nullable|array', // if payment_method is Split
+            'split_payments.*.method' => 'required_with:split_payments|string',
+            'split_payments.*.amount' => 'required_with:split_payments|numeric',
             'cart' => 'required|array|min:1',
             'cart.*.service_id' => 'required|exists:services,id',
             'cart.*.price' => 'nullable|numeric',
@@ -113,6 +116,9 @@ class PharmacyController extends Controller
             'cart.*.dosage' => 'nullable|string', // Instructions/Indications
             'cart.*.frequency' => 'nullable|integer|min:1',
             'cart.*.duration' => 'nullable|integer|min:1',
+            'apply_loyalty' => 'nullable|boolean',
+            'patient_id' => 'nullable|exists:patients,id',
+            'coupon_code' => 'nullable|string'
         ]);
 
         // Pre-check aggregate availability for each service to avoid mid-transaction failures.
@@ -129,22 +135,29 @@ class PharmacyController extends Controller
             }
         }
 
-        return DB::transaction(function () use ($validated) {
-            $totalAmount = 0;
+        try {
+            return DB::transaction(function () use ($validated) {
+                $totalAmount = 0;
+                $loyaltyDiscount = 0;
+                $patient = null;
 
-            // 1. Create a "Shadow Order" for clinical history (Guest)
+                if (!empty($validated['patient_id'])) {
+                    $patient = \App\Models\Patient::find($validated['patient_id']);
+                }
+
+            // 1. Create a "Shadow Order" for clinical history
             $order = Order::create([
-                'patient_id' => null, // Guest / Walk-in
+                'patient_id' => $validated['patient_id'] ?? null,
                 'clinician_id' => Auth::id(), // Pharmacist records the sale
                 'order_date' => now(),
                 'status' => 'Completed', // Instantly completed
-                'notes' => 'OTC POS Sale: ' . ($validated['customer_name'] ?? 'Guest'),
+                'notes' => 'OTC POS Sale: ' . ($patient ? $patient->full_name : ($validated['customer_name'] ?? 'Guest')),
             ]);
 
             // 2. Create the Bill Header
             $bill = Bill::create([
-                'patient_id' => null,
-                'guest_name' => $validated['customer_name'] ?? 'Walk-in Customer',
+                'patient_id' => $validated['patient_id'] ?? null,
+                'guest_name' => $patient ? $patient->full_name : ($validated['customer_name'] ?? 'Walk-in Customer'),
                 'status' => 'Paid', // Instantly paid
                 'created_by_user_id' => Auth::id()
             ]);
@@ -229,33 +242,84 @@ class PharmacyController extends Controller
                 ];
             }
 
+            // Apply Loyalty points logic
+            if ($patient && ($validated['apply_loyalty'] ?? false) && $patient->loyalty_points > 0) {
+                // 1 point = 0.1 currency unit
+                $maxDiscount = $patient->loyalty_points * 0.1;
+                $loyaltyDiscount = min($maxDiscount, $totalAmount * 0.5); // Max 50% off
+
+                $pointsUsed = intval($loyaltyDiscount / 0.1);
+                $patient->decrement('loyalty_points', $pointsUsed);
+            }
+
+            // Coupon Logic (Placeholder)
+            $couponDiscount = 0;
+            if (!empty($validated['coupon_code'])) {
+                if ($validated['coupon_code'] === 'HEALTH10') {
+                    $couponDiscount = $totalAmount * 0.1;
+                }
+            }
+
+            $finalAmount = max(0, $totalAmount - $loyaltyDiscount - $couponDiscount);
+
             // 4. Finalize Bill Totals
             $bill->update([
                 'total_amount' => $totalAmount,
-                'paid_amount' => $totalAmount,
+                'discount_amount' => $loyaltyDiscount + $couponDiscount,
+                'paid_amount' => $finalAmount,
                 'status' => 'Paid'
             ]);
 
+            // Award points for this purchase
+            if ($patient) {
+                // 1 point for every 10 currency unit spent
+                $pointsEarned = intval($finalAmount / 10);
+                $patient->increment('loyalty_points', $pointsEarned);
+            }
+
             // 5. Record the Payment (Cashiering)
-            Payment::create([
-                'bill_id' => $bill->id,
-                'amount' => $totalAmount,
-                'method' => $validated['payment_method'],
-                'department' => 'Pharmacy',
-                'recorded_by' => Auth::id(),
-                'transaction_ref' => 'POS-' . strtoupper(uniqid())
-            ]);
+            if ($validated['payment_method'] === 'Split' && !empty($validated['split_payments'])) {
+                $splitTotal = array_sum(array_column($validated['split_payments'], 'amount'));
+                if (round($splitTotal, 2) != round($finalAmount, 2)) {
+                    throw new \Exception('Split payments total does not match the final amount.');
+                }
+                foreach ($validated['split_payments'] as $split) {
+                    if ($split['amount'] > 0) {
+                        Payment::create([
+                            'bill_id' => $bill->id,
+                            'amount' => $split['amount'],
+                            'method' => $split['method'],
+                            'department' => 'Pharmacy',
+                            'recorded_by' => Auth::id(),
+                            'transaction_ref' => 'POS-SPLIT-' . strtoupper(uniqid())
+                        ]);
+                    }
+                }
+            } else {
+                Payment::create([
+                    'bill_id' => $bill->id,
+                    'amount' => $finalAmount,
+                    'method' => $validated['payment_method'],
+                    'department' => 'Pharmacy',
+                    'recorded_by' => Auth::id(),
+                    'transaction_ref' => 'POS-' . strtoupper(uniqid())
+                ]);
+            }
 
             $responsePayload = [
                 'message' => 'Sale completed successfully',
                 'receipt' => [
-                    'customer' => $validated['customer_name'] ?? 'Guest',
+                    'customer' => $patient ? $patient->full_name : ($validated['customer_name'] ?? 'Guest'),
+                    'patient_id' => $patient ? $patient->id : null,
                     'date' => now()->format('Y-m-d H:i:s'),
                     'id' => 'POS-' . strtoupper(uniqid()),
                     'department' => 'Pharmacy Department',
                     'items' => $receiptItems,
-                    'total' => $totalAmount,
+                    'subtotal' => $totalAmount,
+                    'discount' => $loyaltyDiscount + $couponDiscount,
+                    'total' => $finalAmount,
                     'method' => $validated['payment_method'],
+                    'loyalty_earned' => $pointsEarned ?? 0,
                 ]
             ];
 
@@ -267,7 +331,10 @@ class PharmacyController extends Controller
 
             // Non-Inertia clients can receive JSON (API or direct AJAX)
             return response()->json($responsePayload, 200);
-        });
+            });
+        } catch (\Exception $e) {
+            return response()->json(['message' => 'Transaction failed: ' . $e->getMessage()], 422);
+        }
     }
 
     /**
