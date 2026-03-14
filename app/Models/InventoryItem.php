@@ -16,6 +16,7 @@ class InventoryItem extends Model
         'unit_cost' => 'decimal:2',
         'quantity_in_stock' => 'integer',
         'reorder_level' => 'integer',
+        'diseases_treated' => 'array',
     ];
 
     // --- Relationships ---

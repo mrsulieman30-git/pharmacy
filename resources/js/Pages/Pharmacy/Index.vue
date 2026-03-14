@@ -19,6 +19,7 @@ const props = defineProps({
     patientQueue: Array,
     stats: Object,
     inventory: Object,
+    billingHistory: Object,
     filters: Object,
     topSelling: Array
 });
@@ -26,9 +27,68 @@ const props = defineProps({
 const page = usePage();
 
 // --- State Management ---
-const activeTab = ref(0); // 0 = Prescription Console, 1 = Inventory Master
+const activeTab = ref(0); // 0 = Prescription Console, 1 = Inventory Master, 2 = Billing History
 const selectedPatientGroup = ref(null);
 const inventorySearch = ref(props.filters.search || '');
+
+// --- Billing History State ---
+const selectedHistoryPatient = ref(null);
+const historySearch = ref('');
+const filteredBillingHistory = computed(() => {
+    if (!props.billingHistory) return {};
+    if (!historySearch.value) return props.billingHistory;
+
+    const search = historySearch.value.toLowerCase();
+    const filtered = {};
+    for (const [patientName, bills] of Object.entries(props.billingHistory)) {
+        if (patientName.toLowerCase().includes(search)) {
+            filtered[patientName] = bills;
+        }
+    }
+    return filtered;
+});
+
+// --- Quick Stock Adjust State ---
+const adjustingStockId = ref(null);
+const adjustmentAmount = ref(1);
+const adjustmentType = ref('add');
+
+const openStockAdjuster = (item, type) => {
+    adjustingStockId.value = item.id;
+    adjustmentType.value = type;
+    adjustmentAmount.value = 1;
+};
+
+const commitStockAdjustment = (item) => {
+    let newQty = item.quantity_in_stock;
+    if (adjustmentType.value === 'add') {
+        newQty += adjustmentAmount.value;
+    } else {
+        newQty -= adjustmentAmount.value;
+        if (newQty < 0) newQty = 0;
+    }
+
+    router.put(route('inventory.update', item.id), {
+        quantity_in_stock: newQty,
+        name: item.name,
+        sku: item.sku,
+        batch_number: item.batch_number,
+        expiry_date: item.expiry_date,
+        item_type: item.item_type,
+        unit: item.unit,
+        reorder_level: item.reorder_level,
+        unit_cost: item.unit_cost
+    }, {
+        preserveScroll: true,
+        onSuccess: () => {
+            adjustingStockId.value = null;
+        }
+    });
+};
+
+const cancelStockAdjustment = () => {
+    adjustingStockId.value = null;
+};
 
 // --- Dispense Modal State (Prescription) ---
 const showDispenseModal = ref(false);
@@ -426,6 +486,11 @@ const deleteItem = (id) => {
                                         <CubeIcon class="w-4 h-4 mr-2"/> Inventory Master
                                     </button>
                                 </Tab>
+                                <Tab as="template" v-slot="{ selected }">
+                                    <button :class="['px-6 py-2.5 text-sm font-bold rounded-lg transition-all outline-none flex items-center', selected ? 'bg-emerald-50 text-emerald-700 shadow-sm ring-1 ring-emerald-200' : 'text-gray-500 hover:bg-gray-50']">
+                                        <ArchiveBoxIcon class="w-4 h-4 mr-2"/> Billing History
+                                    </button>
+                                </Tab>
                             </TabList>
 
                             <TabPanels class="flex-1 overflow-hidden">
@@ -527,12 +592,39 @@ const deleteItem = (id) => {
                                                     </td>
                                                     <td class="px-6 py-4 text-right">
                                                         <div class="flex items-center justify-end gap-2">
-                                                            <div class="font-bold text-base" :class="item.quantity_in_stock <= item.reorder_level ? 'text-red-600' : 'text-gray-900'">
-                                                                {{ item.quantity_in_stock }} <span class="text-xs font-normal text-gray-500">{{ item.unit }}</span>
+                                                            <!-- Normal Stock View -->
+                                                            <div v-if="adjustingStockId !== item.id" class="flex items-center gap-2">
+                                                                <div class="font-bold text-base" :class="item.quantity_in_stock <= item.reorder_level ? 'text-red-600' : 'text-gray-900'">
+                                                                    {{ item.quantity_in_stock }} <span class="text-xs font-normal text-gray-500">{{ item.unit }}</span>
+                                                                </div>
+                                                                <div class="flex flex-col gap-1 opacity-0 group-hover:opacity-100 transition-opacity" @click.stop>
+                                                                    <button @click="openStockAdjuster(item, 'add')" class="w-5 h-5 flex items-center justify-center bg-emerald-100 hover:bg-emerald-200 text-emerald-700 rounded text-xs font-bold transition">+</button>
+                                                                    <button @click="openStockAdjuster(item, 'sub')" class="w-5 h-5 flex items-center justify-center bg-red-100 hover:bg-red-200 text-red-700 rounded text-xs font-bold transition">-</button>
+                                                                </div>
                                                             </div>
-                                                            <div class="flex flex-col gap-1 opacity-0 group-hover:opacity-100 transition-opacity" @click.stop>
-                                                                <button @click="router.put(route('inventory.update', item.id), { quantity_in_stock: item.quantity_in_stock + 1, name: item.name, sku: item.sku, batch_number: item.batch_number, expiry_date: item.expiry_date, item_type: item.item_type, unit: item.unit, reorder_level: item.reorder_level, unit_cost: item.unit_cost }, {preserveScroll: true})" class="w-5 h-5 flex items-center justify-center bg-emerald-100 hover:bg-emerald-200 text-emerald-700 rounded text-xs font-bold transition">+</button>
-                                                                <button @click="item.quantity_in_stock > 0 && router.put(route('inventory.update', item.id), { quantity_in_stock: item.quantity_in_stock - 1, name: item.name, sku: item.sku, batch_number: item.batch_number, expiry_date: item.expiry_date, item_type: item.item_type, unit: item.unit, reorder_level: item.reorder_level, unit_cost: item.unit_cost }, {preserveScroll: true})" class="w-5 h-5 flex items-center justify-center bg-red-100 hover:bg-red-200 text-red-700 rounded text-xs font-bold transition">-</button>
+
+                                                            <!-- Inline Adjuster Widget -->
+                                                            <div v-else class="flex items-center gap-1 bg-white border border-gray-300 shadow-lg rounded-lg p-1 animate-in slide-in-from-right-4 relative z-20" @click.stop>
+                                                                <div class="text-xs font-bold px-1" :class="adjustmentType === 'add' ? 'text-emerald-600' : 'text-red-600'">
+                                                                    {{ adjustmentType === 'add' ? '+' : '-' }}
+                                                                </div>
+
+                                                                <!-- The "Wheel" / Scroller input -->
+                                                                <input
+                                                                    type="number"
+                                                                    v-model.number="adjustmentAmount"
+                                                                    min="1" max="100"
+                                                                    class="w-16 h-8 text-sm font-bold text-center border-none focus:ring-0 bg-gray-50 rounded"
+                                                                    @keyup.enter="commitStockAdjustment(item)"
+                                                                    @keyup.escape="cancelStockAdjustment"
+                                                                />
+
+                                                                <button @click="commitStockAdjustment(item)" class="w-7 h-8 flex items-center justify-center bg-blue-600 hover:bg-blue-700 text-white rounded transition">
+                                                                    <CheckCircleIcon class="w-4 h-4"/>
+                                                                </button>
+                                                                <button @click="cancelStockAdjustment" class="w-7 h-8 flex items-center justify-center bg-gray-100 hover:bg-gray-200 text-gray-600 rounded transition">
+                                                                    &times;
+                                                                </button>
                                                             </div>
                                                         </div>
                                                     </td>
@@ -571,6 +663,83 @@ const deleteItem = (id) => {
                                     </div>
                                     <div class="p-4 border-t border-gray-200 bg-gray-50 flex justify-end">
                                         <span class="text-xs text-gray-500 italic">Showing 15 items per page</span>
+                                    </div>
+                                </TabPanel>
+
+                                <TabPanel class="h-full flex bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden outline-none">
+                                    <!-- Left Side: Patients List -->
+                                    <div class="w-1/3 border-r border-gray-200 flex flex-col bg-gray-50/30">
+                                        <div class="p-4 border-b border-gray-200 relative">
+                                            <MagnifyingGlassIcon class="w-5 h-5 text-gray-400 absolute left-7 top-6"/>
+                                            <input v-model="historySearch" type="text" placeholder="Search Patients..."
+                                                   class="w-full pl-10 border-gray-300 rounded-lg focus:ring-emerald-500 focus:border-emerald-500 shadow-sm text-sm">
+                                        </div>
+                                        <div class="flex-1 overflow-y-auto p-2 space-y-1">
+                                            <div v-for="(bills, patientName) in filteredBillingHistory" :key="patientName"
+                                                 @click="selectedHistoryPatient = { name: patientName, bills: bills }"
+                                                 class="p-3 rounded-lg cursor-pointer transition-colors border"
+                                                 :class="selectedHistoryPatient?.name === patientName ? 'bg-emerald-50 border-emerald-200' : 'bg-white border-transparent hover:border-gray-200'">
+                                                <div class="font-bold text-gray-800 text-sm">{{ patientName }}</div>
+                                                <div class="text-xs text-gray-500 mt-1">{{ bills.length }} Receipt(s)</div>
+                                            </div>
+                                            <div v-if="Object.keys(filteredBillingHistory).length === 0" class="text-center py-10 text-gray-400 text-sm">
+                                                No history found.
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Right Side: Receipts for Selected Patient -->
+                                    <div class="flex-1 flex flex-col bg-white">
+                                        <div v-if="!selectedHistoryPatient" class="flex-1 flex flex-col items-center justify-center text-gray-400">
+                                            <ArchiveBoxIcon class="w-16 h-16 mb-4 text-gray-200"/>
+                                            <p class="text-lg font-medium">Select a patient to view billing history</p>
+                                        </div>
+                                        <div v-else class="flex flex-col h-full">
+                                            <div class="p-5 border-b border-gray-200 bg-gray-50/50 flex justify-between items-center">
+                                                <h2 class="text-xl font-bold text-gray-900">{{ selectedHistoryPatient.name }}'s Receipts</h2>
+                                                <span class="text-xs font-bold text-gray-500 uppercase tracking-wider">{{ selectedHistoryPatient.bills.length }} Record(s)</span>
+                                            </div>
+                                            <div class="flex-1 overflow-y-auto p-6 space-y-6 bg-gray-50">
+                                                <div v-for="bill in selectedHistoryPatient.bills" :key="bill.id" class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                                                    <div class="px-5 py-3 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
+                                                        <div class="flex items-center gap-3">
+                                                            <div class="font-mono text-sm font-bold text-gray-700 bg-white border px-2 py-1 rounded">#{{ bill.id }}</div>
+                                                            <div class="text-xs text-gray-500"><ClockIcon class="w-3 h-3 inline mr-1 text-gray-400"/>{{ bill.date }}</div>
+                                                        </div>
+                                                        <span :class="bill.status === 'Paid' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'" class="px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider">
+                                                            {{ bill.status }}
+                                                        </span>
+                                                    </div>
+                                                    <div class="p-5">
+                                                        <table class="w-full text-left text-sm mb-4">
+                                                            <thead class="text-xs text-gray-400 uppercase border-b border-gray-100">
+                                                                <tr>
+                                                                    <th class="pb-2 font-semibold">Medication</th>
+                                                                    <th class="pb-2 font-semibold text-center w-16">Qty</th>
+                                                                    <th class="pb-2 font-semibold text-right w-24">Total</th>
+                                                                </tr>
+                                                            </thead>
+                                                            <tbody class="divide-y divide-gray-50">
+                                                                <tr v-for="item in bill.items" :key="item.id">
+                                                                    <td class="py-2 text-gray-800 font-medium">{{ item.name }}</td>
+                                                                    <td class="py-2 text-center text-gray-600">{{ item.quantity }}</td>
+                                                                    <td class="py-2 text-right font-mono text-gray-600">{{ formatCurrency(item.total) }}</td>
+                                                                </tr>
+                                                            </tbody>
+                                                        </table>
+                                                        <div class="flex justify-between items-center border-t border-gray-100 pt-4 mt-2">
+                                                            <div class="text-xs text-gray-500">
+                                                                <span v-if="bill.discount_amount > 0" class="text-emerald-600 font-medium mr-3">Discount: -{{ formatCurrency(bill.discount_amount) }}</span>
+                                                            </div>
+                                                            <div class="text-sm">
+                                                                <span class="text-gray-500 mr-2">Paid Amount:</span>
+                                                                <span class="text-lg font-black text-gray-900">{{ formatCurrency(bill.paid_amount) }}</span>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
                                     </div>
                                 </TabPanel>
 

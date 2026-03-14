@@ -87,9 +87,37 @@ class PharmacyController extends Controller
             'expired' => InventoryItem::where('expiry_date', '<', now())->count(),
         ];
 
+        // 4. Billing History (Pharmacy Bills)
+        $billingHistory = Bill::with(['patient', 'items.service'])
+            ->where('department', 'Pharmacy')
+            ->orderBy('created_at', 'desc')
+            ->take(50) // Limit to latest 50 for performance, or paginate
+            ->get()
+            ->map(function ($bill) {
+                return [
+                    'id' => $bill->id,
+                    'patient_name' => $bill->patient ? $bill->patient->full_name : $bill->guest_name,
+                    'patient_id' => $bill->patient_id,
+                    'date' => $bill->created_at->format('Y-m-d H:i:s'),
+                    'total_amount' => $bill->total_amount,
+                    'discount_amount' => $bill->discount_amount,
+                    'paid_amount' => $bill->paid_amount,
+                    'status' => $bill->status,
+                    'items' => $bill->items->map(function ($item) {
+                        return [
+                            'id' => $item->service_id,
+                            'name' => $item->service ? $item->service->name : 'Unknown Item',
+                            'quantity' => $item->quantity,
+                            'total' => $item->total_price,
+                        ];
+                    })
+                ];
+            })->groupBy('patient_name');
+
         return Inertia::render('Pharmacy/Index', [
             'inventory' => $inventory,
             'patientQueue' => $patientQueue,
+            'billingHistory' => $billingHistory,
             'stats' => $stats,
             'topSelling' => $topSelling,
             'filters' => $request->only(['search'])

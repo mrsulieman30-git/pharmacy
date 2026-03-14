@@ -23,11 +23,22 @@ class Service extends Model
 
         // --- Added for Pharmacy ---
         'formulary_status',        // e.g., Formulary, Non-Formulary
-        'is_controlled_substance'  // boolean
+        'is_controlled_substance', // boolean
+        'requires_prescription',
+        'loyalty_points_eligible',
+        'age_restriction',
+        'billing_code',
+        'medication_route',
+        'drug_info',
+        'image_path',
+        'diseases_treated'
     ];
 
     protected $casts = [
         'is_controlled_substance' => 'boolean',
+        'requires_prescription' => 'boolean',
+        'loyalty_points_eligible' => 'boolean',
+        'diseases_treated' => 'array',
         'price' => 'decimal:2',
         'cost' => 'decimal:2',
     ];
