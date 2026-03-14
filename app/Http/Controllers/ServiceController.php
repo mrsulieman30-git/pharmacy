@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Service;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
+use Illuminate\Support\Facades\Schema;
 
 class ServiceController extends Controller
 {
@@ -24,11 +25,20 @@ class ServiceController extends Controller
      */
     public function searchApi(Request $request)
     {
-        // OPTIMIZATION: Select only necessary columns.
-        // Include new columns (drug_info, image_path, diseases_treated) to populate the profile modals.
-        $query = Service::query()
-            ->select('id', 'name', 'code', 'price', 'department', 'category', 'is_controlled_substance', 'drug_info', 'image_path', 'diseases_treated')
-            ->where('status', 'Active');
+        // OPTIMIZATION: Select only necessary columns. Guard against missing columns on older DBs.
+        $select = ['id', 'name', 'code', 'price', 'department', 'category', 'is_controlled_substance'];
+        if (Schema::hasColumn('services', 'drug_info')) $select[] = 'drug_info';
+        if (Schema::hasColumn('services', 'image_path')) $select[] = 'image_path';
+        if (Schema::hasColumn('services', 'diseases_treated')) $select[] = 'diseases_treated';
+
+        $query = Service::query()->select($select);
+
+        // Some installations use `status`, others use `is_active`.
+        if (Schema::hasColumn('services', 'status')) {
+            $query->where('status', 'Active');
+        } elseif (Schema::hasColumn('services', 'is_active')) {
+            $query->where('is_active', 1);
+        }
 
         // 1. Search Term (Name, Code, or Disease Treated)
         if ($request->filled('q')) {
