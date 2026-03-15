@@ -29,4 +29,21 @@ return [
     'split' => 'مقسم',
     'confirm_dispense' => 'تأكيد الصرف',
     'batch_selection' => 'اختيار الدفعة',
+
+    // New keys required by UI
+    'Patient Queue' => 'قائمة انتظار المرضى',
+    'Patients waiting for prescriptions' => 'المرضى الذين ينتظرون الوصفات الطبية',
+    'Prescription Console' => 'وحدة تحكم الوصفات الطبية',
+    'Inventory Master' => 'سجل المخزون الرئيسي',
+    'Billing History' => 'سجل الفواتير',
+    'Out of Stock' => 'نفد من المخزون',
+    'Low Stock' => 'مخزون منخفض',
+    'In Stock' => 'متوفر في المخزون',
+    'Items Dispensed' => 'العناصر المصروفة',
+    "Today's Revenue" => 'إيرادات اليوم',
+    'Low Stock Alerts' => 'تنبيهات انخفاض المخزون',
+    'POS Sale' => 'نقطة البيع (POS)',
+    'Add New Stock' => 'إضافة مخزون جديد',
+    'Total Items' => 'إجمالي العناصر',
+    'Total Value' => 'القيمة الإجمالية',
 ];

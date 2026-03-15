@@ -282,7 +282,14 @@ class LabController extends Controller
                     if ($labTest) {
                         $linkedItems = $labTest->inventoryItems;
                         foreach ($linkedItems as $inventoryItem) {
-                            $qtyUsed = $inventoryItem->pivot->quantity_used;
+                            $qtyUsed = (float)$inventoryItem->pivot->quantity_used;
+
+                            // Adjust quantity if the linked item requires sub-unit calculation.
+                            // i.e. we use 1 Test but the item is a Box containing 25 sub_units (tests)
+                            if ($inventoryItem->sub_units > 1 && $inventoryItem->pivot->unit_used !== $inventoryItem->unit) {
+                                $qtyUsed = $qtyUsed / $inventoryItem->sub_units;
+                            }
+
                             $inventoryItem->decrement('quantity_in_stock', $qtyUsed);
 
                             \App\Models\LabStockTransaction::create([
@@ -290,7 +297,7 @@ class LabController extends Controller
                                 'transaction_type' => 'Consumed (Test: ' . $labTest->name . ')',
                                 'quantity' => -$qtyUsed,
                                 'user_id' => Auth::id(),
-                                'notes' => 'Auto-deducted for Order Item #' . $item->id
+                                'notes' => 'Auto-deducted for Order Item #' . $item->id . ' (' . $inventoryItem->pivot->quantity_used . ' ' . $inventoryItem->pivot->unit_used . ')'
                             ]);
                         }
                     }

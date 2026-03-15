@@ -2,7 +2,7 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import Modal from '@/Components/Modal.vue';
 import { Head, useForm, router } from '@inertiajs/vue3';
-import { ref, computed, watch } from 'vue';
+import { ref, computed } from 'vue';
 import {
     HeartIcon, UserGroupIcon, BeakerIcon,
     PlusIcon, MagnifyingGlassIcon, XMarkIcon,
@@ -28,30 +28,31 @@ const showDonorModal = ref(false);
 const showBagModal = ref(false);
 const showDischargeModal = ref(false);
 const showCrossMatchModal = ref(false);
+const showStickerModal = ref(false);
 
 // Selected Items
 const selectedBag = ref(null);
 const selectedRequest = ref(null);
 const selectedMatchId = ref(null);
+const selectedBagForSticker = ref(null);
+
+const openSticker = (bag) => {
+    selectedBagForSticker.value = bag;
+    showStickerModal.value = true;
+};
+
+const printSticker = () => {
+    window.print();
+};
 
 // Forms
 const donorForm = useForm({
-    name: '', age: '', gender: 'Male', blood_group: 'O+', contact_no: '', last_donation_date: ''
+    name: '', age: '', gender: 'Male', blood_group: 'O+', contact_no: '', last_donation_date: '',
+    weight: '', height: '', medical_history: [], force_register: false
 });
 
 const bagForm = useForm({
     donor_id: '', blood_group: 'O+', volume_ml: 450, collection_date: new Date().toISOString().split('T')[0], expiry_date: '', type: 'Whole Blood'
-});
-
-// If a donor is selected, lock the blood_group to donor's blood_group
-const selectedDonor = computed(() => {
-    return props.donors.find(d => String(d.id) === String(bagForm.donor_id));
-});
-
-watch(() => bagForm.donor_id, (val) => {
-    if (selectedDonor.value) {
-        bagForm.blood_group = selectedDonor.value.blood_group;
-    }
 });
 
 const dischargeForm = useForm({
@@ -61,12 +62,50 @@ const dischargeForm = useForm({
 const bagSelectionForm = useForm({ bag_id: '' });
 const crossMatchForm = useForm({ status: 'Compatible', notes: '' });
 
+const recentDonationWarning = ref('');
+const isFastTrack = ref(false);
+const showFastTrackConfirm = ref(false);
+
+const toggleFastTrack = (e) => {
+    if (e.target.checked) {
+        showFastTrackConfirm.value = true;
+    } else {
+        isFastTrack.value = false;
+        donorForm.weight = '';
+        donorForm.height = '';
+        donorForm.medical_history = [];
+    }
+};
+
+const confirmFastTrack = () => {
+    donorForm.weight = 70; // safe default
+    donorForm.height = 170; // safe default
+    donorForm.medical_history = ['Normal', 'No recent travel', 'No recent illness'];
+    isFastTrack.value = true;
+    showFastTrackConfirm.value = false;
+};
+
 // --- ACTIONS ---
 
 const submitDonor = () => {
     donorForm.post(route('blood-bank.donor.store'), {
-        onSuccess: () => { showDonorModal.value = false; donorForm.reset(); }
+        onError: (errors) => {
+            if (errors.recent_donation_warning) {
+                recentDonationWarning.value = errors.recent_donation_warning;
+            }
+        },
+        onSuccess: () => {
+            showDonorModal.value = false;
+            donorForm.reset();
+            recentDonationWarning.value = '';
+            isFastTrack.value = false;
+        }
     });
+};
+
+const confirmAndSubmitDonor = () => {
+    donorForm.force_register = true;
+    submitDonor();
 };
 
 const submitBag = () => {
@@ -82,14 +121,8 @@ const submitBag = () => {
         payload.donor_id = null;
     }
 
-    // Post and force a reload on success so dashboard props are refreshed
     router.post(route('blood-bank.bag.store'), payload, {
-        onSuccess: () => {
-            showBagModal.value = false;
-            bagForm.reset();
-            // Force Inertia to reload server props so the new bag appears in the dashboard
-            router.reload();
-        }
+        onSuccess: () => { showBagModal.value = false; bagForm.reset(); }
     });
 };
 
@@ -140,16 +173,6 @@ const submitCrossMatch = () => {
 // --- COMPUTED / HELPERS ---
 
 const bloodGroups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
-
-const filteredQuarantine = computed(() => {
-    if (!props.quarantineBags) return [];
-    if (!search.value) return props.quarantineBags;
-    const q = search.value.toLowerCase();
-    return props.quarantineBags.filter(b =>
-        (b.bag_number || '').toLowerCase().includes(q) ||
-        (b.blood_group || '').toLowerCase().includes(q)
-    );
-});
 
 const filteredRequests = computed(() => {
     if(!search.value) return props.transfusionRequests;
@@ -263,26 +286,33 @@ const checkDonorEligibility = (lastDate) => {
                 </div>
             </div>
 
-            <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
-                <h3 class="text-sm font-black text-gray-800 uppercase tracking-widest mb-4 flex items-center">
-                    <BeakerIcon class="w-5 h-5 mr-2 text-blue-500"/> Virtual Blood Fridge
+            <div class="bg-slate-100 p-6 rounded-2xl border-4 border-slate-300 shadow-inner relative overflow-hidden">
+                <div class="absolute inset-0 pointer-events-none border-b-8 border-slate-400 rounded-xl"></div>
+                <h3 class="text-xs font-black text-slate-500 uppercase tracking-widest mb-4 flex items-center absolute top-2 left-4 bg-slate-100 px-2 z-10">
+                    <ArchiveBoxIcon class="w-4 h-4 mr-2 text-indigo-600"/> Virtual Fridge
                 </h3>
-                <div class="grid grid-cols-4 md:grid-cols-8 gap-3">
-                    <div v-for="group in bloodGroups" :key="group"
-                         class="flex flex-col items-center justify-center p-3 rounded-xl border-2 transition-all"
-                         :class="[
-                             props.virtualFridge[group] >= 5 ? 'border-green-200 bg-green-50' :
-                             props.virtualFridge[group] >= 2 ? 'border-blue-200 bg-blue-50' :
-                             'border-red-300 bg-red-50 shadow-[0_0_15px_rgba(239,68,68,0.2)]'
-                         ]">
-                        <span class="text-lg font-black tracking-tighter"
-                              :class="props.virtualFridge[group] < 2 ? 'text-red-700' : 'text-gray-800'">
-                            {{ group }}
-                        </span>
-                        <span class="text-2xl font-black mt-1" :class="props.virtualFridge[group] < 2 ? 'text-red-600' : 'text-gray-900'">
-                            {{ props.virtualFridge[group] || 0 }}
-                        </span>
-                        <span class="text-[10px] uppercase font-bold text-gray-500 tracking-wider">Bags</span>
+                <div class="grid grid-cols-4 md:grid-cols-8 gap-4 mt-6">
+                    <div v-for="group in bloodGroups" :key="group" class="relative flex flex-col items-center justify-end h-32 group border-b-4 border-slate-300 pb-2">
+
+                        <!-- SVG Blood Bag Representation -->
+                        <div class="relative w-14 h-20 transition-transform transform group-hover:-translate-y-2 drop-shadow-md" :class="{'opacity-30 grayscale': (props.virtualFridge[group] || 0) === 0}">
+                            <svg viewBox="0 0 100 120" class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
+                                <path d="M30 10 L70 10 C80 10 90 20 90 30 L90 90 C90 105 80 115 50 115 C20 115 10 105 10 90 L10 30 C10 20 20 10 30 10 Z" fill="#fee2e2" stroke="#dc2626" stroke-width="4"/>
+                                <path d="M35 15 L65 15" stroke="#991b1b" stroke-width="6" stroke-linecap="round"/>
+                                <!-- Liquid Level inside bag -->
+                                <path d="M14 60 L86 60 L86 90 C86 100 75 110 50 110 C25 110 14 100 14 90 Z" fill="#dc2626"/>
+                                <!-- Blood Group Text in Bag -->
+                                <text x="50" y="45" font-family="sans-serif" font-weight="900" font-size="24" fill="#b91c1c" text-anchor="middle">{{ group }}</text>
+                            </svg>
+                            <!-- Badge for count -->
+                            <div v-if="(props.virtualFridge[group] || 0) > 0" class="absolute -top-2 -right-2 bg-slate-900 text-white w-6 h-6 rounded-full flex items-center justify-center text-xs font-black ring-2 ring-white shadow-lg z-10">
+                                {{ props.virtualFridge[group] }}
+                            </div>
+                        </div>
+
+                        <!-- Status Label -->
+                        <span v-if="(props.virtualFridge[group] || 0) < 2" class="absolute bottom-0 text-[9px] uppercase font-black tracking-widest bg-white px-1.5 py-0.5 rounded shadow text-red-600 border border-red-200 z-10 translate-y-1/2">Low</span>
+                        <span v-else class="absolute bottom-0 text-[9px] uppercase font-black tracking-widest bg-white px-1.5 py-0.5 rounded shadow text-emerald-600 border border-emerald-200 z-10 translate-y-1/2">Healthy</span>
                     </div>
                 </div>
             </div>
@@ -293,7 +323,6 @@ const checkDonorEligibility = (lastDate) => {
                     <div class="flex space-x-1 p-1 bg-gray-200/50 rounded-lg">
                         <button @click="activeTab='requests'" :class="activeTab==='requests' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'" class="px-4 py-2 rounded-md text-sm font-bold transition-all">Transfusion Requests</button>
                         <button @click="activeTab='inventory'" :class="activeTab==='inventory' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'" class="px-4 py-2 rounded-md text-sm font-bold transition-all">Detailed Inventory</button>
-                        <button @click="activeTab='quarantine'" :class="activeTab==='quarantine' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'" class="px-4 py-2 rounded-md text-sm font-bold transition-all">Quarantine</button>
                         <button @click="activeTab='donors'" :class="activeTab==='donors' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'" class="px-4 py-2 rounded-md text-sm font-bold transition-all">Donor Registry</button>
                     </div>
                     <div class="relative w-full sm:w-72 pr-2">
@@ -372,44 +401,6 @@ const checkDonorEligibility = (lastDate) => {
                     </table>
                 </div>
 
-                <div v-if="activeTab === 'quarantine'" class="overflow-x-auto">
-                    <table class="w-full text-sm text-left">
-                        <thead class="bg-white text-xs text-gray-400 uppercase tracking-widest border-b">
-                            <tr>
-                                <th class="px-6 py-4 font-bold">Bag Tracking #</th>
-                                <th class="px-6 py-4 font-bold">Blood Group</th>
-                                <th class="px-6 py-4 font-bold">Received At</th>
-                                <th class="px-6 py-4 font-bold">Screening</th>
-                                <th class="px-6 py-4 font-bold text-right">Action</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-gray-100">
-                            <tr v-for="bag in filteredQuarantine" :key="bag.id" class="hover:bg-slate-50 transition-colors">
-                                <td class="px-6 py-4 font-mono font-black text-gray-700 text-base">{{ bag.bag_number }}</td>
-                                <td class="px-6 py-4"><span class="bg-red-600 shadow-sm text-white font-black px-2.5 py-1 rounded text-sm tracking-widest">{{ bag.blood_group }}</span></td>
-                                <td class="px-6 py-4">{{ bag.collected_at ? new Date(bag.collected_at).toLocaleDateString() : 'N/A' }}<div class="text-[10px] text-gray-400">Received: {{ bag.created_at ? new Date(bag.created_at).toLocaleString() : 'N/A' }}</div></td>
-                                <td class="px-6 py-4">
-                                    <div v-if="bag.is_screened && bag.is_safe" class="text-green-700 font-bold text-xs flex items-center w-max">
-                                        <ShieldCheckIcon class="w-5 h-5 mr-1 text-green-500"/> Verified Safe
-                                    </div>
-                                    <div v-else-if="bag.is_screened && !bag.is_safe" class="text-red-700 font-bold text-xs flex items-center bg-red-50 p-1.5 rounded border border-red-200 w-max">
-                                        <ExclamationTriangleIcon class="w-4 h-4 mr-1"/> Unsafe
-                                    </div>
-                                    <div v-else class="text-orange-500 font-bold text-xs italic flex items-center w-max">
-                                        <ArrowPathIcon class="w-4 h-4 mr-1 animate-spin"/> Awaiting Screen
-                                    </div>
-                                </td>
-                                <td class="px-6 py-4 text-right">
-                                    <button @click="openDischarge(bag)" class="text-xs font-bold text-gray-700 bg-white border border-gray-300 shadow-sm px-3 py-1.5 rounded hover:bg-gray-50 transition">Discharge / Discard</button>
-                                </td>
-                            </tr>
-                            <tr v-if="filteredQuarantine.length === 0">
-                                <td colspan="5" class="px-6 py-12 text-center text-gray-400 font-medium">No quarantine bags found.</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-
                 <div v-if="activeTab === 'inventory'" class="overflow-x-auto">
                     <table class="w-full text-sm text-left">
                         <thead class="bg-white text-xs text-gray-400 uppercase tracking-widest border-b">
@@ -422,8 +413,11 @@ const checkDonorEligibility = (lastDate) => {
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100">
-                            <tr v-for="bag in filteredBags" :key="bag.id" class="hover:bg-slate-50 transition-colors">
-                                <td class="px-6 py-4 font-mono font-black text-gray-700 text-base">{{ bag.bag_number }}</td>
+                            <tr v-for="bag in filteredBags" :key="bag.id" class="hover:bg-slate-50 transition-colors cursor-pointer" @click="openSticker(bag)">
+                                <td class="px-6 py-4 font-mono font-black text-gray-700 text-base flex items-center">
+                                    {{ bag.bag_number }}
+                                    <span class="ml-2 text-[10px] text-gray-400 font-bold uppercase underline">Print Sticker</span>
+                                </td>
                                 <td class="px-6 py-4"><span class="bg-red-600 shadow-sm text-white font-black px-2.5 py-1 rounded text-sm tracking-widest">{{ bag.blood_group }}</span></td>
                                 <td class="px-6 py-4">
                                     <div class="font-bold flex items-center" :class="daysUntilExpiry(bag.expires_at) <= 5 ? 'text-red-600' : 'text-gray-800'">
@@ -496,49 +490,103 @@ const checkDonorEligibility = (lastDate) => {
             </div>
         </div>
 
-        <Modal :show="showDonorModal" @close="showDonorModal=false" maxWidth="md">
+        <Modal :show="showDonorModal" @close="showDonorModal=false" maxWidth="2xl">
             <div class="p-6">
-                <h3 class="text-xl font-black mb-6 text-gray-900 flex items-center">
-                    <UserGroupIcon class="w-6 h-6 mr-2 text-red-600"/> Register New Donor
-                </h3>
-                <div class="space-y-4">
-                    <div>
-                        <label class="text-xs font-black text-gray-500 uppercase tracking-widest">Full Name</label>
-                        <input v-model="donorForm.name" class="mt-1 w-full rounded-lg border-gray-300 focus:border-red-500 focus:ring-red-500 font-medium">
-                    </div>
-                    <div class="grid grid-cols-2 gap-4">
-                        <div>
-                            <label class="text-xs font-black text-gray-500 uppercase tracking-widest">Age</label>
-                            <input type="number" v-model="donorForm.age" class="mt-1 w-full rounded-lg border-gray-300 focus:border-red-500 focus:ring-red-500 font-medium">
-                        </div>
-                        <div>
-                            <label class="text-xs font-black text-gray-500 uppercase tracking-widest">Gender</label>
-                            <select v-model="donorForm.gender" class="mt-1 w-full rounded-lg border-gray-300 focus:border-red-500 focus:ring-red-500 font-medium">
-                                <option>Male</option><option>Female</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="grid grid-cols-2 gap-4">
-                        <div>
-                            <label class="text-xs font-black text-red-600 uppercase tracking-widest">Blood Group</label>
-                            <select v-model="donorForm.blood_group" class="mt-1 w-full rounded-lg border-red-300 bg-red-50 text-red-900 font-black focus:border-red-500 focus:ring-red-500">
-                                <option v-for="g in bloodGroups" :key="g">{{ g }}</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label class="text-xs font-black text-gray-500 uppercase tracking-widest">Phone Contact</label>
-                            <input v-model="donorForm.contact_no" class="mt-1 w-full rounded-lg border-gray-300 focus:border-red-500 focus:ring-red-500 font-medium">
-                        </div>
-                    </div>
-                    <div class="bg-gray-50 p-3 rounded-lg border border-gray-200">
-                        <label class="text-xs font-black text-gray-500 uppercase tracking-widest">Last Donation Date (If known)</label>
-                        <input type="date" v-model="donorForm.last_donation_date" class="mt-1 w-full rounded-lg border-gray-300 text-sm font-bold focus:border-red-500 focus:ring-red-500">
-                        <p class="text-[10px] text-gray-500 mt-1">*System enforces 60-day recovery rule.</p>
+                <div class="flex justify-between items-center mb-6">
+                    <h3 class="text-xl font-black text-gray-900 flex items-center">
+                        <UserGroupIcon class="w-6 h-6 mr-2 text-red-600"/> Donor Registration Portal
+                    </h3>
+                    <div class="flex items-center bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-lg shadow-sm">
+                        <input type="checkbox" id="fast-track" @change="toggleFastTrack" :checked="isFastTrack" class="w-4 h-4 text-emerald-600 rounded border-emerald-300 focus:ring-emerald-500">
+                        <label for="fast-track" class="ml-2 text-sm font-bold cursor-pointer">Fast-Track Clinical Check (Healthy)</label>
                     </div>
                 </div>
+
+                <div v-if="recentDonationWarning" class="mb-6 bg-orange-50 border-l-4 border-orange-500 p-4 rounded-r-lg shadow-sm">
+                    <div class="flex">
+                        <div class="flex-shrink-0"><ExclamationTriangleIcon class="h-5 w-5 text-orange-400" /></div>
+                        <div class="ml-3">
+                            <h3 class="text-sm font-bold text-orange-800">Recent Donation Detected</h3>
+                            <div class="mt-2 text-sm text-orange-700"><p>{{ recentDonationWarning }}</p></div>
+                            <div class="mt-4">
+                                <div class="-mx-2 -my-1.5 flex">
+                                    <button type="button" @click="confirmAndSubmitDonor" class="rounded-md bg-orange-100 px-3 py-2 text-sm font-bold text-orange-800 hover:bg-orange-200 focus:outline-none focus:ring-2 focus:ring-orange-600 focus:ring-offset-2 focus:ring-offset-orange-50 transition">Force Register</button>
+                                    <button type="button" @click="recentDonationWarning=''" class="ml-3 rounded-md bg-white px-3 py-2 text-sm font-bold text-gray-700 shadow-sm border hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition">Cancel</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div class="space-y-4">
+                        <h4 class="font-bold text-gray-700 border-b pb-2">Basic Info</h4>
+                        <div>
+                            <label class="text-xs font-black text-gray-500 uppercase tracking-widest">Full Name</label>
+                            <input v-model="donorForm.name" class="mt-1 w-full rounded-lg border-gray-300 focus:border-red-500 focus:ring-red-500 font-medium">
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="text-xs font-black text-gray-500 uppercase tracking-widest">Age</label>
+                                <input type="number" v-model="donorForm.age" class="mt-1 w-full rounded-lg border-gray-300 focus:border-red-500 focus:ring-red-500 font-medium">
+                            </div>
+                            <div>
+                                <label class="text-xs font-black text-gray-500 uppercase tracking-widest">Gender</label>
+                                <select v-model="donorForm.gender" class="mt-1 w-full rounded-lg border-gray-300 focus:border-red-500 focus:ring-red-500 font-medium">
+                                    <option>Male</option><option>Female</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="text-xs font-black text-red-600 uppercase tracking-widest">Blood Group</label>
+                                <select v-model="donorForm.blood_group" class="mt-1 w-full rounded-lg border-red-300 bg-red-50 text-red-900 font-black focus:border-red-500 focus:ring-red-500">
+                                    <option v-for="g in bloodGroups" :key="g">{{ g }}</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="text-xs font-black text-gray-500 uppercase tracking-widest">Phone Contact</label>
+                                <input v-model="donorForm.contact_no" class="mt-1 w-full rounded-lg border-gray-300 focus:border-red-500 focus:ring-red-500 font-medium">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="space-y-4">
+                        <h4 class="font-bold text-gray-700 border-b pb-2">Clinical Check</h4>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="text-xs font-black text-gray-500 uppercase tracking-widest">Weight (kg)</label>
+                                <input type="number" v-model="donorForm.weight" class="mt-1 w-full rounded-lg border-gray-300 focus:border-red-500 focus:ring-red-500 font-medium" :disabled="isFastTrack">
+                            </div>
+                            <div>
+                                <label class="text-xs font-black text-gray-500 uppercase tracking-widest">Height (cm)</label>
+                                <input type="number" v-model="donorForm.height" class="mt-1 w-full rounded-lg border-gray-300 focus:border-red-500 focus:ring-red-500 font-medium" :disabled="isFastTrack">
+                            </div>
+                        </div>
+                        <div class="bg-gray-50 p-3 rounded-lg border border-gray-200">
+                            <label class="text-xs font-black text-gray-500 uppercase tracking-widest">Last Donation Date (If known)</label>
+                            <input type="date" v-model="donorForm.last_donation_date" class="mt-1 w-full rounded-lg border-gray-300 text-sm font-bold focus:border-red-500 focus:ring-red-500">
+                            <div v-if="donorForm.errors.last_donation_date" class="text-xs text-red-600 mt-1 font-bold">{{ donorForm.errors.last_donation_date }}</div>
+                            <p class="text-[10px] text-gray-500 mt-1">*System enforces donation recovery rules.</p>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="mt-8 flex justify-end gap-3 pt-4 border-t border-gray-100">
                     <button @click="showDonorModal=false" class="px-5 py-2.5 text-sm font-bold text-gray-600 hover:bg-gray-100 rounded-lg transition">Cancel</button>
-                    <button @click="submitDonor" :disabled="donorForm.processing" class="px-6 py-2.5 bg-gray-900 hover:bg-black text-white text-sm rounded-lg font-bold shadow-md transition disabled:opacity-50">Register Donor</button>
+                    <button @click="submitDonor" :disabled="donorForm.processing || recentDonationWarning !== ''" class="px-6 py-2.5 bg-gray-900 hover:bg-black text-white text-sm rounded-lg font-bold shadow-md transition disabled:opacity-50">Register Donor</button>
+                </div>
+            </div>
+        </Modal>
+
+        <Modal :show="showFastTrackConfirm" @close="showFastTrackConfirm=false" maxWidth="sm">
+            <div class="p-6 text-center">
+                <ShieldCheckIcon class="w-16 h-16 text-emerald-500 mx-auto mb-4" />
+                <h3 class="text-lg font-black text-gray-900 mb-2">Confirm Fast-Track?</h3>
+                <p class="text-sm text-gray-600 mb-6">This will automatically fill the clinical check with normal values, indicating the donor is healthy and approved by the doctor.</p>
+                <div class="flex justify-center gap-3">
+                    <button @click="isFastTrack=false; showFastTrackConfirm=false" class="px-4 py-2 border border-gray-300 rounded-lg text-sm font-bold text-gray-700 hover:bg-gray-50">Cancel</button>
+                    <button @click="confirmFastTrack" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-bold shadow">Confirm Normal</button>
                 </div>
             </div>
         </Modal>
@@ -559,9 +607,8 @@ const checkDonorEligibility = (lastDate) => {
                     <div class="grid grid-cols-2 gap-4">
                         <div>
                             <label class="text-xs font-black text-red-600 uppercase tracking-widest">Blood Group</label>
-                            <select v-model="bagForm.blood_group" :disabled="!!bagForm.donor_id" class="mt-1 w-full rounded-lg border-red-300 bg-red-50 text-red-900 font-black focus:border-red-500 focus:ring-red-500">
-                                <option v-if="selectedDonor" :value="selectedDonor.blood_group">{{ selectedDonor.blood_group }}</option>
-                                <option v-else v-for="g in bloodGroups" :key="g" :value="g">{{ g }}</option>
+                            <select v-model="bagForm.blood_group" class="mt-1 w-full rounded-lg border-red-300 bg-red-50 text-red-900 font-black focus:border-red-500 focus:ring-red-500">
+                                <option v-for="g in bloodGroups" :key="g">{{ g }}</option>
                             </select>
                         </div>
                         <div>
@@ -582,9 +629,55 @@ const checkDonorEligibility = (lastDate) => {
                         </div>
                     </div>
                 </div>
-                <div class="mt-8 flex justify-end gap-3 pt-4 border-t border-gray-100">
+                <div class="mt-8 flex justify-between gap-3 pt-4 border-t border-gray-100">
                     <button @click="showBagModal=false" class="px-5 py-2.5 text-sm font-bold text-gray-600 hover:bg-gray-100 rounded-lg transition">Cancel</button>
                     <button @click="submitBag" :disabled="bagForm.processing" class="px-6 py-2.5 bg-red-600 hover:bg-red-700 text-white shadow-lg shadow-red-500/30 text-sm rounded-lg font-bold transition disabled:opacity-50">Generate Tracking & Save</button>
+                </div>
+            </div>
+        </Modal>
+
+        <!-- Sticker Print Modal -->
+        <Modal :show="showStickerModal" @close="showStickerModal=false" maxWidth="sm">
+            <div class="p-6">
+                <div id="print-sticker-area" class="w-80 h-48 border-2 border-black rounded-xl p-4 bg-white mx-auto shadow-sm flex flex-col justify-between">
+                    <div class="flex justify-between items-start border-b-2 border-black pb-2 mb-2">
+                        <div>
+                            <h2 class="text-xs font-black uppercase tracking-widest">Blood Component</h2>
+                            <p class="text-[10px] font-bold">{{ selectedBagForSticker?.component_type || 'Whole Blood' }}</p>
+                        </div>
+                        <div class="text-right">
+                            <h1 class="text-3xl font-black font-sans leading-none">{{ selectedBagForSticker?.blood_group }}</h1>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 text-[10px] font-bold uppercase mb-2">
+                        <div>
+                            <p class="text-gray-500">Collection Date</p>
+                            <p>{{ selectedBagForSticker?.collected_at }}</p>
+                        </div>
+                        <div class="text-right">
+                            <p class="text-gray-500">Expiry Date</p>
+                            <p>{{ selectedBagForSticker?.expires_at }}</p>
+                        </div>
+                        <div>
+                            <p class="text-gray-500">Volume</p>
+                            <p>{{ selectedBagForSticker?.volume_ml }} ml</p>
+                        </div>
+                        <div class="text-right">
+                            <p class="text-gray-500">Donor ID</p>
+                            <p>{{ selectedBagForSticker?.donor_id || 'Ext' }}</p>
+                        </div>
+                    </div>
+                    <div class="mt-auto text-center border-t-2 border-black pt-2 flex flex-col items-center">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="180" height="24" viewBox="0 0 100 50" preserveAspectRatio="none"><path d="M0,0H2V50H0z M4,0H5V50H4z M8,0H9V50H8z M11,0H13V50H11z M15,0H18V50H15z M21,0H22V50H21z M24,0H26V50H24z M28,0H29V50H28z M31,0H34V50H31z M36,0H37V50H36z M40,0H41V50H40z M43,0H45V50H43z M47,0H49V50H47z M52,0H54V50H52z M56,0H58V50H56z M61,0H62V50H61z M65,0H68V50H65z M71,0H72V50H71z M75,0H77V50H75z M80,0H81V50H80z M84,0H86V50H84z M89,0H90V50H89z M93,0H95V50H93z M98,0H100V50H98z" fill="#000"/></svg>
+                        <p class="text-[10px] font-mono tracking-widest mt-1 font-black">{{ selectedBagForSticker?.bag_number }}</p>
+                    </div>
+                </div>
+                <div class="mt-6 flex justify-between items-center print:hidden">
+                    <p class="text-xs text-gray-500">Preview of Blood Bag Sticker</p>
+                    <div class="flex gap-2">
+                        <button @click="showStickerModal=false" class="px-4 py-2 border rounded-lg text-sm font-bold text-gray-700 hover:bg-gray-50">Close</button>
+                        <button @click="printSticker" class="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-bold hover:bg-indigo-700 shadow">Print Sticker</button>
+                    </div>
                 </div>
             </div>
         </Modal>

@@ -43,11 +43,6 @@ class BloodBankController extends Controller
             ->orderBy('expires_at', 'asc')
             ->get();
 
-        // 3b. Quarantine list (awaiting screening)
-        $quarantine = BloodBag::where('status', 'Quarantine')
-            ->orderBy('created_at', 'desc')
-            ->get();
-
         // 4. Virtual Fridge Grouping (Matrix Data)
         $inventorySummary = BloodBag::where('status', 'Available')
             ->where('is_safe', true)
@@ -71,7 +66,6 @@ class BloodBankController extends Controller
 
         return Inertia::render('BloodBank/Index', [
             'bloodBags' => $inventory,
-            'quarantineBags' => $quarantine,
             'virtualFridge' => $virtualFridge,
             'donors' => $donors,
             'transfusionRequests' => $transfusionRequests,
@@ -109,13 +103,24 @@ class BloodBankController extends Controller
             'blood_group' => 'required|in:A+,A-,B+,B-,AB+,AB-,O+,O-',
             'contact_no' => 'required|string|max:20',
             'last_donation_date' => 'nullable|date',
+            'weight' => 'nullable|numeric|min:50', // Minimum 50kg for donation
+            'height' => 'nullable|numeric',
+            'medical_history' => 'nullable|array', // e.g., ["Normal", "No recent travel"]
+            'force_register' => 'nullable|boolean' // Flag from frontend if they acknowledged the warning
         ]);
 
-        // 1. Check Donation Interval (2 Months Rule)
+        // 1. Check Donation Interval Rule (< 1 month = Block, 1-3 months = Warn)
         if (!empty($validated['last_donation_date'])) {
-            $months = Carbon::parse($validated['last_donation_date'])->diffInMonths(now());
-            if ($months < 2) {
-                return back()->with('error', "Donor ineligible. Last donation was only $months months ago (Minimum 2 months required).");
+            $daysSinceDonation = Carbon::parse($validated['last_donation_date'])->diffInDays(now());
+            $monthsSinceDonation = $daysSinceDonation / 30.44;
+
+            if ($monthsSinceDonation < 1) {
+                return back()->withErrors(['last_donation_date' => "Donor is blocked. Last donation was less than 1 month ago ({$daysSinceDonation} days)."]);
+            }
+
+            if ($monthsSinceDonation >= 1 && $monthsSinceDonation < 3 && empty($validated['force_register'])) {
+                // Return a specific response that the frontend can catch to show the "Are you sure?" modal
+                return back()->withErrors(['recent_donation_warning' => "This donor donated recently ({$daysSinceDonation} days ago). Do you still want to proceed?"]);
             }
         }
 
@@ -140,7 +145,10 @@ class BloodBankController extends Controller
             'contact_no' => $validated['contact_no'],
             'last_donation_date' => $validated['last_donation_date'],
             'linked_patient_id' => $linkedId,
-            'status' => 'Eligible'
+            'status' => 'Eligible',
+            'weight' => $validated['weight'] ?? null,
+            'height' => $validated['height'] ?? null,
+            'medical_history' => !empty($validated['medical_history']) ? json_encode($validated['medical_history']) : null,
         ]);
 
         return back()->with('success', $statusMessage);
@@ -175,23 +183,14 @@ class BloodBankController extends Controller
             'storage_location' => 'Main Fridge'
         ]);
 
-        // AUTO-SCREENING: If donor is linked to a patient, check recent lab results.
-        // Otherwise, mark bag as screened and available immediately so dashboard reflects incoming stock.
+        // AUTO-SCREENING: Check Lab Results if Donor is linked to a Patient
         $donor = BloodDonor::find($validated['donor_id']);
 
         if ($donor && $donor->linked_patient_id) {
             $this->runAutoScreening($bag, $donor->linked_patient_id);
-            return back()->with('success', 'Blood Bag added to Quarantine. Safety screening initiated.');
         }
 
-        // No linked patient found — treat as externally-validated (UI entry) and make available.
-        $bag->update([
-            'status' => 'Available',
-            'is_screened' => true,
-            'is_safe' => true
-        ]);
-
-        return back()->with('success', 'Blood Bag received and added to inventory.');
+        return back()->with('success', 'Blood Bag added to Quarantine. Safety screening initiated.');
     }
 
     /**
@@ -238,11 +237,14 @@ class BloodBankController extends Controller
             ]);
         } else {
             // If results exist but are clean
+            // Per user request: DO NOT auto-verify. Must be manually verified by screening staff.
+            // We just note that automated preliminary checks passed.
             if ($results->count() > 0) {
                 $bag->update([
-                    'is_screened' => true,
-                    'is_safe' => true,
-                    'status' => 'Available'
+                    'is_screened' => false,
+                    'is_safe' => false,
+                    'status' => 'Quarantine',
+                    'remarks' => 'Preliminary Auto-Screening: Clean. Awaiting manual verification.'
                 ]);
             }
         }
@@ -281,6 +283,33 @@ class BloodBankController extends Controller
     /**
      * 2. Lab Tech assigns a Bag to a Request.
      */
+    /**
+     * Helper to check blood group compatibility (RBC/Whole Blood logic).
+     */
+    private function isBloodCompatible($donorGroup, $recipientGroup)
+    {
+        $compatibilityMatrix = [
+            'O-'  => ['O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'], // Universal donor
+            'O+'  => ['O+', 'A+', 'B+', 'AB+'],
+            'A-'  => ['A-', 'A+', 'AB-', 'AB+'],
+            'A+'  => ['A+', 'AB+'],
+            'B-'  => ['B-', 'B+', 'AB-', 'AB+'],
+            'B+'  => ['B+', 'AB+'],
+            'AB-' => ['AB-', 'AB+'],
+            'AB+' => ['AB+'] // Universal recipient, but only gives to AB+
+        ];
+
+        // If not strictly defined, fail safe
+        if (!isset($compatibilityMatrix[$donorGroup])) {
+            return false;
+        }
+
+        return in_array($recipientGroup, $compatibilityMatrix[$donorGroup]);
+    }
+
+    /**
+     * 2. Lab Tech assigns a Bag to a Request.
+     */
     public function assignBag(Request $request, $requestId)
     {
         $request->validate(['bag_id' => 'required|exists:blood_bags,id']);
@@ -288,12 +317,12 @@ class BloodBankController extends Controller
         $bag = BloodBag::find($request->bag_id);
         $req = BloodTransfusionRequest::findOrFail($requestId);
 
-        // Basic Compatibility Check (Can be overridden by tech if needed, but warns)
-        // Rule: O- is universal donor for RBCs. AB+ is universal recipient.
-        // For simplicity here, we check direct match or O-
-        if ($req->blood_group_requested !== 'Any' && $req->blood_group_requested !== $bag->blood_group && $bag->blood_group !== 'O-') {
-             // In real app, maybe allow override with strict warning
-             return back()->with('error', "Incompatible Blood Group! Request: {$req->blood_group_requested}, Bag: {$bag->blood_group}");
+        // Advanced Compatibility Check considering Universal Donors/Recipients
+        if ($req->blood_group_requested !== 'Any') {
+            $isCompatible = $this->isBloodCompatible($bag->blood_group, $req->blood_group_requested);
+            if (!$isCompatible) {
+                 return back()->with('error', "FATAL: Highly Incompatible Blood Group! Donor: {$bag->blood_group} cannot donate to Recipient: {$req->blood_group_requested}");
+            }
         }
 
         // Reserve Bag
