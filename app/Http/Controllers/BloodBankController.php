@@ -250,6 +250,41 @@ class BloodBankController extends Controller
         }
     }
 
+    /**
+     * Complete Manual Screening & Verification of a Bag
+     */
+    public function verifyBag(Request $request, $id)
+    {
+        $validated = $request->validate([
+            'is_safe' => 'required|boolean',
+            'verified_blood_group' => 'required|string',
+            'remarks' => 'nullable|string'
+        ]);
+
+        $bag = BloodBag::findOrFail($id);
+
+        $status = $validated['is_safe'] ? 'Available' : 'Discarded';
+
+        $bag->update([
+            'is_screened' => true,
+            'is_safe' => $validated['is_safe'],
+            'blood_group' => $validated['verified_blood_group'], // Update if changed during grouping confirmation
+            'status' => $status,
+            'remarks' => $validated['remarks']
+        ]);
+
+        // If unsafe, disqualify the donor if known
+        if (!$validated['is_safe'] && $bag->donor) {
+            $bag->donor->update([
+                'status' => 'Disqualified',
+                'disqualification_reason' => $validated['remarks'] ?? 'Failed bag screening'
+            ]);
+        }
+
+        $msg = $validated['is_safe'] ? 'Bag verified safe and added to available fridge.' : 'Bag marked unsafe and discarded.';
+        return back()->with('success', $msg);
+    }
+
     // --- TRANSFUSION WORKFLOW ---
 
     /**

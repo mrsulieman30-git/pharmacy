@@ -238,6 +238,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/', [BloodBankController::class, 'index'])->name('index');
         Route::post('/donors', [BloodBankController::class, 'storeDonor'])->name('donor.store');
         Route::post('/bags', [BloodBankController::class, 'storeBag'])->name('bag.store');
+        Route::post('/bags/{id}/verify', [BloodBankController::class, 'verifyBag'])->name('bag.verify');
         Route::post('/bags/{id}/discharge', [BloodBankController::class, 'dischargeBag'])->name('bag.discharge');
         Route::post('/temp', [BloodBankController::class, 'storeTempLog'])->name('temp.store');
         Route::post('/request', [BloodBankController::class, 'storeTransfusionRequest'])->name('request.store');

@@ -29,6 +29,7 @@ const showBagModal = ref(false);
 const showDischargeModal = ref(false);
 const showCrossMatchModal = ref(false);
 const showStickerModal = ref(false);
+const showScreeningModal = ref(false);
 
 // Selected Items
 const selectedBag = ref(null);
@@ -39,6 +40,14 @@ const selectedBagForSticker = ref(null);
 const openSticker = (bag) => {
     selectedBagForSticker.value = bag;
     showStickerModal.value = true;
+};
+
+const openScreening = (bag) => {
+    selectedBag.value = bag;
+    screeningForm.is_safe = true;
+    screeningForm.verified_blood_group = bag.blood_group;
+    screeningForm.remarks = '';
+    showScreeningModal.value = true;
 };
 
 const printSticker = () => {
@@ -61,6 +70,7 @@ const dischargeForm = useForm({
 
 const bagSelectionForm = useForm({ bag_id: '' });
 const crossMatchForm = useForm({ status: 'Compatible', notes: '' });
+const screeningForm = useForm({ is_safe: true, verified_blood_group: 'O+', remarks: '' });
 
 const recentDonationWarning = ref('');
 const isFastTrack = ref(false);
@@ -126,6 +136,16 @@ const submitBag = () => {
     });
 };
 
+const submitScreening = () => {
+    if (!selectedBag.value) return;
+    screeningForm.post(route('blood-bank.bag.verify', selectedBag.value.id), {
+        onSuccess: () => {
+            showScreeningModal.value = false;
+            selectedBag.value = null;
+        }
+    });
+};
+
 const openDischarge = (bag) => {
     selectedBag.value = bag;
     showDischargeModal.value = true;
@@ -181,9 +201,28 @@ const filteredRequests = computed(() => {
 });
 
 const filteredBags = computed(() => {
-    if (!search.value) return props.bloodBags;
+    let bags = props.bloodBags;
+
+    // In Detailed Inventory, typically only show Available or recently used, exclude quarantine
+    if (activeTab.value === 'inventory') {
+        bags = bags.filter(b => b.status === 'Available' || b.status === 'Reserved' || b.status === 'Used');
+    }
+
+    if (!search.value) return bags;
+
     const q = search.value.toLowerCase();
-    return props.bloodBags.filter(b =>
+    return bags.filter(b =>
+        b.blood_group.toLowerCase().includes(q) ||
+        b.bag_number.toLowerCase().includes(q)
+    );
+});
+
+const quarantinedBags = computed(() => {
+    let bags = props.bloodBags.filter(b => b.status === 'Quarantine' || !b.is_screened);
+
+    if (!search.value) return bags;
+    const q = search.value.toLowerCase();
+    return bags.filter(b =>
         b.blood_group.toLowerCase().includes(q) ||
         b.bag_number.toLowerCase().includes(q)
     );
@@ -322,6 +361,7 @@ const checkDonorEligibility = (lastDate) => {
                 <div class="border-b border-gray-200 bg-gray-50/50 p-2 flex flex-col sm:flex-row justify-between items-center gap-4">
                     <div class="flex space-x-1 p-1 bg-gray-200/50 rounded-lg">
                         <button @click="activeTab='requests'" :class="activeTab==='requests' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'" class="px-4 py-2 rounded-md text-sm font-bold transition-all">Transfusion Requests</button>
+                        <button @click="activeTab='quarantine'" :class="activeTab==='quarantine' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'" class="px-4 py-2 rounded-md text-sm font-bold transition-all">Quarantine & Screening</button>
                         <button @click="activeTab='inventory'" :class="activeTab==='inventory' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'" class="px-4 py-2 rounded-md text-sm font-bold transition-all">Detailed Inventory</button>
                         <button @click="activeTab='donors'" :class="activeTab==='donors' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'" class="px-4 py-2 rounded-md text-sm font-bold transition-all">Donor Registry</button>
                     </div>
@@ -396,6 +436,45 @@ const checkDonorEligibility = (lastDate) => {
                             </tr>
                             <tr v-if="filteredRequests.length === 0">
                                 <td colspan="5" class="px-6 py-12 text-center text-gray-400 font-medium">No active transfusion requests found.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div v-if="activeTab === 'quarantine'" class="overflow-x-auto">
+                    <table class="w-full text-sm text-left">
+                        <thead class="bg-white text-xs text-gray-400 uppercase tracking-widest border-b">
+                            <tr>
+                                <th class="px-6 py-4 font-bold">Bag Tracking #</th>
+                                <th class="px-6 py-4 font-bold">Blood Group</th>
+                                <th class="px-6 py-4 font-bold">Expiration Health</th>
+                                <th class="px-6 py-4 font-bold">Screening Status</th>
+                                <th class="px-6 py-4 font-bold text-right">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            <tr v-for="bag in quarantinedBags" :key="bag.id" class="hover:bg-slate-50 transition-colors">
+                                <td class="px-6 py-4 font-mono font-black text-gray-700 text-base flex items-center">
+                                    {{ bag.bag_number }}
+                                </td>
+                                <td class="px-6 py-4"><span class="bg-red-600 shadow-sm text-white font-black px-2.5 py-1 rounded text-sm tracking-widest">{{ bag.blood_group }}</span></td>
+                                <td class="px-6 py-4">
+                                    <div class="font-bold flex items-center text-gray-800">
+                                        {{ new Date(bag.expires_at).toLocaleDateString() }}
+                                    </div>
+                                </td>
+                                <td class="px-6 py-4">
+                                    <div class="text-orange-500 font-bold text-xs italic flex items-center w-max">
+                                        <ArrowPathIcon class="w-4 h-4 mr-1 animate-spin"/> Awaiting Screen
+                                    </div>
+                                    <p class="text-[10px] text-gray-500 mt-1 max-w-[200px] truncate" :title="bag.remarks">{{ bag.remarks || 'Pending manual verification' }}</p>
+                                </td>
+                                <td class="px-6 py-4 text-right">
+                                    <button @click="openScreening(bag)" class="text-xs font-bold text-white bg-indigo-600 shadow-sm px-4 py-2 rounded-lg hover:bg-indigo-700 transition">Screen & Verify</button>
+                                </td>
+                            </tr>
+                            <tr v-if="quarantinedBags.length === 0">
+                                <td colspan="5" class="px-6 py-12 text-center text-gray-400 font-medium">No bags currently in quarantine.</td>
                             </tr>
                         </tbody>
                     </table>
@@ -632,6 +711,54 @@ const checkDonorEligibility = (lastDate) => {
                 <div class="mt-8 flex justify-between gap-3 pt-4 border-t border-gray-100">
                     <button @click="showBagModal=false" class="px-5 py-2.5 text-sm font-bold text-gray-600 hover:bg-gray-100 rounded-lg transition">Cancel</button>
                     <button @click="submitBag" :disabled="bagForm.processing" class="px-6 py-2.5 bg-red-600 hover:bg-red-700 text-white shadow-lg shadow-red-500/30 text-sm rounded-lg font-bold transition disabled:opacity-50">Generate Tracking & Save</button>
+                </div>
+            </div>
+        </Modal>
+
+        <!-- Screening Modal -->
+        <Modal :show="showScreeningModal" @close="showScreeningModal=false" maxWidth="md">
+            <div class="p-6">
+                <h3 class="text-xl font-black mb-6 text-gray-900 flex items-center">
+                    <ShieldCheckIcon class="w-6 h-6 mr-2 text-indigo-600"/> Screen & Verify Bag
+                </h3>
+                <div class="bg-indigo-50 border border-indigo-200 p-3 rounded-lg mb-6 flex justify-between items-center">
+                    <span class="text-xs text-indigo-700 font-bold uppercase tracking-wider">Bag Tracking #</span>
+                    <span class="font-mono font-black text-indigo-900 text-lg">{{ selectedBag?.bag_number }}</span>
+                </div>
+                <div class="space-y-6">
+                    <div>
+                        <label class="text-xs font-black text-gray-500 uppercase tracking-widest">Safety Screening</label>
+                        <div class="mt-2 flex gap-4">
+                            <label class="flex items-center gap-2 cursor-pointer bg-gray-50 p-2 rounded-lg border border-gray-200 flex-1 hover:bg-green-50 hover:border-green-300 transition">
+                                <input type="radio" v-model="screeningForm.is_safe" :value="true" class="text-green-600 focus:ring-green-500">
+                                <span class="font-bold text-sm text-green-800">Pass (Safe)</span>
+                            </label>
+                            <label class="flex items-center gap-2 cursor-pointer bg-gray-50 p-2 rounded-lg border border-gray-200 flex-1 hover:bg-red-50 hover:border-red-300 transition">
+                                <input type="radio" v-model="screeningForm.is_safe" :value="false" class="text-red-600 focus:ring-red-500">
+                                <span class="font-bold text-sm text-red-800">Fail (Unsafe)</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="text-xs font-black text-gray-500 uppercase tracking-widest">Verify Blood Group</label>
+                        <select v-model="screeningForm.verified_blood_group" class="mt-1 w-full rounded-lg border-gray-300 font-black text-lg focus:border-indigo-500 focus:ring-indigo-500">
+                            <option v-for="g in bloodGroups" :key="g" :value="g">{{ g }}</option>
+                        </select>
+                        <p class="text-[10px] text-gray-500 mt-1">Ensure the confirmed blood group matches the initial collection log.</p>
+                    </div>
+
+                    <div>
+                        <label class="text-xs font-black text-gray-500 uppercase tracking-widest">Screening Remarks / Test Details</label>
+                        <textarea v-model="screeningForm.remarks" rows="3" class="mt-1 w-full rounded-lg border-gray-300 text-sm focus:border-indigo-500 focus:ring-indigo-500" placeholder="e.g. Rapid tests clean, verified A+"></textarea>
+                    </div>
+                </div>
+
+                <div class="mt-8 flex justify-end gap-3 pt-4 border-t border-gray-100">
+                    <button @click="showScreeningModal=false" class="px-5 py-2.5 text-sm font-bold text-gray-600 hover:bg-gray-100 rounded-lg transition">Cancel</button>
+                    <button @click="submitScreening" :disabled="screeningForm.processing" class="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg shadow-indigo-500/30 text-sm rounded-lg font-bold transition disabled:opacity-50">
+                        {{ screeningForm.is_safe ? 'Mark Safe & Available' : 'Discard Bag' }}
+                    </button>
                 </div>
             </div>
         </Modal>
