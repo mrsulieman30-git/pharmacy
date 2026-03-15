@@ -2,7 +2,7 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import Modal from '@/Components/Modal.vue';
 import { Head, useForm, router } from '@inertiajs/vue3';
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import {
     HeartIcon, UserGroupIcon, BeakerIcon,
     PlusIcon, MagnifyingGlassIcon, XMarkIcon,
@@ -43,6 +43,17 @@ const bagForm = useForm({
     donor_id: '', blood_group: 'O+', volume_ml: 450, collection_date: new Date().toISOString().split('T')[0], expiry_date: '', type: 'Whole Blood'
 });
 
+// If a donor is selected, lock the blood_group to donor's blood_group
+const selectedDonor = computed(() => {
+    return props.donors.find(d => String(d.id) === String(bagForm.donor_id));
+});
+
+watch(() => bagForm.donor_id, (val) => {
+    if (selectedDonor.value) {
+        bagForm.blood_group = selectedDonor.value.blood_group;
+    }
+});
+
 const dischargeForm = useForm({
     patient_name: '', reason: 'Transfusion', notes: ''
 });
@@ -71,8 +82,14 @@ const submitBag = () => {
         payload.donor_id = null;
     }
 
+    // Post and force a reload on success so dashboard props are refreshed
     router.post(route('blood-bank.bag.store'), payload, {
-        onSuccess: () => { showBagModal.value = false; bagForm.reset(); }
+        onSuccess: () => {
+            showBagModal.value = false;
+            bagForm.reset();
+            // Force Inertia to reload server props so the new bag appears in the dashboard
+            router.reload();
+        }
     });
 };
 
@@ -123,6 +140,16 @@ const submitCrossMatch = () => {
 // --- COMPUTED / HELPERS ---
 
 const bloodGroups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+
+const filteredQuarantine = computed(() => {
+    if (!props.quarantineBags) return [];
+    if (!search.value) return props.quarantineBags;
+    const q = search.value.toLowerCase();
+    return props.quarantineBags.filter(b =>
+        (b.bag_number || '').toLowerCase().includes(q) ||
+        (b.blood_group || '').toLowerCase().includes(q)
+    );
+});
 
 const filteredRequests = computed(() => {
     if(!search.value) return props.transfusionRequests;
@@ -266,6 +293,7 @@ const checkDonorEligibility = (lastDate) => {
                     <div class="flex space-x-1 p-1 bg-gray-200/50 rounded-lg">
                         <button @click="activeTab='requests'" :class="activeTab==='requests' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'" class="px-4 py-2 rounded-md text-sm font-bold transition-all">Transfusion Requests</button>
                         <button @click="activeTab='inventory'" :class="activeTab==='inventory' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'" class="px-4 py-2 rounded-md text-sm font-bold transition-all">Detailed Inventory</button>
+                        <button @click="activeTab='quarantine'" :class="activeTab==='quarantine' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'" class="px-4 py-2 rounded-md text-sm font-bold transition-all">Quarantine</button>
                         <button @click="activeTab='donors'" :class="activeTab==='donors' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'" class="px-4 py-2 rounded-md text-sm font-bold transition-all">Donor Registry</button>
                     </div>
                     <div class="relative w-full sm:w-72 pr-2">
@@ -339,6 +367,44 @@ const checkDonorEligibility = (lastDate) => {
                             </tr>
                             <tr v-if="filteredRequests.length === 0">
                                 <td colspan="5" class="px-6 py-12 text-center text-gray-400 font-medium">No active transfusion requests found.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div v-if="activeTab === 'quarantine'" class="overflow-x-auto">
+                    <table class="w-full text-sm text-left">
+                        <thead class="bg-white text-xs text-gray-400 uppercase tracking-widest border-b">
+                            <tr>
+                                <th class="px-6 py-4 font-bold">Bag Tracking #</th>
+                                <th class="px-6 py-4 font-bold">Blood Group</th>
+                                <th class="px-6 py-4 font-bold">Received At</th>
+                                <th class="px-6 py-4 font-bold">Screening</th>
+                                <th class="px-6 py-4 font-bold text-right">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            <tr v-for="bag in filteredQuarantine" :key="bag.id" class="hover:bg-slate-50 transition-colors">
+                                <td class="px-6 py-4 font-mono font-black text-gray-700 text-base">{{ bag.bag_number }}</td>
+                                <td class="px-6 py-4"><span class="bg-red-600 shadow-sm text-white font-black px-2.5 py-1 rounded text-sm tracking-widest">{{ bag.blood_group }}</span></td>
+                                <td class="px-6 py-4">{{ bag.collected_at ? new Date(bag.collected_at).toLocaleDateString() : 'N/A' }}<div class="text-[10px] text-gray-400">Received: {{ bag.created_at ? new Date(bag.created_at).toLocaleString() : 'N/A' }}</div></td>
+                                <td class="px-6 py-4">
+                                    <div v-if="bag.is_screened && bag.is_safe" class="text-green-700 font-bold text-xs flex items-center w-max">
+                                        <ShieldCheckIcon class="w-5 h-5 mr-1 text-green-500"/> Verified Safe
+                                    </div>
+                                    <div v-else-if="bag.is_screened && !bag.is_safe" class="text-red-700 font-bold text-xs flex items-center bg-red-50 p-1.5 rounded border border-red-200 w-max">
+                                        <ExclamationTriangleIcon class="w-4 h-4 mr-1"/> Unsafe
+                                    </div>
+                                    <div v-else class="text-orange-500 font-bold text-xs italic flex items-center w-max">
+                                        <ArrowPathIcon class="w-4 h-4 mr-1 animate-spin"/> Awaiting Screen
+                                    </div>
+                                </td>
+                                <td class="px-6 py-4 text-right">
+                                    <button @click="openDischarge(bag)" class="text-xs font-bold text-gray-700 bg-white border border-gray-300 shadow-sm px-3 py-1.5 rounded hover:bg-gray-50 transition">Discharge / Discard</button>
+                                </td>
+                            </tr>
+                            <tr v-if="filteredQuarantine.length === 0">
+                                <td colspan="5" class="px-6 py-12 text-center text-gray-400 font-medium">No quarantine bags found.</td>
                             </tr>
                         </tbody>
                     </table>
@@ -493,8 +559,9 @@ const checkDonorEligibility = (lastDate) => {
                     <div class="grid grid-cols-2 gap-4">
                         <div>
                             <label class="text-xs font-black text-red-600 uppercase tracking-widest">Blood Group</label>
-                            <select v-model="bagForm.blood_group" class="mt-1 w-full rounded-lg border-red-300 bg-red-50 text-red-900 font-black focus:border-red-500 focus:ring-red-500">
-                                <option v-for="g in bloodGroups" :key="g">{{ g }}</option>
+                            <select v-model="bagForm.blood_group" :disabled="!!bagForm.donor_id" class="mt-1 w-full rounded-lg border-red-300 bg-red-50 text-red-900 font-black focus:border-red-500 focus:ring-red-500">
+                                <option v-if="selectedDonor" :value="selectedDonor.blood_group">{{ selectedDonor.blood_group }}</option>
+                                <option v-else v-for="g in bloodGroups" :key="g" :value="g">{{ g }}</option>
                             </select>
                         </div>
                         <div>

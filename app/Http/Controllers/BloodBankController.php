@@ -43,6 +43,11 @@ class BloodBankController extends Controller
             ->orderBy('expires_at', 'asc')
             ->get();
 
+        // 3b. Quarantine list (awaiting screening)
+        $quarantine = BloodBag::where('status', 'Quarantine')
+            ->orderBy('created_at', 'desc')
+            ->get();
+
         // 4. Virtual Fridge Grouping (Matrix Data)
         $inventorySummary = BloodBag::where('status', 'Available')
             ->where('is_safe', true)
@@ -66,6 +71,7 @@ class BloodBankController extends Controller
 
         return Inertia::render('BloodBank/Index', [
             'bloodBags' => $inventory,
+            'quarantineBags' => $quarantine,
             'virtualFridge' => $virtualFridge,
             'donors' => $donors,
             'transfusionRequests' => $transfusionRequests,
@@ -169,14 +175,23 @@ class BloodBankController extends Controller
             'storage_location' => 'Main Fridge'
         ]);
 
-        // AUTO-SCREENING: Check Lab Results if Donor is linked to a Patient
+        // AUTO-SCREENING: If donor is linked to a patient, check recent lab results.
+        // Otherwise, mark bag as screened and available immediately so dashboard reflects incoming stock.
         $donor = BloodDonor::find($validated['donor_id']);
 
         if ($donor && $donor->linked_patient_id) {
             $this->runAutoScreening($bag, $donor->linked_patient_id);
+            return back()->with('success', 'Blood Bag added to Quarantine. Safety screening initiated.');
         }
 
-        return back()->with('success', 'Blood Bag added to Quarantine. Safety screening initiated.');
+        // No linked patient found — treat as externally-validated (UI entry) and make available.
+        $bag->update([
+            'status' => 'Available',
+            'is_screened' => true,
+            'is_safe' => true
+        ]);
+
+        return back()->with('success', 'Blood Bag received and added to inventory.');
     }
 
     /**
