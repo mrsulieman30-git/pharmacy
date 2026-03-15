@@ -8,7 +8,7 @@ import {
     PlusIcon, MagnifyingGlassIcon, XMarkIcon,
     ExclamationTriangleIcon, CheckCircleIcon,
     ShieldCheckIcon, ArrowPathIcon, FireIcon,
-    ClipboardDocumentCheckIcon, ClockIcon
+    ClipboardDocumentCheckIcon, ClockIcon, ArchiveBoxIcon
 } from '@heroicons/vue/24/solid';
 
 const props = defineProps({
