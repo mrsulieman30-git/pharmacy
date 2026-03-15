@@ -161,6 +161,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->name('results.report.data');
     });
 
+    Route::get('/lab-inventory/export', [LabInventoryController::class, 'exportCsv'])->name('lab-inventory.export');
     Route::resource('lab-inventory', LabInventoryController::class);
     Route::post('/lab-inventory/{id}/adjust', [LabInventoryController::class, 'adjustStock'])->name('lab-inventory.adjust');
 

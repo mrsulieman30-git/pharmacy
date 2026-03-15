@@ -45,6 +45,34 @@ const clearPatient = () => {
     applyLoyalty.value = false;
 };
 
+import axios from 'axios';
+const barcodeInput = ref('');
+const isScanning = ref(false);
+
+const handleBarcodeScan = async () => {
+    if (!barcodeInput.value || barcodeInput.value.length < 2) return;
+
+    isScanning.value = true;
+    try {
+        const { data } = await axios.get(route('api.services.search'), {
+            params: { q: barcodeInput.value, category: 'Pharmacy' }
+        });
+
+        if (data && data.length > 0) {
+            // Assume the first match is the exact SKU/Barcode match
+            addToCart(data[0]);
+            // Optional: Play a beep sound here if desired
+        } else {
+            alert('Item not found for barcode: ' + barcodeInput.value);
+        }
+    } catch (e) {
+        console.error("Barcode scan failed", e);
+    } finally {
+        barcodeInput.value = '';
+        isScanning.value = false;
+    }
+};
+
 const addToCart = (item) => {
     // Check stock if available in item
     // ServiceSelector returns item from search.
@@ -163,6 +191,24 @@ const submitSale = () => {
                 </div>
 
                 <div class="flex items-center gap-4 relative">
+                    <!-- Barcode Scanner Input -->
+                    <div class="relative w-48 mr-4">
+                        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                            <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm14 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path></svg>
+                        </div>
+                        <input
+                            v-model="barcodeInput"
+                            @keyup.enter="handleBarcodeScan"
+                            type="text"
+                            placeholder="Scan Barcode..."
+                            class="w-full pl-10 pr-3 py-1.5 border-emerald-200 rounded-lg text-sm focus:ring-emerald-500 focus:border-emerald-500 bg-white"
+                            :disabled="isScanning"
+                        >
+                        <div v-if="isScanning" class="absolute right-2 top-2">
+                            <span class="animate-spin h-4 w-4 border-2 border-emerald-500 border-t-transparent rounded-full inline-block"></span>
+                        </div>
+                    </div>
+
                     <div v-if="!selectedPatient" class="w-64 relative">
                         <SearchPatient @selected="selectPatient" placeholder="Search Patient..." />
                     </div>

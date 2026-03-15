@@ -18,6 +18,8 @@ class TestCatalogueController extends Controller
      */
     private function getLabFormData(): array
     {
+        $inventoryItems = \App\Models\LabInventoryItem::select('id', 'name', 'unit', 'quantity_in_stock', 'brand')->get();
+
         return [
             'specimenTypes' => [
                 'Blood', 'Plasma', 'Urine', 'Stool', 'CSF', 'Swab',
@@ -33,6 +35,7 @@ class TestCatalogueController extends Controller
                 ['value' => 'select', 'label' => 'Qualitative (Select Options)'],
                 ['value' => 'text', 'label' => 'Descriptive (Free Text)'],
             ],
+            'inventoryItems' => $inventoryItems,
             'labCategories' => [
                 'Hematology' => ['CBC', 'Coagulation'],
                 'Biochemistry' => ['LFT', 'RFT', 'Lipids', 'Cardiac', 'Electrolytes'],
@@ -178,9 +181,15 @@ class TestCatalogueController extends Controller
             'reference_ranges.*.range_high' => 'nullable',
             'reference_ranges.*.critical_low' => 'nullable',
             'reference_ranges.*.critical_high' => 'nullable',
+
+            // Link to lab inventory items
+            'linked_inventory' => 'nullable|array',
+            'linked_inventory.*.inventory_item_id' => 'required|exists:lab_inventory_items,id',
+            'linked_inventory.*.quantity_used' => 'required|numeric|min:0.1',
+            'linked_inventory.*.unit_used' => 'required|string',
         ]);
 
-        DB::transaction(function () use ($validated) {
+        DB::transaction(function () use ($validated, $request) {
             $isPanel = !empty($validated['is_panel']);
             $testCode = $this->generateTestCode($validated['category']);
 
@@ -224,6 +233,18 @@ class TestCatalogueController extends Controller
             if (!$isPanel && !empty($validated['reference_ranges'])) {
                 $labTest->referenceRanges()->createMany($validated['reference_ranges']);
             }
+
+            // 5. Sync Inventory Links
+            if (!empty($validated['linked_inventory'])) {
+                $syncData = [];
+                foreach ($validated['linked_inventory'] as $link) {
+                    $syncData[$link['inventory_item_id']] = [
+                        'quantity_used' => $link['quantity_used'],
+                        'unit_used' => $link['unit_used']
+                    ];
+                }
+                $labTest->inventoryItems()->sync($syncData);
+            }
         });
 
         return redirect()->route('test-catalogue.index')->with('success', 'Lab test created successfully.');
@@ -258,7 +279,16 @@ class TestCatalogueController extends Controller
         $mergedData = $service ? $service->toArray() : ($labTestDef ? $labTestDef->toArray() : []);
 
         if ($labTestDef) {
-            $labTestDef->load(['tests', 'referenceRanges']);
+            $labTestDef->load(['tests', 'referenceRanges', 'inventoryItems']);
+
+            $linkedInventory = $labTestDef->inventoryItems->map(function($item) {
+                return [
+                    'inventory_item_id' => $item->id,
+                    'quantity_used' => clone $item->pivot->quantity_used,
+                    'unit_used' => clone $item->pivot->unit_used,
+                ];
+            })->toArray();
+
             $mergedData = array_merge($mergedData, [
                 'id' => $labTestDef->id,
                 'name' => $labTestDef->name,
@@ -271,6 +301,7 @@ class TestCatalogueController extends Controller
                 'template_layout' => $labTestDef->template_layout,
                 'panel_components' => $labTestDef->tests->pluck('id')->toArray(),
                 'reference_ranges' => $labTestDef->referenceRanges->toArray(),
+                'linked_inventory' => $linkedInventory,
                 'result_type' => $labTestDef->result_type,
 
                 // Pass Options Config
@@ -280,6 +311,7 @@ class TestCatalogueController extends Controller
             $mergedData['is_panel'] = false;
             $mergedData['panel_components'] = [];
             $mergedData['reference_ranges'] = [];
+            $mergedData['linked_inventory'] = [];
             $mergedData['result_type'] = 'text';
             $mergedData['result_config'] = null;
         }
@@ -343,6 +375,12 @@ class TestCatalogueController extends Controller
             'reference_ranges.*.range_high' => 'nullable',
             'reference_ranges.*.critical_low' => 'nullable',
             'reference_ranges.*.critical_high' => 'nullable',
+
+            // Link to lab inventory items
+            'linked_inventory' => 'nullable|array',
+            'linked_inventory.*.inventory_item_id' => 'required|exists:lab_inventory_items,id',
+            'linked_inventory.*.quantity_used' => 'required|numeric|min:0.1',
+            'linked_inventory.*.unit_used' => 'required|string',
         ]);
 
         // Role Check
@@ -408,6 +446,20 @@ class TestCatalogueController extends Controller
                     if (!empty($validated['reference_ranges'])) {
                         $labTest->referenceRanges()->createMany($validated['reference_ranges']);
                     }
+                }
+
+                // 4. Sync Inventory Links
+                if (!empty($validated['linked_inventory'])) {
+                    $syncData = [];
+                    foreach ($validated['linked_inventory'] as $link) {
+                        $syncData[$link['inventory_item_id']] = [
+                            'quantity_used' => $link['quantity_used'],
+                            'unit_used' => $link['unit_used']
+                        ];
+                    }
+                    $labTest->inventoryItems()->sync($syncData);
+                } else {
+                    $labTest->inventoryItems()->detach();
                 }
             }
         });

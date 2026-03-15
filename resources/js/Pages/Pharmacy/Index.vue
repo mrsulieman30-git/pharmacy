@@ -410,23 +410,30 @@ const deleteItem = (id) => {
                 <div class="flex items-center gap-4 border-r pr-4">
                      <div class="bg-blue-100 p-3 rounded-lg text-blue-600"><CheckCircleIcon class="w-6 h-6"/></div>
                      <div>
-                         <p class="text-xs text-gray-500 uppercase font-bold">Items Dispensed</p>
+                         <p class="text-xs text-gray-500 uppercase font-bold">{{ $t ? $t('Items Dispensed') : 'Items Dispensed' }}</p>
                          <p class="text-xl font-bold text-gray-900">{{ stats.dispensed_today }}</p>
                      </div>
                 </div>
                 <div class="flex items-center gap-4 border-r pr-4">
                      <div class="bg-orange-100 p-3 rounded-lg text-orange-600"><ExclamationTriangleIcon class="w-6 h-6"/></div>
                      <div>
-                         <p class="text-xs text-gray-500 uppercase font-bold">Low Stock Alerts</p>
+                         <p class="text-xs text-gray-500 uppercase font-bold">{{ $t ? $t('Low Stock Alerts') : 'Low Stock Alerts' }}</p>
                          <p class="text-xl font-bold text-gray-900">{{ stats.low_stock }}</p>
+                     </div>
+                </div>
+                <div class="flex items-center gap-4 border-r pr-4">
+                     <div class="bg-emerald-100 p-3 rounded-lg text-emerald-600"><CurrencyDollarIcon class="w-6 h-6"/></div>
+                     <div>
+                         <p class="text-xs text-gray-500 uppercase font-bold">{{ $t ? $t("Today's Revenue") : "Today's Revenue" }}</p>
+                         <p class="text-xl font-bold text-gray-900">{{ $page.props.settings?.currency_symbol || '$' }}{{ stats.daily_revenue || 0 }}</p>
                      </div>
                 </div>
                 <div class="flex items-center justify-end gap-2">
                     <button @click="showOTCModal = true" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-bold shadow flex items-center transition">
-                        <ShoppingBagIcon class="w-4 h-4 mr-2"/> POS Sale
+                        <ShoppingBagIcon class="w-4 h-4 mr-2"/> {{ $t ? $t('POS Sale') : 'POS Sale' }}
                     </button>
                     <Link :href="route('inventory.create')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-lg text-sm font-bold shadow transition flex items-center">
-                        <PlusIcon class="w-4 h-4 mr-1"/> Add New Stock
+                        <PlusIcon class="w-4 h-4 mr-1"/> {{ $t ? $t('Add New Stock') : 'Add New Stock' }}
                     </Link>
                 </div>
             </div>
@@ -436,9 +443,9 @@ const deleteItem = (id) => {
                 <div class="w-1/4 bg-white border-r border-gray-200 flex flex-col shadow-[4px_0_24px_rgba(0,0,0,0.02)] z-10">
                     <div class="p-4 border-b border-gray-100 bg-gray-50/50">
                         <h3 class="text-xs font-bold text-gray-700 uppercase tracking-wider flex items-center mb-1">
-                            <UserIcon class="w-4 h-4 mr-2 text-emerald-600"/> Patient Queue
+                            <UserIcon class="w-4 h-4 mr-2 text-emerald-600"/> {{ $t ? $t('Patient Queue') : 'Patient Queue' }}
                         </h3>
-                        <p class="text-[10px] text-gray-400">Patients waiting for prescriptions</p>
+                        <p class="text-[10px] text-gray-400">{{ $t ? $t('Patients waiting for prescriptions') : 'Patients waiting for prescriptions' }}</p>
                     </div>
 
                     <div class="flex-1 overflow-y-auto p-2 space-y-2">
@@ -478,17 +485,17 @@ const deleteItem = (id) => {
                             <TabList class="flex space-x-2 rounded-xl bg-white p-1 shadow-sm border border-gray-200 mb-6 w-fit">
                                 <Tab as="template" v-slot="{ selected }">
                                     <button :class="['px-6 py-2.5 text-sm font-bold rounded-lg transition-all outline-none flex items-center', selected ? 'bg-emerald-50 text-emerald-700 shadow-sm ring-1 ring-emerald-200' : 'text-gray-500 hover:bg-gray-50']">
-                                        <BeakerIcon class="w-4 h-4 mr-2"/> Prescription Console
+                                        <BeakerIcon class="w-4 h-4 mr-2"/> {{ $t ? $t('Prescription Console') : 'Prescription Console' }}
                                     </button>
                                 </Tab>
                                 <Tab as="template" v-slot="{ selected }">
                                     <button :class="['px-6 py-2.5 text-sm font-bold rounded-lg transition-all outline-none flex items-center', selected ? 'bg-emerald-50 text-emerald-700 shadow-sm ring-1 ring-emerald-200' : 'text-gray-500 hover:bg-gray-50']">
-                                        <CubeIcon class="w-4 h-4 mr-2"/> Inventory Master
+                                        <CubeIcon class="w-4 h-4 mr-2"/> {{ $t ? $t('Inventory Master') : 'Inventory Master' }}
                                     </button>
                                 </Tab>
                                 <Tab as="template" v-slot="{ selected }">
                                     <button :class="['px-6 py-2.5 text-sm font-bold rounded-lg transition-all outline-none flex items-center', selected ? 'bg-emerald-50 text-emerald-700 shadow-sm ring-1 ring-emerald-200' : 'text-gray-500 hover:bg-gray-50']">
-                                        <ArchiveBoxIcon class="w-4 h-4 mr-2"/> Billing History
+                                        <ArchiveBoxIcon class="w-4 h-4 mr-2"/> {{ $t ? $t('Billing History') : 'Billing History' }}
                                     </button>
                                 </Tab>
                             </TabList>
@@ -633,13 +640,13 @@ const deleteItem = (id) => {
                                                     </td>
                                                     <td class="px-6 py-4 text-center">
                                                         <span v-if="item.quantity_in_stock === 0" class="px-2 py-1 rounded text-[10px] font-bold uppercase border text-red-700 bg-red-50 border-red-200">
-                                                            Out of Stock
+                                                            {{ $t ? $t('Out of Stock') : 'Out of Stock' }}
                                                         </span>
                                                         <span v-else-if="item.quantity_in_stock <= item.reorder_level" class="px-2 py-1 rounded text-[10px] font-bold uppercase border text-amber-700 bg-amber-50 border-amber-200">
-                                                            Low Stock
+                                                            {{ $t ? $t('Low Stock') : 'Low Stock' }}
                                                         </span>
                                                         <span v-else class="px-2 py-1 rounded text-[10px] font-bold uppercase border text-emerald-700 bg-emerald-50 border-emerald-200">
-                                                            In Stock
+                                                            {{ $t ? $t('In Stock') : 'In Stock' }}
                                                         </span>
                                                     </td>
                                                     <td class="px-6 py-4 text-center" @click.stop>

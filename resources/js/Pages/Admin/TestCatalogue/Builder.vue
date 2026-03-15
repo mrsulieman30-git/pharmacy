@@ -17,7 +17,8 @@ const props = defineProps({
     labCategories: Object,
     tubeTypes: Array,
     availableTests: Array,
-    resultTypes: Array
+    resultTypes: Array,
+    inventoryItems: Array
 });
 
 const isEditing = computed(() => !!props.serviceId);
@@ -44,8 +45,36 @@ const form = useForm({
     result_config: props.labTest?.result_config || { options: [] },
 
     reference_ranges: Array.isArray(props.labTest?.reference_ranges) ? props.labTest.reference_ranges : [],
-    panel_components: Array.isArray(props.labTest?.panel_components) ? props.labTest.panel_components : []
+    panel_components: Array.isArray(props.labTest?.panel_components) ? props.labTest.panel_components : [],
+    linked_inventory: Array.isArray(props.labTest?.linked_inventory) ? props.labTest.linked_inventory : []
 });
+
+// --- Logic for Inventory Linkage ---
+const addInventoryLink = () => {
+    form.linked_inventory.push({
+        inventory_item_id: '',
+        quantity_used: 1,
+        unit_used: ''
+    });
+};
+
+const removeInventoryLink = (index) => {
+    form.linked_inventory.splice(index, 1);
+};
+
+const getInventoryItem = (id) => {
+    return props.inventoryItems?.find(i => i.id === id);
+};
+
+// Set the unit_used to match the inventory item's primary unit if it changes
+const onInventoryItemChange = (link) => {
+    const item = getInventoryItem(link.inventory_item_id);
+    if (item) {
+        // Here we could restrict to sub_units if needed, for now we default to the primary unit defined on the item.
+        // User could override it if they want.
+        link.unit_used = item.unit || 'Kit';
+    }
+};
 
 // --- Logic for Options Builder ---
 const newOptionText = ref('');
@@ -339,6 +368,36 @@ const getTestName = (id) => props.availableTests.find(t => t.id === id)?.name ||
                                             <div class="col-span-3 space-y-2"><div><label class="text-[10px] uppercase font-bold text-gray-400">Gender</label><select v-model="range.gender" class="input-tiny"><option>All</option><option>Male</option><option>Female</option></select></div><div class="flex gap-2"><input v-model="range.age_min" type="number" class="input-tiny" placeholder="Min Age"><span class="text-gray-300 self-center">-</span><input v-model="range.age_max" type="number" class="input-tiny" placeholder="Max Age"></div></div>
                                             <div class="col-span-4 bg-green-50 p-2 rounded-lg border border-green-100"><div class="text-[10px] uppercase font-bold text-green-600 text-center mb-1">Normal Range</div><div class="flex gap-2"><input v-model="range.range_low" class="input-tiny text-center font-bold" placeholder="Low"><input v-model="range.range_high" class="input-tiny text-center font-bold" placeholder="High"></div></div>
                                             <div class="col-span-5 bg-red-50 p-2 rounded-lg border border-red-100"><div class="text-[10px] uppercase font-bold text-red-600 text-center mb-1">Panic / Critical</div><div class="flex gap-2"><input v-model="range.critical_low" class="input-tiny text-center text-red-600" placeholder="< Min"><input v-model="range.critical_high" class="input-tiny text-center text-red-600" placeholder="> Max"></div></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
+                                <div class="p-6 border-b bg-amber-50 flex justify-between items-center">
+                                    <div><h3 class="text-lg font-bold text-amber-900 flex items-center"><TagIcon class="w-5 h-5 mr-2"/> Inventory / Reagent Linkage</h3><p class="text-xs text-amber-700">Link stock items that are consumed when this test is performed.</p></div>
+                                    <button type="button" @click="addInventoryLink" class="bg-white border border-amber-200 text-amber-700 px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-amber-100 shadow-sm transition">+ Add Item Link</button>
+                                </div>
+                                <div class="p-6 space-y-4">
+                                    <div v-if="form.linked_inventory.length === 0" class="text-center py-8 text-gray-400 italic bg-gray-50 rounded-xl border border-dashed border-gray-300">No inventory items linked. Consumables won't be deducted automatically.</div>
+                                    <div v-for="(link, i) in form.linked_inventory" :key="i" class="bg-gray-50/50 rounded-xl border border-gray-200 p-4 relative group hover:bg-white hover:shadow-md transition">
+                                        <button type="button" @click="removeInventoryLink(i)" class="absolute top-2 right-2 text-gray-300 hover:text-red-500"><XMarkIcon class="w-5 h-5"/></button>
+                                        <div class="grid grid-cols-12 gap-4 items-end">
+                                            <div class="col-span-6 space-y-2">
+                                                <label class="text-[10px] uppercase font-bold text-gray-400">Inventory Item</label>
+                                                <select v-model="link.inventory_item_id" @change="onInventoryItemChange(link)" class="input-tiny" required>
+                                                    <option value="" disabled>Select Item...</option>
+                                                    <option v-for="inv in inventoryItems" :key="inv.id" :value="inv.id">{{ inv.name }} ({{ inv.brand || 'No brand' }})</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-span-3 space-y-2">
+                                                <label class="text-[10px] uppercase font-bold text-gray-400">Qty Consumed</label>
+                                                <input type="number" step="0.01" min="0.01" v-model="link.quantity_used" class="input-tiny text-center" placeholder="Qty" required>
+                                            </div>
+                                            <div class="col-span-3 space-y-2">
+                                                <label class="text-[10px] uppercase font-bold text-gray-400">Unit</label>
+                                                <input type="text" v-model="link.unit_used" class="input-tiny" placeholder="e.g. Kit, Test" required>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>

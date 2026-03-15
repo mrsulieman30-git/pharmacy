@@ -271,7 +271,34 @@ class LabController extends Controller
         $this->authorize('update', LabOrder::class);
 
         $request->validate(['ids' => 'required|array', 'status' => 'required|string']);
-        OrderItem::whereIn('id', $request->ids)->update(['status' => $request->status]);
+
+        DB::transaction(function () use ($request) {
+            $items = OrderItem::whereIn('id', $request->ids)->get();
+
+            foreach ($items as $item) {
+                // If transitioning TO Sample Collected, deduct inventory
+                if ($request->status === 'Sample Collected' && $item->status !== 'Sample Collected') {
+                    $labTest = $item->service->labTest ?? null;
+                    if ($labTest) {
+                        $linkedItems = $labTest->inventoryItems;
+                        foreach ($linkedItems as $inventoryItem) {
+                            $qtyUsed = $inventoryItem->pivot->quantity_used;
+                            $inventoryItem->decrement('quantity_in_stock', $qtyUsed);
+
+                            \App\Models\LabStockTransaction::create([
+                                'lab_inventory_item_id' => $inventoryItem->id,
+                                'transaction_type' => 'Consumed (Test: ' . $labTest->name . ')',
+                                'quantity' => -$qtyUsed,
+                                'user_id' => Auth::id(),
+                                'notes' => 'Auto-deducted for Order Item #' . $item->id
+                            ]);
+                        }
+                    }
+                }
+                $item->update(['status' => $request->status]);
+            }
+        });
+
         return back()->with('success', 'Status updated successfully.');
     }
 

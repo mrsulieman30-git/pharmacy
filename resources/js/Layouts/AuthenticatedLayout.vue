@@ -221,10 +221,22 @@ const isActive = (routeName) => {
                         </p>
                     </div>
 
-                    <Link v-if="checkRole(['Lab', 'Technician'])" :href="route('lab.index')" class="nav-item group" :class="{ 'active': isActive('lab') }">
-                        <BeakerIcon class="icon" />
-                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">{{ $t('Laboratory') }}</span>
-                    </Link>
+                    <div v-if="checkRole(['Lab', 'Technician'])" class="space-y-1">
+                        <Link :href="route('lab.index')" class="nav-item group" :class="{ 'active': isActive('lab') && !isActive('blood-bank') && !isActive('lab-inventory') }">
+                            <BeakerIcon class="icon" />
+                            <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">{{ $t('Laboratory') }}</span>
+                        </Link>
+
+                        <!-- Lab Sub-menu (Only show if sidebar expanded or handle thoughtfully) -->
+                        <div class="pl-10 space-y-1 mt-1 transition-all" v-show="!isSidebarCollapsed">
+                            <Link v-if="checkRole(['Lab', 'Technician', 'Doctor', 'Nurse'])" :href="route('blood-bank.index')" class="flex items-center px-2 py-1.5 text-sm font-medium rounded-lg text-gray-500 hover:text-blue-600 hover:bg-blue-50 transition" :class="{ 'text-blue-700 bg-blue-50 font-bold': isActive('blood-bank') }">
+                                <span class="w-1.5 h-1.5 rounded-full mr-2" :class="isActive('blood-bank') ? 'bg-blue-600' : 'bg-gray-300'"></span> {{ $t('Blood Bank') }}
+                            </Link>
+                            <Link v-if="checkRole(['Lab', 'Technician', 'Admin'])" :href="route('lab-inventory.index')" class="flex items-center px-2 py-1.5 text-sm font-medium rounded-lg text-gray-500 hover:text-blue-600 hover:bg-blue-50 transition" :class="{ 'text-blue-700 bg-blue-50 font-bold': isActive('lab-inventory') }">
+                                <span class="w-1.5 h-1.5 rounded-full mr-2" :class="isActive('lab-inventory') ? 'bg-blue-600' : 'bg-gray-300'"></span> {{ $t('Lab Inventory') }}
+                            </Link>
+                        </div>
+                    </div>
 
                     <Link v-if="checkRole(['Pharmacy', 'Pharmacist'])" :href="route('pharmacy.index')" class="nav-item group" :class="{ 'active': isActive('pharmacy') }">
                         <ArchiveBoxIcon class="icon" />

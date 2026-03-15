@@ -38,6 +38,16 @@ class LabTest extends Model
         'reference_ranges' => 'array', // Added: Cast JSON column to array
     ];
 
+    /**
+     * Inventory Items associated with performing this test.
+     */
+    public function inventoryItems()
+    {
+        return $this->belongsToMany(LabInventoryItem::class)
+                    ->withPivot(['quantity_used', 'unit_used'])
+                    ->withTimestamps();
+    }
+
     // --- Relationships ---
 
     /**
