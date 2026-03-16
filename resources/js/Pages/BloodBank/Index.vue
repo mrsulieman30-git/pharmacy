@@ -132,7 +132,12 @@ const submitBag = () => {
     }
 
     router.post(route('blood-bank.bag.store'), payload, {
-        onSuccess: () => { showBagModal.value = false; bagForm.reset(); }
+        onSuccess: () => {
+            showBagModal.value = false;
+            bagForm.reset();
+            // Reload server props so quarantine and inventory reflect the new bag
+            router.reload();
+        }
     });
 };
 
@@ -218,13 +223,13 @@ const filteredBags = computed(() => {
 });
 
 const quarantinedBags = computed(() => {
-    let bags = props.bloodBags.filter(b => b.status === 'Quarantine' || !b.is_screened);
+    const bags = (props.quarantineBags || []).concat( (props.bloodBags || []).filter(b => b.status === 'Quarantine' || !b.is_screened) );
 
     if (!search.value) return bags;
     const q = search.value.toLowerCase();
     return bags.filter(b =>
-        b.blood_group.toLowerCase().includes(q) ||
-        b.bag_number.toLowerCase().includes(q)
+        (b.blood_group || '').toLowerCase().includes(q) ||
+        (b.bag_number || '').toLowerCase().includes(q)
     );
 });
 
