@@ -149,7 +149,31 @@ class PatientController extends Controller
         $firstName = $nameParts[0];
         $lastName = $nameParts[1] ?? '';
 
-        DB::transaction(function () use ($validatedData, $firstName, $lastName, $fullPhoneNumber, $defaultPassword) {
+        // Email Generation Logic (Robust, Short, Transliterated)
+        $emailToSave = $validatedData['email'] ?? null;
+        if (empty($emailToSave)) {
+            $transliteratedFirst = Str::slug($firstName, '');
+            $transliteratedLast = Str::slug($lastName, '');
+
+            // Format: First letter of first name + last name (e.g., akhalig)
+            $baseEmail = substr($transliteratedFirst, 0, 1) . $transliteratedLast;
+            $baseEmail = strtolower(preg_replace('/[^a-z0-9]/i', '', $baseEmail)); // Strip non-alphanumeric
+
+            $yearOfBirth = Carbon::parse($validatedData['date_of_birth'])->year;
+            $proposedEmail = $baseEmail . $yearOfBirth . '@hms.local';
+
+            // Ensure uniqueness
+            $counter = 1;
+            while (Patient::where('email', $proposedEmail)->exists()) {
+                // Append random letter and number
+                $randomSuffix = chr(rand(97, 122)) . rand(1, 9);
+                $proposedEmail = $baseEmail . $randomSuffix . '@hms.local';
+                $counter++;
+            }
+            $emailToSave = $proposedEmail;
+        }
+
+        DB::transaction(function () use ($validatedData, $firstName, $lastName, $fullPhoneNumber, $defaultPassword, $emailToSave) {
             // Generate UHID Sequence
             $lastUhIdNumeric = Setting::where('key', 'last_uhid_numeric')->value('value') ?? 0;
             $newUhId = 'P' . str_pad($lastUhIdNumeric + 1, 5, '0', STR_PAD_LEFT);
@@ -161,12 +185,28 @@ class PatientController extends Controller
                 'gender' => $validatedData['gender'],
                 'primary_phone_country_code' => $validatedData['primary_phone_country_code'],
                 'primary_phone' => $fullPhoneNumber,
-                'email' => $validatedData['email'],
+                'email' => $emailToSave, // Use generated/cleaned email
                 'allergies' => $allergiesArray,
                 'addresses' => $validatedData['addresses'],
-                'patient_portal_password_hash' => $defaultPassword,
+                'patient_portal_password_hash' => Hash::make($defaultPassword), // Standard hash for DB
                 'uhid' => $newUhId,
                 'created_by_user_id' => Auth::id(),
+            ]);
+
+            // Create patient user record for portal login
+            $username = strtolower(Str::slug($firstName, '')) . Carbon::parse($validatedData['date_of_birth'])->year;
+
+            // Check for username collision and append random chars if exists
+            while (User::where('email', $username)->exists()) {
+                $username .= Str::lower(Str::random(2));
+            }
+
+            User::create([
+                'name' => $firstName . ' ' . $lastName,
+                'email' => $username, // Used as login username
+                'password' => Hash::make($defaultPassword), // Phone number w/o country code
+                'role' => 'patient',
+                'linked_patient_id' => $patient->id
             ]);
 
             // Increment UHID Sequence
@@ -193,6 +233,19 @@ class PatientController extends Controller
      */
     public function show(Patient $patient): Response
     {
+        // Security Check: If user is a Doctor, verify they have a clinical relationship with this patient
+        $user = Auth::user();
+        if ($user->role === 'doctor' || $user->role === 'clinician') {
+            $hasRelationship = \App\Models\Appointment::where('patient_id', $patient->id)
+                ->where('clinician_id', $user->id)->exists()
+                || \App\Models\Order::where('patient_id', $patient->id)->where('clinician_id', $user->id)->exists()
+                || \App\Models\Admission::where('patient_id', $patient->id)->where('admitting_doctor_id', $user->id)->exists();
+
+            if (!$hasRelationship) {
+                abort(403, 'Unauthorized. You do not have an active clinical relationship with this patient.');
+            }
+        }
+
         // Eager load relationships for the dashboard to prevent N+1 queries
         $patient->load([
             // Vitals: Load latest 5 for quick view

@@ -186,6 +186,8 @@ const isActive = (routeName) => {
                             <UsersIcon class="icon" />
                             <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">{{ $t('Patient Registration') }}</span>
                         </Link>
+                    </template>
+                    <template v-if="checkRole(['clerk', 'reception', 'Doctor'])">
                         <Link :href="route('appointments.index')" class="nav-item group" :class="{ 'active': isActive('appointments') }">
                             <CalendarIcon class="icon" />
                             <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">{{ $t('Appointments') }}</span>

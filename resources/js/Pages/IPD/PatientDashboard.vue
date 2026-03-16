@@ -22,13 +22,23 @@ const props = defineProps({
 });
 
 // --- TABS CONFIGURATION ---
-const tabs = [
-    { id: 'vitals', label: 'Vital Signs', icon: HeartIcon },
-    { id: 'meds', label: 'Medication (MAR)', icon: ClipboardDocumentListIcon },
-    { id: 'labs', label: 'Lab Results', icon: BeakerIcon },
-    { id: 'notes', label: 'Nursing Notes', icon: ChatBubbleLeftRightIcon },
+// Role Checks
+const userRole = computed(() => (usePage().props.auth.user?.role || '').toLowerCase());
+const isDoctor = computed(() => userRole.value === 'doctor' || userRole.value === 'clinician');
+const isNurse = computed(() => userRole.value === 'nurse');
+
+const allTabs = [
+    { id: 'vitals', label: 'Vital Signs', icon: HeartIcon, visibleTo: ['all'] },
+    { id: 'meds', label: 'Medication (MAR)', icon: ClipboardDocumentListIcon, visibleTo: ['all'] },
+    { id: 'labs', label: 'Lab Results', icon: BeakerIcon, visibleTo: ['all'] },
+    { id: 'notes', label: 'Nursing Notes', icon: ChatBubbleLeftRightIcon, visibleTo: ['nurse', 'admin'] },
 ];
-const activeTab = ref('meds'); // Default tab
+
+const tabs = computed(() => {
+    return allTabs.filter(t => t.visibleTo.includes('all') || t.visibleTo.includes(userRole.value) || userRole.value === 'admin');
+});
+
+const activeTab = ref('vitals'); // Default tab
 
 // Safe Patient Access
 const patient = props.admission?.patient || {};
@@ -279,12 +289,12 @@ const getLabStatusColor = (s) => ({
                         <div v-else class="space-y-4">
                             <div v-for="rx in prescriptions" :key="rx.id"
                                  class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm hover:shadow-md transition cursor-pointer group relative overflow-hidden"
-                                 @click="openChecklist(rx)">
+                                 @click="isNurse || userRole === 'admin' ? openChecklist(rx) : null">
 
                                 <div class="absolute left-0 top-0 bottom-0 w-1.5" :class="rx.status === 'Active' ? 'bg-emerald-500' : 'bg-amber-400'"></div>
                                 <div class="flex justify-between items-start ml-3">
                                     <div>
-                                        <h4 class="font-bold text-slate-800 text-lg group-hover:text-emerald-600 transition">{{ rx.drug_name }}</h4>
+                                        <h4 class="font-bold text-slate-800 text-lg transition" :class="{'group-hover:text-emerald-600': isNurse}">{{ rx.drug_name }}</h4>
                                         <div class="flex items-center gap-3 mt-1 text-xs font-bold text-slate-500">
                                             <span class="bg-slate-100 px-2 py-0.5 rounded">{{ rx.dose }}</span>
                                             <span class="flex items-center text-blue-600 bg-blue-50 px-2 py-0.5 rounded border border-blue-100">

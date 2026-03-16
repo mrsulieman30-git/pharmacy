@@ -10,6 +10,7 @@ use Tests\TestCase;
 
 class LabResultVerificationTest extends TestCase
 {
+    use \Illuminate\Foundation\Testing\RefreshDatabase;
     // use RefreshDatabase; // Commented out to avoid wiping the DB if not configured for testing
 
     public function test_lab_result_verification_route_model_binding()

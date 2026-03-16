@@ -34,6 +34,17 @@ class RadiologyController extends Controller
      */
     public function showReport(OrderItem $orderItem): Response
     {
+        // Security check: If the user is a patient, they can only view their own reports
+        if (auth()->user()->role === 'patient') {
+            $patient = \App\Models\Patient::where('email', auth()->user()->email)
+                            ->orWhere('primary_phone', auth()->user()->phone)
+                            ->first();
+
+            if (!$patient || $orderItem->order->patient_id !== $patient->id) {
+                abort(403, 'Unauthorized access to radiology report.');
+            }
+        }
+
         $orderItem->load(['order.patient', 'order.doctor', 'service', 'radiologyReport.images', 'radiologyReport.reporter']);
 
         return Inertia::render('Radiology/Reports/Show', [

@@ -418,8 +418,13 @@ const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currenc
                         <UserIcon class="w-6 h-6"/>
                     </div>
                     <div>
-                        <h1 class="text-xl font-black text-slate-800 leading-none tracking-tight">{{ patient.first_name }} {{ patient.last_name }}</h1>
-                        <div class="text-xs font-medium text-slate-500 mt-1 flex gap-3">
+                        <div class="flex items-center gap-3">
+                            <h1 class="text-xl font-black text-slate-800 leading-none tracking-tight">{{ patient.first_name }} {{ patient.last_name }}</h1>
+                            <Link :href="route('patients.show', patient.id)" class="text-[10px] font-bold uppercase tracking-widest bg-slate-100 hover:bg-slate-200 text-slate-600 px-2 py-0.5 rounded border border-slate-200 transition">
+                                View Profile
+                            </Link>
+                        </div>
+                        <div class="text-xs font-medium text-slate-500 mt-2 flex gap-3">
                             <span class="bg-slate-100 px-2 py-0.5 rounded border border-slate-200">UHID: {{ patient.uhid }}</span>
                             <span class="bg-blue-50 text-blue-700 px-2 py-0.5 rounded border border-blue-100">{{ patient.age_display }} / {{ patient.gender }}</span>
                             <span v-if="patient.is_pregnant" class="bg-pink-100 text-pink-700 px-2 py-0.5 rounded font-bold animate-pulse border border-pink-200">
