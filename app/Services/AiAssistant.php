@@ -113,8 +113,18 @@ class AiAssistant
 
             $messages[] = ['role' => 'user', 'content' => $prompt];
 
-            $result = OpenAI::chat()->create([
-                'model' => 'gpt-3.5-turbo',
+            $deepseekApiKey = config('services.deepseek.api_key');
+            if (!$deepseekApiKey) {
+                 return "AI Service Unavailable. Missing configuration.";
+            }
+
+            $client = \OpenAI::factory()
+                ->withApiKey($deepseekApiKey)
+                ->withBaseUri('https://api.deepseek.com/v1')
+                ->make();
+
+            $result = $client->chat()->create([
+                'model' => 'deepseek-chat',
                 'messages' => $messages,
             ]);
 

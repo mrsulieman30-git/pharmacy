@@ -44,10 +44,8 @@ class ClinicalDecisionSupportService
         }
 
         try {
-            // Evaluate math expression safely
-            // Note: In real world, use a math parser library like MathExecutor to avoid eval entirely
-            // Here we ensure it's strictly numbers and basic operators from the regex above
-            $result = eval("return $evaluatedFormula;");
+            $executor = new \NXP\MathExecutor();
+            $result = $executor->execute($evaluatedFormula);
             return $result;
         } catch (\Throwable $e) {
             throw new \InvalidArgumentException('Error evaluating formula: ' . $e->getMessage());
