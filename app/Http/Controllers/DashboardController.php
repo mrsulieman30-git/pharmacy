@@ -87,8 +87,20 @@ class DashboardController extends Controller
                 ->count();
         }
 
+        $upcomingAppointmentsList = [];
+        if ($user->role === 'doctor' || $user->role === 'clinician') {
+             $upcomingAppointmentsList = Appointment::with(['patient', 'clinic'])
+                ->where('clinician_id', $user->id)
+                ->where('appointment_time', '>=', now())
+                ->where('status', '!=', 'Cancelled')
+                ->orderBy('appointment_time', 'asc')
+                ->take(10)
+                ->get();
+        }
+
         return Inertia::render('Dashboard', [
             'stats' => $stats,
+            'upcomingAppointmentsList' => $upcomingAppointmentsList,
         ]);
     }
 }

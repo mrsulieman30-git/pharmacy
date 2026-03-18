@@ -6,12 +6,26 @@ import {
     CalendarDaysIcon,
     BeakerIcon,
     ShoppingBagIcon,
-    ArrowTrendingUpIcon
+    ArrowTrendingUpIcon,
+    ClockIcon,
+    BuildingOfficeIcon
 } from '@heroicons/vue/24/solid';
+import { Link } from '@inertiajs/vue3';
 
 const props = defineProps({
     stats: Object,
+    upcomingAppointmentsList: {
+        type: Array,
+        default: () => []
+    }
 });
+
+const formatDate = (dateString) => {
+    if (!dateString) return '';
+    return new Date(dateString).toLocaleDateString(undefined, {
+        weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+    });
+};
 </script>
 
 <template>
@@ -91,12 +105,44 @@ const props = defineProps({
 
             </div>
 
-            <!-- Welcome Section -->
-            <div class="bg-gradient-to-br from-gray-900 to-gray-800 rounded-3xl p-8 text-white shadow-xl">
-                <h1 class="text-3xl font-bold mb-2">{{ $t('Welcome to HMS Dashboard') }}</h1>
-                <p class="text-gray-400 max-w-2xl">
-                    {{ $t('Monitor hospital operations, patient flow, and departmental performance in real-time. Use the sidebar to navigate to specific modules.') }}
-                </p>
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <!-- Welcome Section -->
+                <div class="bg-gradient-to-br from-gray-900 to-gray-800 rounded-3xl p-8 text-white shadow-xl lg:col-span-2">
+                    <h1 class="text-3xl font-bold mb-2">{{ $t('Welcome to HMS Dashboard') }}</h1>
+                    <p class="text-gray-400 max-w-2xl">
+                        {{ $t('Monitor hospital operations, patient flow, and departmental performance in real-time. Use the sidebar to navigate to specific modules.') }}
+                    </p>
+                </div>
+
+                <!-- Upcoming Appointments for Doctors -->
+                <div class="bg-white rounded-3xl shadow-sm border border-gray-100 p-6 flex flex-col h-full lg:col-span-1" v-if="['doctor', 'clinician'].includes($page.props.auth.user.role)">
+                    <h3 class="font-bold text-gray-800 text-lg mb-4 flex items-center">
+                        <CalendarDaysIcon class="w-5 h-5 mr-2 text-indigo-500"/>
+                        Upcoming Appointments
+                    </h3>
+
+                    <div v-if="upcomingAppointmentsList.length > 0" class="flex-1 overflow-y-auto space-y-3 pr-2">
+                        <Link :href="route('appointments.consultation', apt.id)" v-for="apt in upcomingAppointmentsList" :key="apt.id" class="block bg-gray-50 hover:bg-indigo-50 border border-gray-100 p-3 rounded-xl transition cursor-pointer">
+                            <div class="flex justify-between items-start mb-2">
+                                <div class="font-bold text-sm text-gray-900">{{ apt.patient?.user?.name || 'Unknown Patient' }}</div>
+                                <span class="px-2 py-0.5 bg-blue-100 text-blue-800 text-[10px] rounded font-bold uppercase">{{ apt.status }}</span>
+                            </div>
+                            <div class="text-xs text-gray-500 flex items-center mb-1">
+                                <ClockIcon class="w-3.5 h-3.5 mr-1" /> {{ formatDate(apt.appointment_time) }}
+                            </div>
+                            <div class="text-xs text-gray-500 flex items-center">
+                                <BuildingOfficeIcon class="w-3.5 h-3.5 mr-1" /> {{ apt.clinic?.name || 'General Clinic' }}
+                            </div>
+                        </Link>
+                    </div>
+                    <div v-else class="flex-1 flex flex-col items-center justify-center text-gray-400 py-10">
+                        <CalendarDaysIcon class="w-12 h-12 mb-2 opacity-20"/>
+                        <p class="text-sm">No upcoming appointments.</p>
+                    </div>
+                    <div class="mt-4 pt-4 border-t border-gray-100">
+                        <Link :href="route('appointments.index')" class="text-sm font-bold text-indigo-600 hover:text-indigo-800 text-center block w-full">View Calendar &rarr;</Link>
+                    </div>
+                </div>
             </div>
 
         </div>

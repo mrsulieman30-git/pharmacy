@@ -1,6 +1,6 @@
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
-import { Head, useForm, router } from '@inertiajs/vue3';
+import { Head, Link, useForm, router } from '@inertiajs/vue3';
 import { ref } from 'vue';
 import Modal from '@/Components/Modal.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
@@ -95,7 +95,7 @@ const destroy = (id) => {
                                             <BuildingOfficeIcon class="w-5 h-5"/>
                                         </div>
                                         <div class="ml-4">
-                                            <div class="text-sm font-bold text-gray-900">{{ clinic.name }}</div>
+                                            <Link :href="route('clinics.show', clinic.id)" class="text-sm font-bold text-indigo-600 hover:text-indigo-900">{{ clinic.name }}</Link>
                                             <div class="text-xs text-gray-500">{{ clinic.department }}</div>
                                         </div>
                                     </div>

@@ -24,6 +24,20 @@ class ClinicController extends Controller
     }
 
     /**
+     * Display the specified resource.
+     */
+    public function show(Clinic $clinic)
+    {
+        $clinic->load('users');
+        $users = User::whereIn('role', ['Doctor', 'Nurse', 'Reception'])->get(['id', 'name', 'role']);
+
+        return Inertia::render('Admin/Clinics/Show', [
+            'clinic' => $clinic,
+            'users' => $users
+        ]);
+    }
+
+    /**
      * Store a newly created resource in storage.
      */
     public function store(Request $request)
