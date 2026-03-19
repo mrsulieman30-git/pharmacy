@@ -122,7 +122,7 @@ const formatDate = (dateString) => {
                     </h3>
 
                     <div v-if="upcomingAppointmentsList.length > 0" class="flex-1 overflow-y-auto space-y-3 pr-2">
-                        <Link :href="route('appointments.consultation', apt.id)" v-for="apt in upcomingAppointmentsList" :key="apt.id" class="block bg-gray-50 hover:bg-indigo-50 border border-gray-100 p-3 rounded-xl transition cursor-pointer">
+                        <Link :href="route('consultation.create', apt.id)" v-for="apt in upcomingAppointmentsList" :key="apt.id" class="block bg-gray-50 hover:bg-indigo-50 border border-gray-100 p-3 rounded-xl transition cursor-pointer">
                             <div class="flex justify-between items-start mb-2">
                                 <div class="font-bold text-sm text-gray-900">{{ apt.patient?.user?.name || 'Unknown Patient' }}</div>
                                 <span class="px-2 py-0.5 bg-blue-100 text-blue-800 text-[10px] rounded font-bold uppercase">{{ apt.status }}</span>

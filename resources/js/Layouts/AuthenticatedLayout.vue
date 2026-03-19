@@ -194,19 +194,19 @@ const isActive = (routeName) => {
                         </Link>
                     </template>
 
-                    <Link v-if="checkRole(['clerk', 'reception', 'Doctor', 'Admin'])" :href="route('clinics.index')" class="nav-item group" :class="{ 'active': isActive('clinics') }">
+                    <Link v-if="checkRole(['clerk', 'reception', 'Doctor', 'doctor', 'Admin'])" :href="route('clinics.index')" class="nav-item group" :class="{ 'active': isActive('clinics') }">
                         <BuildingOfficeIcon class="icon" />
                         <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">{{ $t('Clinics') }}</span>
                     </Link>
 
-                    <div class="px-4 mb-2 mt-6" v-if="checkRole(['Doctor', 'Nurse', 'Emergency'])">
+                    <div class="px-4 mb-2 mt-6" v-if="checkRole(['Doctor', 'doctor', 'Nurse', 'Emergency'])">
                         <div class="h-px w-full bg-gray-100 mb-2" v-if="isSidebarCollapsed"></div>
                         <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider transition-opacity duration-300" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100 px-2'">
                             {{ $t('Clinical') }}
                         </p>
                     </div>
 
-                    <Link v-if="checkRole(['Doctor', 'Nurse'])" :href="route('ipd.index')" class="nav-item group" :class="{ 'active': isActive('ipd.index') }">
+                    <Link v-if="checkRole(['Doctor', 'doctor', 'Nurse'])" :href="route('ipd.index')" class="nav-item group" :class="{ 'active': isActive('ipd.index') }">
                         <BuildingOfficeIcon class="icon" />
                         <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">{{ $t('Inpatient (IPD)') }}</span>
                     </Link>
@@ -216,7 +216,7 @@ const isActive = (routeName) => {
                         <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">{{ $t('Nursing Station') }}</span>
                     </Link>
 
-                    <Link v-if="checkRole(['Doctor', 'Nurse', 'Emergency'])" :href="route('emergency.index')" class="nav-item group" :class="{ 'active': isActive('emergency') }">
+                    <Link v-if="checkRole(['Doctor', 'doctor', 'Nurse', 'Emergency'])" :href="route('emergency.index')" class="nav-item group" :class="{ 'active': isActive('emergency') }">
                         <ExclamationTriangleIcon class="icon" />
                         <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">{{ $t('Emergency') }}</span>
                     </Link>
