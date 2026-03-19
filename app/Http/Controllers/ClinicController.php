@@ -14,7 +14,15 @@ class ClinicController extends Controller
      */
     public function index()
     {
-        $clinics = Clinic::with('users')->latest()->paginate(10);
+        $user = auth()->user();
+
+        // Admins (and Super Admin via hasPermission) see all clinics; others see assigned clinics only
+        if ($user && ($user->role === 'Admin' || $user->role === 'Super Admin' || $user->hasPermission('view_all_clinics'))) {
+            $clinics = Clinic::with('users')->latest()->paginate(10);
+        } else {
+            $clinics = $user->clinics()->with('users')->latest()->paginate(10);
+        }
+
         $users = User::all(['id', 'name', 'role']);
 
         return Inertia::render('Admin/Clinics/Index', [
@@ -50,8 +58,15 @@ class ClinicController extends Controller
             'assigned_users' => 'array'
         ]);
 
-        $clinic = Clinic::create($validated);
+        // Remove relational field before creating the clinic record
+        $data = $validated;
+        if (array_key_exists('assigned_users', $data)) {
+            unset($data['assigned_users']);
+        }
 
+        $clinic = Clinic::create($data);
+
+        // Sync assigned users via relationship (pivot table)
         if (!empty($validated['assigned_users'])) {
             $clinic->users()->sync($validated['assigned_users']);
         }
@@ -72,7 +87,13 @@ class ClinicController extends Controller
             'assigned_users' => 'array'
         ]);
 
-        $clinic->update($validated);
+        // Remove relational field before updating the clinic record
+        $data = $validated;
+        if (array_key_exists('assigned_users', $data)) {
+            unset($data['assigned_users']);
+        }
+
+        $clinic->update($data);
 
         if (isset($validated['assigned_users'])) {
             $clinic->users()->sync($validated['assigned_users']);
