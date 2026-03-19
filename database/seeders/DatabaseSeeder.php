@@ -27,6 +27,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             DataMigrationSeeder::class,
             BedSeeder::class,
+            ClinicSeeder::class,
             DiagnosisCodeSeeder::class,
             InventorySeeder::class,
             SettingsSeeder::class,
