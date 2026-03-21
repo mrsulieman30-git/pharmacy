@@ -53,7 +53,7 @@ class DashboardController extends Controller
 
             // Upcoming Appointments: Only for this doctor
             $stats['upcoming_appointments'] = Appointment::where('clinician_id', $user->id)
-                ->where('appointment_time', '>=', now())
+                ->whereDate('appointment_time', now()->toDateString())
                 ->where('status', '!=', 'Cancelled')
                 ->count();
 
@@ -91,7 +91,7 @@ class DashboardController extends Controller
         if ($user->role === 'doctor' || $user->role === 'Doctor' || $user->role === 'clinician') {
              $upcomingAppointmentsList = Appointment::with(['patient', 'clinic'])
                 ->where('clinician_id', $user->id)
-                ->where('appointment_time', '>=', now())
+                ->whereDate('appointment_time', now()->toDateString())
                 ->where('status', '!=', 'Cancelled')
                 ->orderBy('appointment_time', 'asc')
                 ->take(10)

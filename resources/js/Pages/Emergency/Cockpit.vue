@@ -180,28 +180,12 @@ const viewReport = async (item) => {
         const response = await axios.get(route('lab.results.report.data', item.id));
         activeReport.value = response.data;
 
-        // Transform the data into the structure expected by Lab/Review.vue
-        // Review.vue expects: { [orderId]: [ { order_item: {...}, test: {...}, result_value... } ] }
-        const mappedResults = activeReport.value.lab_result.items.map(res => ({
-            id: res.id,
-            test: { name: res.parameter_name, is_panel: false },
-            order_item: {
-                service: activeReport.value.service,
-                order: activeReport.value.order,
-            },
-            order_item_id: activeReport.value.id,
-            result_value: res.result_value,
-            flag: res.is_abnormal ? 'Flag' : 'Normal',
-            units: res.unit,
-            reference_range: res.reference_range,
-            notes: activeReport.value.lab_result.comments,
-            created_at: activeReport.value.lab_result.created_at,
-            verifier: activeReport.value.lab_result.verifier
-        }));
+        // The endpoint returns data already structured for ReviewReport component
+        // which expects: { [orderId]: [ resultObjects ] }
+        reportDataMap.value = response.data;
 
-        reportDataMap.value = {
-             [item.order_id]: mappedResults
-        };
+        // Return early since the new endpoint returns mapped data.
+        return;
 
     } catch (error) {
         console.error("Failed to fetch report", error);

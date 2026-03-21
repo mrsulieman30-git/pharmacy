@@ -40,6 +40,15 @@ class LabController extends Controller
         $stats = [
             'pending'   => OrderItem::where('status', 'Pending')
                             ->whereHas('service', fn($q) => $q->where('department', 'Laboratory'))
+                            ->whereHas('order', function($q) {
+                                $q->whereHas('patient.admissions', function($a) {
+                                    $a->where('status', 'Admitted');
+                                })->orWhereHas('patient.bills', function($b) {
+                                    // Ensure we are checking the specific bill for this order via appointment
+                                    $b->where('status', 'Paid')
+                                      ->whereColumn('bills.appointment_id', 'orders.appointment_id');
+                                });
+                            })
                             ->count(),
             'collected' => OrderItem::where('status', 'Sample Collected')->count(),
             'verify'    => OrderItem::where('status', 'Result Ready')->count(),
@@ -49,8 +58,17 @@ class LabController extends Controller
         ];
 
         // 2. WORKLIST (Pending Collection)
+        // Wait for payment unless IPD. So we check if the bill is paid, OR if patient is IPD (Admitted).
         $pendingOrderIds = OrderItem::where('status', 'Pending')
             ->whereHas('service', fn($q) => $q->where('department', 'Laboratory'))
+            ->whereHas('order', function($q) {
+                $q->whereHas('patient.admissions', function($a) {
+                    $a->where('status', 'Admitted');
+                })->orWhereHas('patient.bills', function($b) {
+                    $b->where('status', 'Paid')
+                      ->whereColumn('bills.appointment_id', 'orders.appointment_id');
+                });
+            })
             ->select('order_id')->distinct()->pluck('order_id');
 
         $worklist = Order::whereIn('id', $pendingOrderIds)
