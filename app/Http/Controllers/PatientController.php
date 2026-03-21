@@ -175,7 +175,7 @@ class PatientController extends Controller
             $emailToSave = $proposedEmail;
         }
 
-        DB::transaction(function () use ($validatedData, $firstName, $lastName, $fullPhoneNumber, $defaultPassword, $emailToSave) {
+        DB::transaction(function () use ($validatedData, $firstName, $lastName, $fullPhoneNumber, $defaultPassword, $emailToSave, $allergiesArray) {
             // Generate UHID Sequence
             $lastUhIdNumeric = Setting::where('key', 'last_uhid_numeric')->value('value') ?? 0;
             $newUhId = 'P' . str_pad($lastUhIdNumeric + 1, 5, '0', STR_PAD_LEFT);

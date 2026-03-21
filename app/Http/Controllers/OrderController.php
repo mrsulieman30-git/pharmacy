@@ -25,7 +25,7 @@ class OrderController extends Controller
         $user = Auth::user();
 
         // Security: Ensure doctors can only order for their own appointments
-        if (($user->role === 'doctor' || $user->role === 'clinician') && $appointment->clinician_id !== $user->id) {
+        if (($user->role === 'doctor' || $user->role === 'Doctor' || $user->role === 'clinician') && $appointment->clinician_id !== $user->id) {
             abort(403, 'Unauthorized action.');
         }
 

@@ -36,7 +36,7 @@ class UnifiedOrderController extends Controller
         $user = Auth::user();
 
         // Basic Role Check (Fallback)
-        $allowedRoles = ['Doctor', 'Nurse', 'Receptionist', 'Pharmacist', 'Super Admin', 'Admin'];
+        $allowedRoles = ['Doctor', 'doctor', 'Nurse', 'nurse', 'Receptionist', 'Pharmacist', 'pharmacist', 'Super Admin', 'Admin', 'admin'];
         if (!in_array($user->role, $allowedRoles)) {
              abort(403, 'Unauthorized action.');
         }
