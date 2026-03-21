@@ -165,12 +165,15 @@ class Bill extends Model
 
                 if ($contract) {
                     // Calculate Splits based on Contract Rules
-                    if ($contract->co_pay_amount !== null && $contract->co_pay_amount >= 0) {
+                    // If a specific co-pay amount is set AND is > 0, use it. Otherwise, fallback to coverage percentage.
+                    // (A co_pay of exactly 0 is often just a default and shouldn't override a valid coverage percentage)
+                    if ($contract->co_pay_amount !== null && $contract->co_pay_amount > 0) {
                         // Fixed Co-pay: Patient pays fixed amount, Insurance pays rest
                         $patientAmt = min($totalPrice, $contract->co_pay_amount * $quantity);
                         $insuranceAmt = max(0, $totalPrice - $patientAmt);
-                    } elseif ($contract->coverage_percentage > 0) {
+                    } elseif ($contract->coverage_percentage !== null) {
                         // Percentage: Insurance pays X%, Patient pays rest
+                        // Note: Some percentages might be 0 meaning 0 coverage, handled here.
                         $insuranceAmt = $totalPrice * ($contract->coverage_percentage / 100);
                         $patientAmt = max(0, $totalPrice - $insuranceAmt);
                     }

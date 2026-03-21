@@ -10,13 +10,20 @@ const unreadCount = ref(0);
 const isOpen = ref(false);
 
 const fetchNotifications = async () => {
+    // Only attempt to fetch if the user is logged in
+    if (!page.props.auth || !page.props.auth.user) {
+        return;
+    }
+
     try {
         const { data } = await axios.get(route('notifications.index'));
         // The controller returns an object { unread_count: 0, notifications: [] }
         notifications.value = data.notifications || [];
         unreadCount.value = data.unread_count || 0;
     } catch (e) {
-        console.error("Notification fetch failed", e);
+        if (e.response && e.response.status !== 401) {
+            console.error("Notification fetch failed", e);
+        }
     }
 };
 

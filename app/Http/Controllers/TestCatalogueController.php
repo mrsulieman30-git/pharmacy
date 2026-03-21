@@ -317,8 +317,8 @@ class TestCatalogueController extends Controller
         }
 
         // Available Tests (excluding self to prevent circular dependency)
-        $availableTests = LabTest::where('is_panel', false)
-            ->where('id', '!=', $labTestDef->id ?? 0)
+        $availableTests = LabTest::where('lab_tests.is_panel', false)
+            ->where('lab_tests.id', '!=', $labTestDef->id ?? 0)
             ->join('services', 'lab_tests.service_id', '=', 'services.id')
             ->where('services.status', '!=', 'inactive')
             ->select('lab_tests.id', 'lab_tests.name', 'lab_tests.units', 'lab_tests.code')
