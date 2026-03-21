@@ -245,6 +245,17 @@ class PharmacyController extends Controller
                     'insurance_amount' => 0
                 ]);
 
+                // Pre-dispense logic: POS safeguards
+                if ($invItem->service && $invItem->service->is_controlled_substance) {
+                    if (!$patient && empty($validated['customer_name'])) {
+                        throw new \Exception('Controlled substances require a registered patient or valid ID verification (customer name).');
+                    }
+                }
+
+                if ($invItem->service && $invItem->service->requires_prescription) {
+                    // Logic to enforce prescription validation could go here
+                }
+
                 // C. Record Physical Dispensation
                 PharmacyDispensation::create([
                     'order_item_id' => $orderItem->id,
@@ -252,6 +263,9 @@ class PharmacyController extends Controller
                     'quantity_dispensed' => $item['quantity'],
                     'dispensed_by_user_id' => Auth::id(),
                     'verified_at' => now(),
+                    'batch_number_dispensed' => $invItem->batch_number,
+                    'expiry_date_dispensed' => $invItem->expiry_date,
+                    'dispense_type' => 'Retail POS'
                 ]);
 
                 // D. Deduct Stock

@@ -43,7 +43,7 @@ class DashboardController extends Controller
         // 4. Dashboard Stats Logic
         $stats = [];
 
-        if ($user->role === 'doctor' || $user->role === 'clinician') {
+        if ($user->role === 'doctor' || $user->role === 'Doctor' || $user->role === 'clinician') {
             // -- DOCTOR VIEW: SCOPED DATA --
 
             // Total Patients: Only unique patients seen by this doctor
@@ -88,7 +88,7 @@ class DashboardController extends Controller
         }
 
         $upcomingAppointmentsList = [];
-        if ($user->role === 'doctor' || $user->role === 'clinician') {
+        if ($user->role === 'doctor' || $user->role === 'Doctor' || $user->role === 'clinician') {
              $upcomingAppointmentsList = Appointment::with(['patient', 'clinic'])
                 ->where('clinician_id', $user->id)
                 ->where('appointment_time', '>=', now())
