@@ -28,6 +28,7 @@ const form = useForm({
     full_name: '',
     date_of_birth: '',
     gender: 'Male',
+    blood_group: '',
     primary_phone_country_code: '+252',
     primary_phone: '',
     email: '',
@@ -278,6 +279,21 @@ const submit = () => {
                                 <select v-model="form.gender" class="w-full rounded-lg border-gray-300 focus:ring-indigo-500 focus:border-indigo-500 shadow-sm transition" required>
                                     <option value="Male">{{ $t('Male') }}</option>
                                     <option value="Female">{{ $t('Female') }}</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label class="block text-sm font-bold text-gray-700 mb-1">{{ $t('Blood Group') }}</label>
+                                <select v-model="form.blood_group" class="w-full rounded-lg border-gray-300 focus:ring-indigo-500 focus:border-indigo-500 shadow-sm transition">
+                                    <option value="">{{ $t('Unknown') }}</option>
+                                    <option value="A+">A+</option>
+                                    <option value="A-">A-</option>
+                                    <option value="B+">B+</option>
+                                    <option value="B-">B-</option>
+                                    <option value="AB+">AB+</option>
+                                    <option value="AB-">AB-</option>
+                                    <option value="O+">O+</option>
+                                    <option value="O-">O-</option>
                                 </select>
                             </div>
 

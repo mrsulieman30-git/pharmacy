@@ -11,6 +11,7 @@ import {
     ScaleIcon,
     CheckCircleIcon,
     CurrencyDollarIcon,
+    ExclamationCircleIcon,
     UserGroupIcon
 } from '@heroicons/vue/24/solid';
 
@@ -88,6 +89,17 @@ const maxDeptVal = props.charts?.departments?.length
                     <div class="text-3xl font-black text-green-600">{{ formatCurrency(stats.collected) }}</div>
                     <div class="text-xs text-gray-400 mt-1">Cash & Card Payments</div>
                 </div>
+
+                <!-- Uncollected -->
+                <Link :href="route('billing.index')" class="block bg-white p-6 rounded-2xl shadow-sm border border-gray-100 relative overflow-hidden hover:shadow-md transition cursor-pointer group">
+                    <div class="absolute right-[-10px] top-[-10px] w-24 h-24 bg-orange-50 rounded-full opacity-50 group-hover:bg-orange-100 transition-colors"></div>
+                    <div class="flex items-center gap-4 mb-2">
+                        <div class="p-3 bg-orange-100 rounded-xl text-orange-600"><ExclamationCircleIcon class="w-6 h-6"/></div>
+                        <span class="text-sm font-bold text-gray-500 uppercase group-hover:text-orange-600 transition-colors">Not Collected</span>
+                    </div>
+                    <div class="text-3xl font-black text-orange-600">{{ formatCurrency(stats.uncollected || 0) }}</div>
+                    <div class="text-xs text-indigo-500 font-bold mt-1 uppercase tracking-wider group-hover:underline">Click to view unpaid bills →</div>
+                </Link>
 
                 <!-- Expenses -->
                 <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 relative overflow-hidden">

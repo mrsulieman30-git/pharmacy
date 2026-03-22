@@ -102,7 +102,7 @@ const updateField = (index, field, val) => {
                     </div>
 
                     <div class="flex justify-between items-end mt-2">
-                        <div class="flex items-center gap-2">
+                        <div v-if="item.type !== 'Laboratory'" class="flex items-center gap-2">
                             <label class="text-[10px] font-bold uppercase opacity-60">Qty</label>
                             <input
                                 type="number"
@@ -111,6 +111,10 @@ const updateField = (index, field, val) => {
                                 @input="updateQuantity(index, $event.target.value)"
                                 class="w-12 h-7 text-xs font-bold text-center border-slate-300 rounded focus:ring-blue-500 focus:border-blue-500"
                             />
+                        </div>
+                        <div v-else class="flex items-center gap-2">
+                            <!-- Empty div to push price to right, or could show static Qty: 1 -->
+                            <span class="text-[10px] font-bold uppercase opacity-60 bg-gray-100 px-2 rounded">Qty: 1</span>
                         </div>
                         <div v-if="canSeePrices" class="text-sm font-bold font-mono">{{ currencySymbol }}{{ (item.price * (item.quantity || 1)).toFixed(2) }}</div>
                     </div>

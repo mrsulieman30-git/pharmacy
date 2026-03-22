@@ -162,7 +162,7 @@ const viewNote = () => {
     if(!props.visit.doctor_notes) return;
     activeNote.value = {
         date: props.visit.updated_at,
-        doctor: props.visit.doctor?.name || 'Duty Doctor',
+        doctor: props.visit.doctor?.name || props.visit.patient?.doctor?.name || page.props.auth.user.name,
         content: props.visit.doctor_notes
     };
     showNoteModal.value = true;
@@ -213,6 +213,31 @@ const getStatusColor = (status) => {
         case 'Verified': return 'bg-emerald-100 text-emerald-700 border-emerald-200';
         case 'Prescribed': return 'bg-teal-100 text-teal-700 border-teal-200';
         default: return 'bg-gray-100 text-gray-600 border-gray-200';
+    }
+};
+
+// Disposition actions
+const admitPatient = () => {
+    if (confirm("Are you sure you want to admit this patient?")) {
+        // Mock default bed id for simplicity or open a modal to select bed
+        // For now, redirect or just hit the endpoint with a dummy bed (assuming IPD is set up)
+        alert('Please assign a bed in the IPD module or implement the Bed Selection Modal.');
+    }
+};
+
+const dischargePatient = () => {
+    if (confirm("Are you sure you want to discharge this patient?")) {
+        router.post(route('emergency.discharge', props.visit.id), {}, {
+            preserveScroll: true
+        });
+    }
+};
+
+const transferPatient = () => {
+    if (confirm("Are you sure you want to transfer this patient?")) {
+        router.post(route('emergency.transfer', props.visit.id), {}, {
+            preserveScroll: true
+        });
     }
 };
 </script>
@@ -312,7 +337,7 @@ const getStatusColor = (status) => {
                             <div @click="viewNote" class="bg-white p-4 rounded-[11px] border border-gray-200 shadow-sm hover:shadow-md hover:border-slate-400 transition cursor-pointer group relative overflow-hidden">
                                 <div class="absolute top-0 left-0 w-1 h-full bg-slate-900 group-hover:bg-red-600 transition-colors"></div>
                                 <div class="flex justify-between items-start mb-2">
-                                    <div class="text-xs font-bold text-slate-800 uppercase">{{ visit.doctor?.name || 'Duty Doctor' }}</div>
+                                    <div class="text-xs font-bold text-slate-800 uppercase">{{ visit.doctor?.name || visit.patient?.doctor?.name || page.props.auth.user.name }}</div>
                                     <div class="text-[10px] text-slate-400 font-mono">{{ new Date(visit.updated_at).toLocaleDateString() }}</div>
                                 </div>
                                 <p class="text-sm text-gray-600 line-clamp-3 font-serif leading-relaxed">{{ visit.doctor_notes }}</p>
@@ -327,12 +352,12 @@ const getStatusColor = (status) => {
                 <div class="space-y-6">
                     <div class="bg-white border border-gray-200 rounded-[11px] shadow-sm p-6">
                         <h3 class="font-bold text-slate-800 mb-4 uppercase text-xs tracking-wider border-b border-gray-100 pb-2">Disposition</h3>
-                        <button class="w-full py-4 bg-red-600 hover:bg-red-700 text-white font-bold rounded-[8px] shadow-lg mb-3 flex items-center justify-center transition transform active:scale-[0.98] group">
+                        <button @click="admitPatient" class="w-full py-4 bg-red-600 hover:bg-red-700 text-white font-bold rounded-[8px] shadow-lg mb-3 flex items-center justify-center transition transform active:scale-[0.98] group">
                             <ArrowRightOnRectangleIcon class="w-5 h-5 mr-2 group-hover:translate-x-1 transition"/> Admit Patient
                         </button>
                         <div class="grid grid-cols-2 gap-3">
-                            <button class="py-3 border border-gray-300 rounded-[8px] font-bold text-gray-600 text-xs uppercase hover:bg-gray-50 transition">Discharge</button>
-                            <button class="py-3 border border-gray-300 rounded-[8px] font-bold text-gray-600 text-xs uppercase hover:bg-gray-50 transition">Transfer</button>
+                            <button @click="dischargePatient" class="py-3 border border-gray-300 rounded-[8px] font-bold text-gray-600 text-xs uppercase hover:bg-gray-50 transition">Discharge</button>
+                            <button @click="transferPatient" class="py-3 border border-gray-300 rounded-[8px] font-bold text-gray-600 text-xs uppercase hover:bg-gray-50 transition">Transfer</button>
                         </div>
                     </div>
 
@@ -345,9 +370,15 @@ const getStatusColor = (status) => {
                         <div v-else class="text-xs text-slate-400 italic py-2">Financials Restricted</div>
 
                         <div class="mt-4 pt-4 border-t border-gray-100 flex items-center justify-between text-xs">
-                            <span class="text-slate-500 font-bold">Status:</span>
+                            <span class="text-slate-500 font-bold">Current Bill Status:</span>
                             <span class="font-bold uppercase" :class="visit.bill?.status === 'Paid' ? 'text-green-600' : 'text-red-500'">
                                 {{ visit.bill?.status || 'Unpaid' }}
+                            </span>
+                        </div>
+                        <div class="mt-2 pt-2 border-t border-gray-100 flex items-center justify-between text-xs">
+                            <span class="text-slate-500 font-bold">Historical Unpaid Bills:</span>
+                            <span class="font-bold uppercase" :class="visit.patient?.bills?.filter(b => b.status === 'Unpaid' && b.id !== visit.bill?.id).length ? 'text-red-500' : 'text-green-600'">
+                                {{ visit.patient?.bills?.filter(b => b.status === 'Unpaid' && b.id !== visit.bill?.id).length || 0 }}
                             </span>
                         </div>
                     </div>

@@ -130,7 +130,7 @@ const getColor = (category) => {
                     </div>
                 </div>
                 <button @click.stop="selectItem(item)" class="flex items-center gap-3 p-2 hover:bg-slate-50 rounded-lg transition-colors">
-                     <span class="text-sm font-bold text-slate-600">{{ $page.props.settings?.currency_symbol || '$' }}{{ item.price }}</span>
+                     <span v-if="!['doctor', 'clinician'].includes($page.props.auth?.user?.role?.toLowerCase())" class="text-sm font-bold text-slate-600">{{ $page.props.settings?.currency_symbol || '$' }}{{ item.price }}</span>
                      <PlusIcon class="w-5 h-5 text-slate-300 group-hover:text-blue-500" />
                 </button>
             </div>

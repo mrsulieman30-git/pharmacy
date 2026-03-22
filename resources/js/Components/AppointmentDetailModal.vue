@@ -193,13 +193,13 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeyDown));
         <button @click="emit('close')" class="w-full sm:w-auto px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium hover:bg-gray-50 transition text-gray-700">Close</button>
         
         <div class="flex gap-2 w-full sm:w-auto" v-if="!showCancelConfirmation">
-            <button v-if="appointment.status === 'Scheduled'" @click="confirmCancel" class="flex-1 sm:flex-none px-4 py-2 bg-white border border-red-200 text-red-600 rounded-lg text-sm font-bold hover:bg-red-50 transition">Cancel</button>
+            <button v-if="appointment.status === 'Scheduled' || appointment.status === 'In Progress'" @click="confirmCancel" class="flex-1 sm:flex-none px-4 py-2 bg-white border border-red-200 text-red-600 rounded-lg text-sm font-bold hover:bg-red-50 transition">Cancel</button>
             
-            <Link v-if="appointment.status === 'Scheduled'" :href="safeRoute('consultation.create', appointment.id)" class="flex-1 sm:flex-none px-5 py-2 bg-indigo-600 text-white rounded-lg text-sm font-bold hover:bg-indigo-700 shadow-md transition flex justify-center items-center">
-                Start Consult
+            <Link v-if="appointment.status === 'Scheduled' || appointment.status === 'In Progress'" :href="safeRoute('consultation.create', appointment.id)" class="flex-1 sm:flex-none px-5 py-2 bg-indigo-600 text-white rounded-lg text-sm font-bold hover:bg-indigo-700 shadow-md transition flex justify-center items-center">
+                {{ appointment.status === 'In Progress' ? 'Resume Consult' : 'Start Consult' }}
             </Link>
             
-            <button v-if="appointment.status === 'Scheduled'" @click="updateStatus('Completed')" class="flex-1 sm:flex-none px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-bold hover:bg-green-700 shadow-md transition">Mark Done</button>
+            <button v-if="appointment.status === 'Scheduled' || appointment.status === 'In Progress'" @click="updateStatus('Completed')" class="flex-1 sm:flex-none px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-bold hover:bg-green-700 shadow-md transition">Mark Done</button>
             
             <button v-if="appointment.status === 'Completed' && appointment.id" @click="generateBill" class="flex-1 sm:flex-none px-4 py-2 bg-purple-600 text-white rounded-lg text-sm font-bold hover:bg-purple-700 shadow-md transition">Generate Bill</button>
         </div>

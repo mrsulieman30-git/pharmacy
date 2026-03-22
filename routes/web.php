@@ -304,6 +304,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         // Actions
         Route::post('/patient/{id}/admit', [EmergencyController::class, 'admit'])->name('admit');
+        Route::post('/patient/{id}/discharge', [EmergencyController::class, 'discharge'])->name('discharge');
+        Route::post('/patient/{id}/transfer', [EmergencyController::class, 'transfer'])->name('transfer');
 
         // API for Bed Selection Modal
         Route::get('/beds/available', [EmergencyController::class, 'getAvailableBeds'])->name('beds.available');

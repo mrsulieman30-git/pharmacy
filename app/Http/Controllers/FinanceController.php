@@ -36,6 +36,11 @@ class FinanceController extends Controller
             ->where('status', '!=', 'Paid')
             ->sum('insurance_amount');
 
+        // Total Uncollected
+        $uncollectedAmount = Bill::where('status', 'Unpaid')
+            ->whereBetween('created_at', [$start, $end])
+            ->sum(DB::raw('(total_amount - discount_amount) - paid_amount'));
+
         // 2. Expenses
         $totalExpenses = Expense::whereBetween('expense_date', [$start, $end])->sum('amount');
 
@@ -68,6 +73,7 @@ class FinanceController extends Controller
             'stats' => [
                 'revenue' => $totalRevenue,
                 'collected' => $collectedRevenue,
+                'uncollected' => $uncollectedAmount,
                 'receivables' => $receivables,
                 'insurance_pending' => $insurancePending,
                 'expenses' => $totalExpenses,

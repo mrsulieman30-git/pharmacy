@@ -106,6 +106,15 @@ class EmergencyController extends Controller
 
         DB::transaction(function () use ($validated) {
             // 1. Find or Create Patient
+            // Generate sequential ER ID
+            $lastErPatient = Patient::where('uhid', 'like', 'ER-%')->orderBy('id', 'desc')->first();
+            $nextNumber = 1;
+            if ($lastErPatient) {
+                $lastNumber = intval(str_replace('ER-', '', $lastErPatient->uhid));
+                $nextNumber = $lastNumber + 1;
+            }
+            $erUhid = 'ER-' . str_pad($nextNumber, 5, '0', STR_PAD_LEFT);
+
             $patient = Patient::firstOrCreate(
                 ['primary_phone' => $validated['primary_phone']],
                 [
@@ -114,7 +123,7 @@ class EmergencyController extends Controller
                     'date_of_birth' => $validated['date_of_birth'],
                     'gender' => $validated['gender'],
                     'primary_phone_country_code' => '+249', // FIX: Default Country Code
-                    'uhid' => 'ER-' . strtoupper(Str::random(6)),
+                    'uhid' => $erUhid,
                     'created_by_user_id' => Auth::id()
                 ]
             );
@@ -168,6 +177,7 @@ class EmergencyController extends Controller
     {
         $visit = EmergencyVisit::with([
             'patient',
+            'patient.bills', // Ensure full billing history is loaded
             'patient.vitals' => fn($q) => $q->latest()->limit(10)->with('user'),
 
             // FIX: Eager load 'labResult' so we can show findings in the popup
@@ -376,5 +386,35 @@ class EmergencyController extends Controller
             ->groupBy('ward');
 
         return response()->json($beds);
+    }
+
+    /**
+     * Discharge patient from ER.
+     */
+    public function discharge($id)
+    {
+        $visit = EmergencyVisit::findOrFail($id);
+
+        $visit->update([
+            'status' => 'Discharged',
+            'discharge_time' => now()
+        ]);
+
+        return redirect()->route('emergency.index')->with('success', 'Patient discharged from Emergency.');
+    }
+
+    /**
+     * Transfer patient from ER.
+     */
+    public function transfer($id)
+    {
+        $visit = EmergencyVisit::findOrFail($id);
+
+        $visit->update([
+            'status' => 'Transferred',
+            'discharge_time' => now()
+        ]);
+
+        return redirect()->route('emergency.index')->with('success', 'Patient transferred.');
     }
 }

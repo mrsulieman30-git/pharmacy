@@ -209,6 +209,12 @@ class Bill extends Model
             // Update Header Totals immediately
             $this->recalculateTotals();
 
+            // Auto-mark $0 invoices as Paid
+            if ($this->total_amount <= 0 && $this->status !== 'Paid') {
+                $this->update(['status' => 'Paid']);
+                $this->refreshTotal(); // Triggers the Paid event hooks
+            }
+
             return $item;
         });
     }

@@ -277,11 +277,6 @@ const isActive = (routeName) => {
                         <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">{{ $t('User Management') }}</span>
                     </Link>
 
-                                    <Link v-if="checkRole(['Doctor'])" :href="route('clinics.index')" class="nav-item group" :class="{ 'active': isActive('clinics') }">
-                                        <BuildingStorefrontIcon class="icon" />
-                                        <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">{{ $t('Clinics') }}</span>
-                                    </Link>
-
                     <Link v-if="checkRole('Admin')" :href="route('services.index')" class="nav-item group" :class="{ 'active': isActive('services') }">
                         <CircleStackIcon class="icon" />
                         <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">{{ $t('Services') }}</span>

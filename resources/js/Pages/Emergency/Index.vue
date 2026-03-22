@@ -14,8 +14,19 @@ const formatTime = (iso) => {
 
 // Calculate wait time relative to now
 const getWaitTime = (arrival) => {
-    const diff = (new Date() - new Date(arrival)) / 60000; // minutes
-    return Math.floor(diff) + ' min';
+    const diffMins = Math.floor((new Date() - new Date(arrival)) / 60000);
+    if (diffMins < 60) return diffMins + ' mins';
+
+    const hours = Math.floor(diffMins / 60);
+    const mins = diffMins % 60;
+
+    if (hours < 24) {
+        return `${hours}h ${mins}m`;
+    }
+
+    const days = Math.floor(hours / 24);
+    const remainingHours = hours % 24;
+    return `${days}d ${remainingHours}h`;
 };
 </script>
 

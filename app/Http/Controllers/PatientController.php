@@ -112,6 +112,7 @@ class PatientController extends Controller
             'full_name' => 'required|string|max:200',
             'date_of_birth' => 'required|date|before:today',
             'gender' => 'required|string',
+            'blood_group' => 'nullable|string|max:5',
             'primary_phone_country_code' => 'required|string|max:5',
             'primary_phone' => 'required|string|max:20',
             'email' => ['nullable', 'email', Rule::unique('patients')->whereNull('deleted_at')],
@@ -185,6 +186,7 @@ class PatientController extends Controller
                 'last_name' => $lastName,
                 'date_of_birth' => $validatedData['date_of_birth'],
                 'gender' => $validatedData['gender'],
+                'blood_group' => $validatedData['blood_group'] ?? null,
                 'primary_phone_country_code' => $validatedData['primary_phone_country_code'],
                 'primary_phone' => $fullPhoneNumber,
                 'email' => $emailToSave, // Use generated/cleaned email
@@ -300,6 +302,7 @@ class PatientController extends Controller
         $validatedData = $request->validate([
             'first_name' => 'required|string|max:255',
             'last_name' => 'required|string|max:255',
+            'blood_group' => 'nullable|string|max:5',
             'allergies' => 'nullable|string',
             // Add specific validation rules for update scenarios if needed
             'insurance_provider_id' => 'nullable|exists:insurance_providers,id',
@@ -312,7 +315,7 @@ class PatientController extends Controller
         }
 
         $patient->update(array_merge(
-            $request->only(['first_name', 'last_name', 'gender', 'date_of_birth', 'email']),
+            $request->only(['first_name', 'last_name', 'gender', 'date_of_birth', 'email', 'blood_group']),
             ['allergies' => $allergiesArray]
         ));
 

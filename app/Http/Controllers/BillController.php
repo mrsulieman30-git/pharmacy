@@ -188,14 +188,23 @@ class BillController extends Controller
      */
     public function destroy(Bill $bill)
     {
-        if ($bill->status === 'Paid') {
-            return back()->with('error', 'Cannot void a fully paid bill.');
+        // Allow admin to void paid bills
+        if ($bill->status === 'Paid' && Auth::user()->role !== 'admin' && Auth::user()->role !== 'Super Admin') {
+            return back()->with('error', 'Only Admins can void a fully paid bill.');
         }
 
-        $bill->update(['status' => 'Void']);
-        $bill->delete();
+        DB::transaction(function () use ($bill) {
+            // Delete payments associated with this bill (Undo finance)
+            $bill->payments()->delete();
 
-        return redirect()->route('billing.index')->with('success', 'Bill voided.');
+            // Mark items back to Pending or handle logic if needed
+            // Currently items are linked via service_id. OrderItems status might need to be reversed if tightly coupled.
+
+            $bill->update(['status' => 'Void', 'paid_amount' => 0]);
+            $bill->delete(); // Soft delete
+        });
+
+        return redirect()->route('billing.index')->with('success', 'Bill voided and payments undone.');
     }
 
     /**

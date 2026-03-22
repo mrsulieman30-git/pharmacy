@@ -72,7 +72,7 @@ class PayrollController extends Controller
             })
             ->where('order_items.status', '!=', 'Cancelled')
             ->whereBetween('orders.created_at', [$start, $end])
-            ->sum('order_items.cost');
+            ->sum('order_items.price');
 
         $generatedRevenue = $appointmentRevenue + $orderRevenue;
 
@@ -211,7 +211,7 @@ class PayrollController extends Controller
                 ->where(fn($q) => $q->where('orders.doctor_id', $clinician->id)->orWhere('orders.clinician_id', $clinician->id))
                 ->where('order_items.status', '!=', 'Cancelled')
                 ->whereBetween('orders.created_at', [$start, $end])
-                ->sum('order_items.cost');
+                ->sum('order_items.price');
 
             $totalRev = $appointmentRev + $orderRev;
 
