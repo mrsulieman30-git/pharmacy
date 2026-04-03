@@ -43,7 +43,12 @@ const form = useForm({
     time_format: props.settings.time_format || 'H:i',
     pagination_limit: props.settings.pagination_limit || '15',
     enable_patient_portal: props.settings.enable_patient_portal || 'yes',
-    maintenance_mode: props.settings.maintenance_mode || 'no'
+    maintenance_mode: props.settings.maintenance_mode || 'no',
+    '2fa_enabled': props.settings['2fa_enabled'] || '0',
+
+    // CBC Specific
+    lab_cbc_analyzer_type: props.settings.lab_cbc_analyzer_type || '5-part',
+    lab_cbc_enabled_params: JSON.parse(props.settings.lab_cbc_enabled_params || '["RBC", "WBC", "Hb", "Hct", "MCV", "MCH", "MCHC", "Platelets", "RDW-CV", "Neutrophils %", "Lymphocytes %", "Monocytes %", "Eosinophils %", "Basophils %"]')
 });
 
 const logoPreview = ref(props.settings.hospital_logo ? `/storage/${props.settings.hospital_logo}` : null);
@@ -157,6 +162,25 @@ const submit = () => {
                             <div><InputLabel value="Lab Director Name" /><TextInput v-model="form.lab_director_name" class="mt-1 block w-full" /></div>
                             <div><InputLabel value="Lab Director Credentials" /><TextInput v-model="form.lab_director_credentials" class="mt-1 block w-full" placeholder="MD, PhD" /></div>
 
+                            <div class="col-span-2 border-b border-gray-100 pb-4 mb-2 mt-4"><h4 class="font-bold text-sm text-gray-700 italic underline">CBC Analyzer & Parameters</h4></div>
+                            <div>
+                                <InputLabel value="CBC Analyzer Type" />
+                                <select v-model="form.lab_cbc_analyzer_type" class="mt-1 block w-full border-gray-300 focus:border-indigo-500 focus:ring-indigo-500 rounded-md shadow-sm text-sm">
+                                    <option value="3-part">3-Part (WBC, Lym, Mid, Gran)</option>
+                                    <option value="5-part">5-Part (WBC, Lym, Mon, Eos, Bas, Neu)</option>
+                                </select>
+                                <p class="text-[10px] text-gray-500 mt-1">3-Part mode will automatically distribute 'Mid' cells into Monocytes/Eosinophils.</p>
+                            </div>
+                            <div class="col-span-2">
+                                <InputLabel value="Enabled Optional CBC Parameters" />
+                                <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-2 p-4 bg-gray-50 rounded-xl border border-gray-100">
+                                    <label v-for="param in ['RDW-SD', 'MPV', 'NRBCs', 'Reticulocytes', 'Blasts']" :key="param" class="flex items-center gap-2 cursor-pointer">
+                                        <input type="checkbox" :value="param" v-model="form.lab_cbc_enabled_params" class="rounded text-indigo-600 focus:ring-indigo-500">
+                                        <span class="text-xs font-bold text-gray-600">{{ param }}</span>
+                                    </label>
+                                </div>
+                            </div>
+
                             <div class="col-span-2 border-b border-gray-100 pb-4 mb-2 mt-4"><h4 class="font-bold text-sm text-gray-700">Pharmacy Options</h4></div>
                             <div><InputLabel value="Prescription Validity (Days)" /><TextInput v-model="form.prescription_validity_days" type="number" class="mt-1 block w-full" /></div>
                         </div>
@@ -193,6 +217,14 @@ const submit = () => {
                                 <select v-model="form.maintenance_mode" class="mt-1 block w-full border-red-300 text-red-700 focus:border-red-500 focus:ring-red-500 rounded-md shadow-sm">
                                     <option value="no">Off (System Live)</option>
                                     <option value="yes">On (Lockout Users)</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <InputLabel value="Two-Factor Authentication (2FA)" />
+                                <select v-model="form['2fa_enabled']" class="mt-1 block w-full border-gray-300 focus:border-indigo-500 focus:ring-indigo-500 rounded-md shadow-sm">
+                                    <option value="0">Disabled</option>
+                                    <option value="1">Enabled (Require Email PIN)</option>
                                 </select>
                             </div>
                         </div>

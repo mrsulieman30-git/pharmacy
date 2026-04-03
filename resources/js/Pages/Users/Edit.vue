@@ -9,13 +9,17 @@ import {
     CheckBadgeIcon,
     ArrowLeftIcon,
     KeyIcon,
-    BuildingOfficeIcon
+    BuildingOfficeIcon,
+    SparklesIcon
 } from '@heroicons/vue/24/solid';
 import InputError from '@/Components/InputError.vue';
+import axios from 'axios';
 
 const props = defineProps({
     user: Object,
-    clinics: Array // Passed from controller
+    clinics: Array, // Passed from controller
+    labDepartments: Array,
+    hospitalLabMode: Boolean
 });
 
 // We use POST with _method: 'PUT' to handle file uploads correctly in Laravel
@@ -26,6 +30,10 @@ const form = useForm({
     role: props.user.role,
     speciality: props.user.speciality,
     consultation_fee: props.user.consultation_fee,
+    bio: props.user.bio || '',
+    qualifications: props.user.qualifications || '',
+    experience_years: props.user.experience_years || 0,
+    ai_summary: props.user.ai_summary || '',
     photo: null,
     password: '',
     password_confirmation: '',
@@ -55,6 +63,24 @@ const submit = () => {
         forceFormData: true,
         preserveScroll: true,
     });
+};
+
+const isGenerating = ref(false);
+const generateAiSummary = async () => {
+    if (!props.user.id) return;
+    isGenerating.value = true;
+    try {
+        const response = await axios.post(route('users.generate_summary', props.user.id));
+        if (response.data.success) {
+            form.ai_summary = response.data.ai_summary;
+        } else {
+            alert('Failed to generate summary: ' + response.data.message);
+        }
+    } catch (e) {
+        alert('Failed to connect to AI service. Ensure keys are configured.');
+    } finally {
+        isGenerating.value = false;
+    }
 };
 </script>
 
@@ -147,6 +173,40 @@ const submit = () => {
                                     <div>
                                         <label class="label text-indigo-900">Consultation Fee ($)</label>
                                         <input v-model="form.consultation_fee" type="number" step="0.01" class="input-field bg-white border-indigo-200 focus:border-indigo-500" placeholder="0.00">
+                                    </div>
+                                    <div class="md:col-span-2">
+                                        <label class="label text-indigo-900">Qualifications</label>
+                                        <input v-model="form.qualifications" type="text" class="input-field bg-white border-indigo-200 focus:border-indigo-500" placeholder="e.g. MD, PhD, FACC">
+                                    </div>
+                                    <div class="md:col-span-2">
+                                        <label class="label text-indigo-900">Professional Bio</label>
+                                        <textarea v-model="form.bio" rows="3" class="input-field bg-white border-indigo-200 focus:border-indigo-500" placeholder="Brief professional background..."></textarea>
+                                    </div>
+                                    <div>
+                                        <label class="label text-indigo-900">Years of Experience</label>
+                                        <input v-model="form.experience_years" type="number" min="0" step="0.5" class="input-field bg-white border-indigo-200 focus:border-indigo-500" placeholder="0">
+                                    </div>
+                                    <div class="md:col-span-2 mt-4 pt-4 border-t border-indigo-100">
+                                        <div class="flex items-center justify-between mb-2">
+                                            <label class="label text-indigo-900 !mb-0 flex items-center gap-1.5"><SparklesIcon class="w-4 h-4 text-indigo-500"/> Patient-Facing AI Summary</label>
+                                            <button type="button" @click="generateAiSummary" :disabled="isGenerating" class="text-xs bg-indigo-500 text-white px-3 py-1.5 rounded-lg hover:bg-indigo-600 font-bold transition flex items-center gap-1 shadow-sm disabled:opacity-50">
+                                                <SparklesIcon class="w-3 h-3" :class="{'animate-spin': isGenerating}"/>
+                                                {{ isGenerating ? 'Generating...' : 'Auto-Generate' }}
+                                            </button>
+                                        </div>
+                                        <textarea v-model="form.ai_summary" rows="4" class="input-field bg-white border-indigo-200 focus:border-indigo-500" placeholder="A warm, professional summary for the patient portal..."></textarea>
+                                        <p class="text-xs text-indigo-500 mt-1 font-medium">This formatted summary is what patients will read on the portal.</p>
+                                    </div>
+                                </div>
+
+                                <div v-if="form.role === 'lab' && hospitalLabMode" class="grid grid-cols-1 md:grid-cols-2 gap-5 bg-teal-50/50 p-5 rounded-2xl border border-teal-100 mt-4 text-left">
+                                    <div class="md:col-span-2">
+                                        <label class="label text-teal-900">Assigned Laboratory Department</label>
+                                        <select v-model="form.speciality" class="input-field bg-white border-teal-200 focus:border-teal-500">
+                                            <option value="">-- All Departments (General Lab Staff) --</option>
+                                            <option v-for="dept in labDepartments" :key="dept" :value="dept">{{ dept }}</option>
+                                        </select>
+                                        <p class="text-xs text-teal-700 mt-1 font-bold">This staff member will only be able to enter results for tests in this specific department.</p>
                                     </div>
                                 </div>
                             </div>

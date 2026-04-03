@@ -38,8 +38,7 @@ const resultFlag = computed(() => {
 const submit = () => {
     form.result_value = form.result_numeric !== null ? form.result_numeric.toString() : form.result_value;
 
-    // FIX: Changed 'lab-results.store' to 'lab.results.store' to match web.php
-    form.post(route('lab.results.store', props.orderItem.id));
+    form.post(route('lab.storeResult', props.orderItem.id));
 };
 </script>
 

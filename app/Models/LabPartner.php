@@ -30,34 +30,45 @@ class LabPartner extends Model
 
     protected $appends = ['current_due'];
 
-    // Login User Account
+    // --- Relationships ---
+
+    /** Login User Account */
     public function user()
     {
         return $this->belongsTo(User::class);
     }
 
-    // Bills generated for this lab
+    /** Bills generated for this lab */
     public function bills()
     {
         return $this->hasMany(Bill::class);
     }
 
-    // Orders sent by this lab
+    /** Orders sent by this lab */
     public function orders()
     {
         return $this->hasMany(Order::class);
     }
 
-    // Calculate how much they owe right now
+    // --- Scopes ---
+
+    /** Only active partners */
+    public function scopeActive($query)
+    {
+        return $query->where('is_active', true);
+    }
+
+    // --- Accessors ---
+
+    /**
+     * Calculate current outstanding balance using a single aggregate query
+     * instead of loading all bills into memory (N+1 fix).
+     */
     public function getCurrentDueAttribute()
     {
-        // Sum of unpaid or partial bills
-        // We calculate (Total - Paid) for all bills linked to this partner
-        return $this->bills()
+        return (float) $this->bills()
             ->whereIn('status', ['Unpaid', 'Partial'])
-            ->get()
-            ->sum(function ($bill) {
-                return $bill->balance_due;
-            });
+            ->selectRaw('COALESCE(SUM(total_amount - insurance_amount - discount_amount - paid_amount), 0) as due')
+            ->value('due');
     }
 }

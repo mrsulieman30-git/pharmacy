@@ -22,7 +22,8 @@ import {
     SparklesIcon,
     ClockIcon,
     UserIcon,
-    ShieldCheckIcon
+    ShieldCheckIcon,
+    ArrowLeftIcon
 } from '@heroicons/vue/24/solid';
 
 const props = defineProps({
@@ -84,8 +85,8 @@ const history = computed(() => {
     props.patient.orders?.forEach(o => {
         o.items?.forEach(i => {
             list.push({
-                type: i.service.department,
-                name: i.service.name,
+                type: i.service ? i.service.department : 'General',
+                name: i.service ? i.service.name : (i.item_name || 'External Item'),
                 date: i.created_at,
                 status: i.status,
                 id: i.id
@@ -123,6 +124,9 @@ const history = computed(() => {
                     </div>
 
                     <div class="flex items-center gap-3">
+                        <Link :href="route('patients.index')" class="p-2 text-slate-400 hover:text-indigo-600 hover:bg-slate-50 rounded-lg transition mr-1" title="Back to List">
+                            <ArrowLeftIcon class="w-6 h-6"/>
+                        </Link>
                         <button @click="showInvoiceHistoryModal = true" class="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-50 rounded-lg transition" title="Invoices">
                             <BanknotesIcon class="w-6 h-6"/>
                         </button>
@@ -229,8 +233,34 @@ const history = computed(() => {
                 </div>
             </div>
 
+            <div v-if="activeTab === 'clinical'" class="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm space-y-6">
+                <h3 class="font-bold text-lg mb-6 flex items-center text-slate-800">
+                    <ClipboardDocumentListIcon class="w-5 h-5 mr-3 text-indigo-500"/>
+                    Clinical History & Notes
+                </h3>
+                
+                <div v-if="patient.clinical_notes && patient.clinical_notes.length > 0" class="space-y-4">
+                    <div v-for="note in patient.clinical_notes" :key="note.id" class="p-5 border border-slate-100 bg-slate-50 rounded-2xl hover:bg-slate-100 transition shadow-sm">
+                        <div class="flex justify-between items-center mb-3">
+                            <span class="text-xs font-bold text-indigo-600 uppercase tracking-wide bg-indigo-50 px-2 py-1 rounded">{{ note.note_type || 'Clinical Note' }}</span>
+                            <span class="text-xs font-medium text-slate-400 flex items-center">
+                                <ClockIcon class="w-4 h-4 mr-1"/> {{ formatDate(note.created_at) }}
+                            </span>
+                        </div>
+                        <p class="text-slate-700 text-sm leading-relaxed whitespace-pre-wrap">{{ note.content }}</p>
+                    </div>
+                </div>
+                
+                <div v-else class="text-center py-10">
+                    <DocumentTextIcon class="w-12 h-12 mx-auto text-slate-300 mb-3"/>
+                    <p class="text-slate-500 font-medium">No clinical history or notes found for this patient.</p>
+                </div>
+            </div>
+
             <div v-if="activeTab === 'history'" class="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm">
-                <h3 class="font-bold text-lg mb-6">Patient Timeline</h3>
+                <h3 class="font-bold text-lg mb-6 flex items-center text-slate-800">
+                    <ClockIcon class="w-5 h-5 mr-3 text-indigo-500"/> Patient Timeline
+                </h3>
                 <div class="space-y-6 relative border-l-2 border-slate-100 ml-3">
                     <div v-for="event in history" :key="event.id" class="pl-8 relative group">
                         <div class="absolute -left-[9px] top-1 w-4 h-4 bg-white border-4 rounded-full transition group-hover:scale-125"

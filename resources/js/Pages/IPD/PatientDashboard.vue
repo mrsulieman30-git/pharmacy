@@ -3,6 +3,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import { ref, onMounted, computed, watch } from 'vue';
 import axios from 'axios';
+import Chart from 'chart.js/auto';
 import {
     HeartIcon, ClipboardDocumentListIcon,
     ChatBubbleLeftRightIcon, ArrowLeftIcon, PlusIcon,
@@ -11,6 +12,7 @@ import {
     PrinterIcon, BeakerIcon
 } from '@heroicons/vue/24/solid';
 import UnifiedOrderModal from '@/Components/UnifiedOrderModal.vue';
+import Modal from '@/Components/Modal.vue';
 
 // --- PROPS (Safe Defaults from Code 2) ---
 const props = defineProps({
@@ -18,6 +20,7 @@ const props = defineProps({
     vitals: { type: Array, default: () => [] },
     labs: { type: Array, default: () => [] },
     notes: { type: Array, default: () => [] },
+    checklist: { type: Object, default: () => ({ unpaid_bills: 0, pending_orders: 0 }) },
     auth: Object // Needed to verify doctor identity for deletion
 });
 
@@ -95,6 +98,9 @@ const formatTime = (dateString) => {
     return new Date(dateString).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
 };
 
+// --- DISCHARGE MODAL STATE ---
+const showDischargeModal = ref(false);
+
 // --- DATA LOADING ---
 const loadMar = async () => {
     if(!props.admission?.id) return;
@@ -144,6 +150,54 @@ const deletePrescription = async (id) => {
         loadMar();
     } catch(e) { alert("Authorization Error: Only the prescribing doctor can delete this."); }
 };
+
+// --- SMART VITALS TRENDLINES CHART ---
+import { nextTick } from 'vue';
+
+const vitalsChartCanvas = ref(null);
+const viewMode = ref('graph'); // 'graph' or 'table'
+let vitalsChartInstance = null;
+
+watch(showVitalsHistory, async (isOpen) => {
+    if (isOpen) {
+        await nextTick();
+        if (vitalsChartInstance) vitalsChartInstance.destroy();
+
+        const ctx = vitalsChartCanvas.value?.getContext('2d');
+        if (!ctx) return;
+
+        // Oldest string back to newest for timeline curves
+        const reversedVitals = [...props.vitals].reverse();
+
+        const labels = reversedVitals.map(v => formatDate(v.created_at));
+        const bpSystolic = reversedVitals.map(v => parseFloat(v.bp_systolic) || 0);
+        const bpDiastolic = reversedVitals.map(v => parseFloat(v.bp_diastolic) || 0);
+        const heartRate = reversedVitals.map(v => parseFloat(v.heart_rate) || 0);
+        const temp = reversedVitals.map(v => parseFloat(v.temperature_celsius) || 0);
+
+        vitalsChartInstance = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [
+                    { label: 'Systolic BP', data: bpSystolic, borderColor: '#ef4444', backgroundColor: 'transparent', tension: 0.2 },
+                    { label: 'Diastolic BP', data: bpDiastolic, borderColor: '#3b82f6', backgroundColor: 'transparent', tension: 0.2 },
+                    { label: 'Heart Rate', data: heartRate, borderColor: '#ec4899', backgroundColor: 'transparent', tension: 0.2 },
+                    { label: 'Temp', data: temp, borderColor: '#f59e0b', backgroundColor: 'transparent', tension: 0.2 }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 10 } } } },
+                scales: {
+                    y: { beginAtZero: false, ticks: { font: { size: 10 } } },
+                    x: { ticks: { font: { size: 10 } } }
+                }
+            }
+        });
+    }
+});
 
 // --- ADMINISTRATION FLOW (WITH WARNINGS) ---
 const openChecklist = (rx) => { activeRx.value = rx; };
@@ -235,6 +289,20 @@ const getLabStatusColor = (s) => ({
             <div class="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-6 relative z-10">
                 <div class="flex items-center gap-5">
                     <Link :href="route('ipd.index')" class="p-3 bg-white/10 rounded-2xl backdrop-blur-md hover:bg-white/20 transition border border-white/10"><ArrowLeftIcon class="w-6 h-6 text-white"/></Link>
+                    
+                    <div class="relative flex-shrink-0">
+                        <img v-if="patient.photo_url" 
+                             class="h-16 w-16 rounded-2xl object-cover border-2 border-white/20 shadow-xl" 
+                             :src="patient.photo_url" 
+                             alt="Patient Photo" />
+                        <div v-else 
+                             class="h-16 w-16 rounded-2xl bg-white/10 backdrop-blur-md flex items-center justify-center border-2 border-white/10 shadow-xl">
+                            <span class="text-2xl font-black text-white uppercase tracking-tighter">
+                                {{ patient.first_name?.[0] }}{{ patient.last_name?.[0] }}
+                            </span>
+                        </div>
+                        <div class="absolute -bottom-1 -right-1 w-5 h-5 bg-emerald-500 border-2 border-slate-900 rounded-full shadow-lg"></div>
+                    </div>
                     <div>
                         <h1 class="text-3xl font-black leading-none">{{ patient.first_name }} {{ patient.last_name }}</h1>
                         <div class="flex items-center gap-3 text-sm font-medium text-slate-400 mt-2">
@@ -247,7 +315,15 @@ const getLabStatusColor = (s) => ({
                     </div>
                 </div>
                 <div class="flex gap-3">
-                    <button @click="showUnifiedModal = true" class="px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold shadow-lg flex items-center transition transform active:scale-95">
+                    <button v-if="(isDoctor || userRole === 'admin') && admission.status !== 'Discharged'" @click="showDischargeModal = true" class="px-5 py-3 bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-bold shadow-lg flex items-center transition transform active:scale-95 gap-2">
+                        <CheckCircleIcon class="h-5 w-5" />
+                        Discharge Patient
+                    </button>
+                    <a :href="route('ipd.discharge-summary', admission.id)" target="_blank" class="px-5 py-3 bg-white/10 hover:bg-white/20 border border-white/20 text-white rounded-xl font-bold shadow-lg flex items-center transition transform active:scale-95 gap-2">
+                        <PrinterIcon class="h-5 w-5 text-white/80" />
+                        Discharge Summary
+                    </a>
+                    <button v-if="isDoctor || userRole === 'admin'" @click="showUnifiedModal = true" class="px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold shadow-lg flex items-center transition transform active:scale-95">
                         <PlusIcon class="w-5 h-5 mr-2"/> Clinical Order (Lab/Rx)
                     </button>
                 </div>
@@ -326,7 +402,7 @@ const getLabStatusColor = (s) => ({
                     <div v-if="activeTab === 'labs'" class="animate-in">
                         <div class="flex justify-between items-center mb-8">
                             <h3 class="text-2xl font-black text-slate-800">Lab Results</h3>
-                            <Link :href="route('lab.requests.create', patient.id)" class="text-sm font-bold text-indigo-600 bg-indigo-50 px-5 py-2.5 rounded-xl hover:bg-indigo-100 flex items-center">
+                            <Link v-if="isDoctor || userRole === 'admin'" :href="route('lab.requests.create', patient.id)" class="text-sm font-bold text-indigo-600 bg-indigo-50 px-5 py-2.5 rounded-xl hover:bg-indigo-100 flex items-center">
                                 <PlusIcon class="w-4 h-4 mr-2"/> Order New Test
                             </Link>
                         </div>
@@ -481,6 +557,64 @@ const getLabStatusColor = (s) => ({
             @success="loadMar"
         />
 
+        <!-- Pre-Discharge Checklist Modal -->
+        <Modal :show="showDischargeModal" @close="showDischargeModal = false">
+            <div class="bg-white rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden border border-slate-200">
+                <div class="p-6 border-b border-slate-100 bg-slate-50 flex justify-between items-center">
+                    <div>
+                        <h2 class="text-xl font-black text-slate-800">Pre-Discharge Checklist</h2>
+                        <p class="text-xs text-slate-500 mt-0.5">Safety & Finance Clearance</p>
+                    </div>
+                    <button @click="showDischargeModal = false" class="w-8 h-8 flex items-center justify-center rounded-full bg-white hover:bg-slate-100 text-slate-400 transition">&times;</button>
+                </div>
+                <div class="p-6 bg-white space-y-4">
+                    
+                    <!-- Checklist Item 1: Bills -->
+                    <div class="flex items-center justify-between p-4 rounded-2xl border" :class="(checklist?.unpaid_bills || 0) > 0 ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200'">
+                        <div class="flex items-center gap-3">
+                            <div class="p-2 rounded-full" :class="(checklist?.unpaid_bills || 0) > 0 ? 'bg-amber-100 text-amber-600' : 'bg-emerald-100 text-emerald-600'">
+                                <CheckBadgeIcon class="w-5 h-5"/>
+                            </div>
+                            <div>
+                                <h4 class="font-bold text-slate-800 text-sm">Financial Settlement</h4>
+                                <p class="text-xs text-slate-500">{{ (checklist?.unpaid_bills || 0) > 0 ? `${checklist.unpaid_bills} unpaid invoices pending` : 'All bills settled' }}</p>
+                            </div>
+                        </div>
+                        <span v-if="(checklist?.unpaid_bills || 0) === 0" class="text-emerald-600"><CheckCircleIcon class="w-6 h-6" /></span>
+                        <span v-else class="text-amber-600"><ExclamationTriangleIcon class="w-6 h-6" /></span>
+                    </div>
+
+                    <!-- Checklist Item 2: Orders -->
+                    <div class="flex items-center justify-between p-4 rounded-2xl border" :class="(checklist?.pending_orders || 0) > 0 ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200'">
+                        <div class="flex items-center gap-3">
+                            <div class="p-2 rounded-full" :class="(checklist?.pending_orders || 0) > 0 ? 'bg-amber-100 text-amber-600' : 'bg-emerald-100 text-emerald-600'">
+                                <BeakerIcon class="w-5 h-5"/>
+                            </div>
+                            <div>
+                                <h4 class="font-bold text-slate-800 text-sm">Clinical Clearance</h4>
+                                <p class="text-xs text-slate-500">{{ (checklist?.pending_orders || 0) > 0 ? `${checklist.pending_orders} active orders remaining` : 'No active orders' }}</p>
+                            </div>
+                        </div>
+                        <span v-if="(checklist?.pending_orders || 0) === 0" class="text-emerald-600"><CheckCircleIcon class="w-6 h-6" /></span>
+                        <span v-else class="text-amber-600"><ExclamationTriangleIcon class="w-6 h-6" /></span>
+                    </div>
+
+                    <div v-if="usePage().props.errors.discharge" class="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-sm font-bold">
+                        {{ usePage().props.errors.discharge }}
+                    </div>
+
+                </div>
+                <div class="p-6 bg-slate-50 border-t border-slate-100 flex justify-end gap-3">
+                    <button @click="showDischargeModal = false" class="px-4 py-2 text-slate-500 font-bold hover:bg-slate-100 rounded-lg">Cancel</button>
+                    <Link :href="route('ipd.admissions.discharge', admission.id)" method="patch" as="button" 
+                        :disabled="(checklist?.unpaid_bills || 0) > 0 || (checklist?.pending_orders || 0) > 0" 
+                        class="px-6 py-2 rounded-xl font-bold flex items-center shadow-lg transition transform active:scale-95 bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-50 disabled:cursor-not-allowed">
+                        Confirm Discharge
+                    </Link>
+                </div>
+            </div>
+        </Modal>
+
         <div v-if="activeRx" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 print:hidden">
             <div class="bg-white rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden animate-in zoom-in-95 border border-slate-200">
                 <div class="p-6 border-b border-slate-100 bg-slate-50 flex justify-between items-center">
@@ -529,32 +663,49 @@ const getLabStatusColor = (s) => ({
         <div v-if="showVitalsHistory" class="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 print:hidden">
             <div class="bg-white w-full max-w-4xl h-[80vh] shadow-2xl rounded-2xl flex flex-col overflow-hidden animate-in zoom-in-95">
                 <div class="p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50">
-                    <h2 class="text-xl font-black text-slate-800 flex items-center"><HeartIcon class="w-6 h-6 mr-2 text-rose-500"/> Vitals History</h2>
+                    <div class="flex items-center gap-4">
+                        <h2 class="text-xl font-black text-slate-800 flex items-center"><HeartIcon class="w-6 h-6 mr-2 text-rose-500"/> Vitals History</h2>
+                        
+                        <!-- Toggle Buttons -->
+                        <div class="flex bg-slate-200 p-1 rounded-lg text-xs font-bold">
+                            <button @click="viewMode = 'graph'" :class="viewMode === 'graph' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500'" class="px-3 py-1.5 rounded-md transition duration-200">Graph</button>
+                            <button @click="viewMode = 'table'" :class="viewMode === 'table' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500'" class="px-3 py-1.5 rounded-md transition duration-200">Table</button>
+                        </div>
+                    </div>
                     <button @click="showVitalsHistory = false" class="p-2 bg-white rounded-full text-slate-400 hover:text-slate-600 border border-slate-200"><XMarkIcon class="w-5 h-5"/></button>
                 </div>
-                <div class="flex-1 overflow-y-auto p-6 bg-white">
-                    <table class="w-full text-left text-sm">
-                        <thead class="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider font-bold">
-                            <tr>
-                                <th class="py-3 px-4 rounded-tl-lg">Date & Time</th>
-                                <th class="py-3 px-4">BP</th>
-                                <th class="py-3 px-4">HR</th>
-                                <th class="py-3 px-4">Temp</th>
-                                <th class="py-3 px-4">SpO2</th>
-                                <th class="py-3 px-4 rounded-tr-lg">Recorded By</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-slate-100">
-                            <tr v-for="v in vitals" :key="v.id" class="hover:bg-slate-50 font-mono text-sm">
-                                <td class="py-3 px-4 text-slate-600">{{ formatDate(v.created_at) }} {{ formatTime(v.created_at) }}</td>
-                                <td class="py-3 px-4 font-bold" :class="parseInt(v.bp_systolic) > 140 || parseInt(v.bp_systolic) < 90 ? 'text-red-600' : 'text-slate-800'">{{ v.bp_systolic }}/{{ v.bp_diastolic }}</td>
-                                <td class="py-3 px-4 font-bold" :class="parseInt(v.heart_rate) > 100 || parseInt(v.heart_rate) < 60 ? 'text-red-600' : 'text-rose-600'">{{ v.heart_rate }}</td>
-                                <td class="py-3 px-4 font-bold" :class="parseFloat(v.temperature_celsius) > 37.5 ? 'text-red-600' : 'text-amber-600'">{{ v.temperature_celsius }}°</td>
-                                <td class="py-3 px-4 font-bold" :class="parseInt(v.oxygen_saturation) < 95 ? 'text-red-600' : 'text-sky-600'">{{ v.oxygen_saturation }}%</td>
-                                <td class="py-3 px-4 text-xs font-sans text-slate-400">{{ v.user?.name || 'Nurse' }}</td>
-                            </tr>
-                        </tbody>
-                    </table>
+                <div class="flex-1 overflow-y-auto p-6 bg-white flex flex-col">
+                    
+                    <!-- Graph View -->
+                    <div v-show="viewMode === 'graph'" class="flex-1 min-h-0 h-full w-full relative">
+                        <canvas ref="vitalsChartCanvas" class="w-full h-full"></canvas>
+                    </div>
+
+                    <!-- Table View -->
+                    <div v-if="viewMode === 'table'" class="overflow-x-auto">
+                        <table class="w-full text-left text-sm">
+                            <thead class="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider font-bold">
+                                <tr>
+                                    <th class="py-3 px-4 rounded-tl-lg">Date & Time</th>
+                                    <th class="py-3 px-4">BP</th>
+                                    <th class="py-3 px-4">HR</th>
+                                    <th class="py-3 px-4">Temp</th>
+                                    <th class="py-3 px-4">SpO2</th>
+                                    <th class="py-3 px-4 rounded-tr-lg">Recorded By</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                <tr v-for="v in vitals" :key="v.id" class="hover:bg-slate-50 font-mono text-sm">
+                                    <td class="py-3 px-4 text-slate-600">{{ formatDate(v.created_at) }} {{ formatTime(v.created_at) }}</td>
+                                    <td class="py-3 px-4 font-bold" :class="parseInt(v.bp_systolic) > 140 || parseInt(v.bp_systolic) < 90 ? 'text-red-600' : 'text-slate-800'">{{ v.bp_systolic }}/{{ v.bp_diastolic }}</td>
+                                    <td class="py-3 px-4 font-bold" :class="parseInt(v.heart_rate) > 100 || parseInt(v.heart_rate) < 60 ? 'text-red-600' : 'text-rose-600'">{{ v.heart_rate }}</td>
+                                    <td class="py-3 px-4 font-bold" :class="parseFloat(v.temperature_celsius) > 37.5 ? 'text-red-600' : 'text-amber-600'">{{ v.temperature_celsius }}°</td>
+                                    <td class="py-3 px-4 font-bold" :class="parseInt(v.oxygen_saturation) < 95 ? 'text-red-600' : 'text-sky-600'">{{ v.oxygen_saturation }}%</td>
+                                    <td class="py-3 px-4 text-xs font-sans text-slate-400">{{ v.user?.name || 'Nurse' }}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
                     <div v-if="!vitals || vitals.length === 0" class="text-center py-10 text-slate-400 italic">No historical data available.</div>
                 </div>
             </div>
@@ -564,7 +715,7 @@ const getLabStatusColor = (s) => ({
 </template>
 
 <style scoped>
-.animate-in { animation-duration: 300ms; animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
 @import url('https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&display=swap');
+.animate-in { animation-duration: 300ms; animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
 .font-signature { font-family: 'Dancing Script', cursive; }
 </style>

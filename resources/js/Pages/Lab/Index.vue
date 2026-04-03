@@ -49,7 +49,7 @@ const openPanelEntry = (item) => {
 
 // Save Results
 const submitResults = (orderItem) => {
-    form.post(route('lab.results.store', orderItem.id), {
+    form.post(route('lab.storeResult', orderItem.id), {
         preserveScroll: true,
         onSuccess: () => {
             showPanelModal.value = false;

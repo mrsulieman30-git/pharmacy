@@ -55,4 +55,17 @@ class LabResult extends Model
     {
         return $this->belongsTo(User::class, 'verified_by_user_id');
     }
+
+    /**
+     * Aliases for Patient Portal compatibility
+     */
+    public function labTest()
+    {
+        return $this->test();
+    }
+
+    public function verifiedBy()
+    {
+        return $this->verifier();
+    }
 }

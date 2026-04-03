@@ -151,18 +151,18 @@ class BillController extends Controller
     }
 
     /**
-     * Helper: Move orders from 'Payment Pending' to 'Pending'.
+     * Helper: Move orders from 'Pending Payment' to 'Pending'.
      * This makes them visible to Lab/Pharmacy dashboards.
      */
     private function unlockOrders(Bill $bill)
     {
         if ($bill->appointment_id) {
             // Find order items linked to this appointment
-            // Updates status from 'Payment Pending' -> 'Pending'
+            // Updates status from 'Pending Payment' -> 'Pending'
             OrderItem::whereHas('order', function($q) use ($bill) {
                     $q->where('appointment_id', $bill->appointment_id);
                 })
-                ->where('status', 'Payment Pending')
+                ->where('status', 'Pending Payment')
                 ->update(['status' => 'Pending']);
         }
     }

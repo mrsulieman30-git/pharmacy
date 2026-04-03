@@ -107,7 +107,7 @@ class InsuranceProviderController extends Controller
             'provider' => $provider,
             'claims' => $claims,
             'filters' => $request->all(),
-            'total_due' => $query->sum('insurance_amount') // Total for the filtered selection
+            'total_due' => (float)$query->sum('insurance_amount') // Total for the filtered selection
         ]);
     }
 

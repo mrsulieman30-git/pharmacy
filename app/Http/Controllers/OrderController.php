@@ -47,14 +47,22 @@ class OrderController extends Controller
                 ['appointment_id' => $appointment->id],
                 [
                     'patient_id' => $patientId,
-                    'clinician_id' => $user->id,
+                    'doctor_id' => $user->id,
                     'order_date' => now(),
                     'status' => 'Pending',
                     'notes' => 'CPOE Order'
                 ]
             );
 
-            // 2. Find or Create Bill
+            // 2. Determine Initial Status (IPD vs OPD)
+            $admission = \App\Models\Admission::where('patient_id', $patientId)
+                ->where('status', 'Admitted')
+                ->latest()
+                ->first();
+
+            $initialStatus = $admission ? 'Pending' : 'Pending Payment';
+
+            // 3. Find or Create Bill
             $bill = Bill::firstOrCreate(
                 ['appointment_id' => $appointment->id],
                 [
@@ -64,7 +72,7 @@ class OrderController extends Controller
                 ]
             );
 
-            // 3. Process Each Service Item
+            // 4. Process Each Service Item
             foreach ($validated['items'] as $itemData) {
                 $service = Service::find($itemData['service_id']);
 
@@ -73,7 +81,7 @@ class OrderController extends Controller
                 // DUPLICATE CHECK LOGIC
                 // Check if this patient has a pending/active order for this service
                 $isDuplicate = OrderItem::where('service_id', $service->id)
-                    ->whereIn('status', ['Pending', 'Sample Collected', 'In Progress', 'Payment Pending'])
+                    ->whereIn('status', ['Pending', 'Sample Collected', 'In Progress', 'Pending Payment'])
                     ->whereHas('order', function($q) use ($patientId) {
                         $q->where('patient_id', $patientId);
                     })
@@ -90,11 +98,11 @@ class OrderController extends Controller
                 }
 
                 // Create Order Item
-                // Status is 'Pending' so it appears in specific departmental queues (Pharmacy/Lab)
+                // Status is 'Pending' for IPD or 'Pending Payment' for OPD
                 OrderItem::create([
                     'order_id' => $order->id,
                     'service_id' => $service->id,
-                    'status' => 'Pending',
+                    'status' => $initialStatus,
                     'cost' => $service->price,
                     'quantity' => 1,
                     'dosage' => $itemData['dosage'] ?? null // Save the instructions

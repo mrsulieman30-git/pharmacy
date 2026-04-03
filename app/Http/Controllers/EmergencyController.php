@@ -14,6 +14,7 @@ use App\Models\Vital;
 use App\Models\Order;
 use App\Models\OrderItem;
 use Illuminate\Http\Request;
+use App\Services\News2Calculator;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -47,10 +48,15 @@ class EmergencyController extends Controller
     public function index(): Response
     {
         // Fetch active ER visits
-        $visits = EmergencyVisit::with(['patient', 'doctor'])
+        $query = EmergencyVisit::with(['patient', 'doctor'])
             ->whereNull('discharge_time') // Only active patients
-            ->whereIn('status', ['Triage', 'Waiting', 'In-Treatment'])
-            ->orderByRaw("FIELD(triage_level, '1', '2', '3', '4', '5')") // Sort by acuity (1 is highest)
+            ->whereIn('status', ['Triage', 'Waiting', 'In-Treatment']);
+
+        if (strtolower(Auth::user()->role) === 'doctor') {
+            $query->where('assigned_doctor_id', Auth::id());
+        }
+
+        $visits = $query->orderByRaw("FIELD(triage_level, '1', '2', '3', '4', '5')") // Sort by acuity (1 is highest)
             ->orderBy('arrival_time')
             ->get()
             ->map(function ($visit) {
@@ -193,14 +199,42 @@ class EmergencyController extends Controller
 
         $visit->patient->age = \Carbon\Carbon::parse($visit->patient->date_of_birth)->age;
 
-        $services = Service::where('status', 'Active')
+        $services = Service::withSum('inventoryItems', 'quantity_in_stock')
+            ->orderBy('department')
             ->orderBy('name')
-            ->get(['id', 'name', 'code', 'price', 'department']);
+            ->get(['id', 'name', 'code', 'price', 'department', 'status']);
+
+
+        // Calculate Discharge Checklist (Unify with IPD)
+        $unpaidBillsCount = ($visit->bill && strtolower($visit->bill->status) === 'unpaid') ? 1 : 0;
+        
+        $pendingOrdersCount = \App\Models\Order::where('patient_id', $visit->patient_id)
+            ->where('created_at', '>=', $visit->arrival_time)
+            ->where('status', 'Pending')
+            ->count();
+
+        // Calculate NEWS2 for current view
+        $latestVital = $visit->patient->vitals->first();
+        $news2Data = $latestVital ? News2Calculator::calculate([
+            'bp_systolic' => $latestVital->bp_systolic,
+            'heart_rate' => $latestVital->heart_rate,
+            'temperature_celsius' => $latestVital->temperature_celsius ?? $latestVital->temperature,
+            'oxygen_saturation' => $latestVital->oxygen_saturation ?? $latestVital->spo2,
+            'respiratory_rate' => $latestVital->respiratory_rate,
+        ]) : null;
 
         return Inertia::render('Emergency/Cockpit', [
             'visit' => $visit,
-            'doctors' => User::where('role', 'Doctor')->get(['id', 'name']),
+            'checklist' => [
+                'unpaid_bills' => $unpaidBillsCount,
+                'pending_orders' => $pendingOrdersCount
+            ],
+            'news2' => $news2Data,
+            'doctors' => \App\Models\User::where('role', 'Doctor')->get(['id', 'name']),
             'services' => $services,
+            'clinics' => \App\Models\Clinic::with(['users' => function($q) { 
+                $q->whereIn('role', ['doctor', 'clinician'])->select('users.id', 'name'); 
+            }])->get(['id', 'name']),
         ]);
     }
 
@@ -210,7 +244,21 @@ class EmergencyController extends Controller
     public function update(Request $request, $id)
     {
         $visit = EmergencyVisit::findOrFail($id);
-        $visit->update($request->only(['doctor_notes', 'status', 'assigned_doctor_id']));
+        $newStatus = $request->input('status');
+
+        if ($newStatus === 'Discharged') {
+            $unpaidBillsCount = ($visit->bill && strtolower($visit->bill->status) === 'unpaid') ? 1 : 0;
+            $pendingOrdersCount = \App\Models\Order::where('patient_id', $visit->patient_id)
+                ->where('created_at', '>=', $visit->arrival_time)
+                ->where('status', 'Pending')
+                ->count();
+
+            if ($unpaidBillsCount > 0 || $pendingOrdersCount > 0) {
+                return back()->withErrors(['discharge' => 'Discharge blocked! Unpaid ER bill or pending laboratory/radiology orders exist.']);
+            }
+        }
+
+        $visit->update($request->only(['doctor_notes', 'status']));
 
         return back()->with('success', 'Clinical details updated.');
     }
@@ -243,8 +291,26 @@ class EmergencyController extends Controller
             'temperature' => $request->temperature,
             'spo2' => $request->spo2,
             'weight' => $request->weight,
-            'recorded_at' => now(),
         ]);
+
+        // 3. NEWS2 Early Warning Score
+        $news2 = News2Calculator::calculate([
+            'bp_systolic' => $request->bp_systolic,
+            'heart_rate' => $request->heart_rate,
+            'temperature_celsius' => $request->temperature,
+            'oxygen_saturation' => $request->spo2,
+            // Assuming default for others if not in ER form yet
+        ]);
+
+        if ($news2['score'] >= 5) {
+            session()->flash('sepsis_alert', [
+                'score' => $news2['score'],
+                'level' => $news2['level'],
+                'action' => $news2['action'],
+                'breakdown' => $news2['breakdown'],
+                'patient_name' => $visit->patient->full_name
+            ]);
+        }
 
         return back()->with('success', 'Vitals recorded successfully.');
     }
@@ -345,33 +411,30 @@ class EmergencyController extends Controller
      */
     public function admit(Request $request, $id)
     {
-        $request->validate(['bed_id' => 'required|exists:beds,id']);
+        $request->validate(['ward_name' => 'required|string']);
 
         $visit = EmergencyVisit::findOrFail($id);
 
         DB::transaction(function() use ($visit, $request) {
-            // 1. Create Admission
+            // 1. Create Pending Admission Request without assigning a Bed
             $admission = Admission::create([
                 'patient_id' => $visit->patient_id,
-                'bed_id' => $request->bed_id,
+                'bed_id' => null, // Left null until IPD assigns it
                 'admitting_doctor_id' => Auth::id(),
-                'reason_for_admission' => $visit->chief_complaint . " (From ER)",
-                'status' => 'Admitted',
-                'admission_time' => now(),
+                'reason_for_admission' => $visit->chief_complaint . " (ER Request to Ward: " . $request->ward_name . ")",
+                'status' => 'Requested', // Important trigger for IPD
+                'admission_time' => now(), // Considered requested time
             ]);
 
-            // 2. Mark Bed Occupied
-            Bed::where('id', $request->bed_id)->update(['status' => 'Occupied']);
-
-            // 3. Update ER Visit
+            // 2. Update ER Visit
             $visit->update([
-                'status' => 'Admitted',
+                'status' => 'Admitted', // ER considers this patient out of their queue
                 'admission_id' => $admission->id,
-                'discharge_time' => now() // Discharged from ER -> To Ward
+                'discharge_time' => now() // Discharged from ER -> Waiting IPD transfer
             ]);
         });
 
-        return redirect()->route('ipd.index')->with('success', 'Patient successfully admitted from Emergency.');
+        return redirect()->route('emergency.index')->with('success', 'Admission request sent to IPD.');
     }
 
     /**
@@ -379,25 +442,39 @@ class EmergencyController extends Controller
      */
     public function getAvailableBeds()
     {
-        $beds = Bed::where('status', 'Available')
-            ->orderBy('ward')
-            ->orderBy('bed_number')
-            ->get()
-            ->groupBy('ward');
-
-        return response()->json($beds);
+        // Actually returns Unique Wards for ER doctors to pick from
+        $wards = Bed::select('ward')->distinct()->pluck('ward');
+        return response()->json($wards);
     }
 
     /**
      * Discharge patient from ER.
      */
-    public function discharge($id)
+    public function discharge(Request $request, $id)
     {
+        $request->validate(['instructions' => 'nullable|string']);
         $visit = EmergencyVisit::findOrFail($id);
+
+        $notes = $visit->doctor_notes;
+        if ($request->filled('instructions')) {
+            $notes .= "\n[Discharge Instructions: " . $request->instructions . " on " . now()->toDateTimeString() . "]";
+        }
+
+        // Unified Discharge Safety Checklist Guard
+        $unpaidBillsCount = ($visit->bill && strtolower($visit->bill->status) === 'unpaid') ? 1 : 0;
+        $pendingOrdersCount = \App\Models\Order::where('patient_id', $visit->patient_id)
+            ->where('created_at', '>=', $visit->arrival_time)
+            ->where('status', 'Pending')
+            ->count();
+
+        if ($unpaidBillsCount > 0 || $pendingOrdersCount > 0) {
+            return back()->withErrors(['discharge' => 'Discharge blocked! Unpaid ER bill or pending laboratory/radiology orders exist.']);
+        }
 
         $visit->update([
             'status' => 'Discharged',
-            'discharge_time' => now()
+            'discharge_time' => now(),
+            'doctor_notes' => $notes
         ]);
 
         return redirect()->route('emergency.index')->with('success', 'Patient discharged from Emergency.');
@@ -406,13 +483,53 @@ class EmergencyController extends Controller
     /**
      * Transfer patient from ER.
      */
-    public function transfer($id)
+    public function transfer(Request $request, $id)
     {
+        $validated = $request->validate([
+            'transfer_type' => 'required|in:external,internal',
+            'destination' => 'required_if:transfer_type,external|string|nullable',
+            'internal_clinic_id' => 'required_if:transfer_type,internal|exists:clinics,id|nullable',
+            'internal_clinician_id' => 'required_if:transfer_type,internal|exists:users,id|nullable',
+        ]);
+
         $visit = EmergencyVisit::findOrFail($id);
+        
+        if ($validated['transfer_type'] === 'internal') {
+            $appointment = \App\Models\Appointment::create([
+                'patient_id' => $visit->patient_id,
+                'clinician_id' => $validated['internal_clinician_id'],
+                'clinic_id' => $validated['internal_clinic_id'],
+                'appointment_time' => now()->addMinutes(15),
+                'duration_minutes' => 30,
+                'status' => 'Scheduled',
+                'reason_for_visit' => 'Transferred from ER: ' . $visit->chief_complaint,
+                'created_by_user_id' => \Illuminate\Support\Facades\Auth::id(),
+            ]);
+
+            $bill = \App\Models\Bill::firstOrCreate(
+                ['appointment_id' => $appointment->id],
+                ['patient_id' => $appointment->patient_id, 'status' => 'Unpaid', 'created_by_user_id' => \Illuminate\Support\Facades\Auth::id()]
+            );
+
+            $consultationService = \App\Models\Service::where('name', 'Consultation')->first();
+            if ($consultationService) {
+                if (!$bill->items()->where('service_id', $consultationService->id)->exists()) {
+                    $bill->addService($consultationService, 1);
+                }
+            }
+
+            $clinicName = \App\Models\Clinic::find($validated['internal_clinic_id'])->name ?? 'Internal Clinic';
+            $doctorName = \App\Models\User::find($validated['internal_clinician_id'])->name ?? 'Clinician';
+            $logDest = "Internal Transfer to $clinicName (Dr. $doctorName)";
+            
+        } else {
+            $logDest = "External Transfer to " . $validated['destination'];
+        }
 
         $visit->update([
             'status' => 'Transferred',
-            'discharge_time' => now()
+            'discharge_time' => now(),
+            'doctor_notes' => $visit->doctor_notes . "\n[TRANSFERRED]\nTransfer Type: " . ucfirst($validated['transfer_type']) . "\nDestination: " . $logDest,
         ]);
 
         return redirect()->route('emergency.index')->with('success', 'Patient transferred.');

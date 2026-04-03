@@ -19,6 +19,7 @@ class TestCatalogueController extends Controller
     private function getLabFormData(): array
     {
         $inventoryItems = \App\Models\LabInventoryItem::select('id', 'name', 'unit', 'quantity_in_stock', 'brand')->get();
+        $labDepartments = \App\Models\LabDepartment::where('is_active', true)->orderBy('name')->get();
 
         return [
             'specimenTypes' => [
@@ -67,6 +68,8 @@ class TestCatalogueController extends Controller
                 ->orderBy('lab_tests.name')
                 ->select('lab_tests.id', 'lab_tests.name', 'lab_tests.units', 'lab_tests.code')
                 ->get(),
+            'labDepartments' => $labDepartments,
+            'hospitalLabMode' => \App\Models\Setting::where('key', 'hospital_lab_mode')->value('value') === 'true',
         ];
     }
 
@@ -158,6 +161,7 @@ class TestCatalogueController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'category' => 'required|string',
+            'lab_department_id' => 'nullable|exists:lab_departments,id',
             'specimen_type' => 'required|string',
             'tube_type' => 'nullable|string',
             'tube_color' => 'nullable|string',
@@ -208,6 +212,7 @@ class TestCatalogueController extends Controller
             // 2. Create LabTest
             $labTest = LabTest::create([
                 'service_id' => $service->id,
+                'lab_department_id' => $validated['lab_department_id'] ?? null,
                 'name' => $validated['name'],
                 'code' => $testCode,
                 'category' => $validated['category'],
@@ -294,6 +299,7 @@ class TestCatalogueController extends Controller
                 'name' => $labTestDef->name,
                 'code' => $labTestDef->code,
                 'category' => $labTestDef->category,
+                'lab_department_id' => $labTestDef->lab_department_id,
                 'tube_type' => $labTestDef->tube_type,
                 'tube_color' => $labTestDef->tube_color,
                 'is_panel' => (bool) $labTestDef->is_panel,
@@ -353,6 +359,7 @@ class TestCatalogueController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'category' => 'required|string',
+            'lab_department_id' => 'nullable|exists:lab_departments,id',
             'specimen_type' => 'required|string',
             'tube_type' => 'nullable|string',
             'tube_color' => 'nullable|string',
@@ -413,6 +420,7 @@ class TestCatalogueController extends Controller
             $labTestData = [
                 'name' => $validated['name'],
                 'category' => $validated['category'],
+                'lab_department_id' => $validated['lab_department_id'] ?? null,
                 'specimen_type' => $validated['specimen_type'],
                 'tube_type' => $validated['tube_type'] ?? null,
                 'tube_color' => $validated['tube_color'] ?? null,

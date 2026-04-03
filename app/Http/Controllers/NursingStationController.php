@@ -11,7 +11,13 @@ class NursingStationController extends Controller
 {
     public function index(): Response
     {
-        $admissions = Admission::where('status', 'Admitted')
+        $query = Admission::where('status', 'Admitted');
+
+        if (strtolower(\Illuminate\Support\Facades\Auth::user()->role) === 'doctor') {
+            $query->where('admitting_doctor_id', \Illuminate\Support\Facades\Auth::id());
+        }
+
+        $admissions = $query
             ->with([
                 'patient',
                 'bed',
@@ -36,6 +42,32 @@ class NursingStationController extends Controller
             });
 
         return Inertia::render('IPD/NursingStation', [
+            'admissions' => $admissions,
+        ]);
+    }
+
+    public function tablet(): Response
+    {
+        $query = Admission::where('status', 'Admitted');
+        
+        if (strtolower(\Illuminate\Support\Facades\Auth::user()->role) === 'doctor') {
+            $query->where('admitting_doctor_id', \Illuminate\Support\Facades\Auth::id());
+        }
+
+        $admissions = $query
+            ->with([
+                'patient', 'bed',
+                'patient.vitals' => fn($q) => $q->latest()->limit(1),
+                'medicationAdministrations' => fn($q) => $q->where('status', 'Scheduled')->where('scheduled_time', '>=', now())->orderBy('scheduled_time', 'asc')->limit(1)
+            ])
+            ->latest('admission_time')
+            ->get()
+            ->map(function ($adm) {
+                $adm->next_medication_time = $adm->medicationAdministrations->first()?->scheduled_time;
+                return $adm;
+            });
+
+        return Inertia::render('Nursing/TabletDashboard', [
             'admissions' => $admissions,
         ]);
     }

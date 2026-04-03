@@ -31,13 +31,34 @@ class IPDPrescriptionController extends Controller
     public function store(Request $request, Admission $admission)
     {
         $validated = $request->validate([
-            'drug_name' => 'required|string',
-            'service_id' => 'required|exists:services,id',
-            'dosage' => 'required|string',
-            'frequency' => 'required|integer|min:1',
+            'drug_name'    => 'required|string',
+            'service_id'   => 'required|exists:services,id',
+            'dosage'       => 'required|string',
+            'frequency'    => 'required|integer|min:1',
             'duration_days' => 'required|integer|min:1',
-            'notes' => 'nullable|string'
+            'notes'        => 'nullable|string'
         ]);
+
+        // ──────────────────────────────────────────────────────────────────────
+        // SERVER-SIDE ALLERGY GUARD
+        // Check if the prescribed drug matches any of the patient's allergies.
+        // This is a safety net; the frontend Vue component also performs this
+        // check in real-time, but this guarantees backend integrity.
+        // ──────────────────────────────────────────────────────────────────────
+        $patient   = $admission->patient;
+        $allergies = is_array($patient->allergies) ? $patient->allergies : [];
+
+        if (!empty($allergies)) {
+            $drugNameLower = strtolower($validated['drug_name']);
+            foreach ($allergies as $allergy) {
+                $allergyLower = strtolower(is_array($allergy) ? ($allergy['substance'] ?? $allergy['name'] ?? '') : (string) $allergy);
+                if ($allergyLower && (str_contains($drugNameLower, $allergyLower) || str_contains($allergyLower, $drugNameLower))) {
+                    return back()->withErrors([
+                        'drug_name' => "⛔ ALLERGY ALERT: Patient {$patient->full_name} is recorded as allergic to \"{$allergyLower}\". This prescription has been blocked. Confirm with a senior clinician before overriding.",
+                    ])->withInput();
+                }
+            }
+        }
 
         DB::transaction(function () use ($validated, $admission) {
             $user = Auth::user();
@@ -101,6 +122,22 @@ class IPDPrescriptionController extends Controller
                         'status' => 'Pending'
                     ]);
                 }
+            }
+
+            // 6. Notify Pharmacist
+            try {
+                $pharmacists = \App\Models\User::where('role', 'Pharmacist')->get();
+                if ($pharmacists->count() > 0) {
+                    \Illuminate\Support\Facades\Notification::send($pharmacists, new \App\Notifications\AppNotification(
+                        'New Prescription',
+                        "New order for {$admission->patient->first_name} (Bed: {$admission->bed->bed_number})",
+                        route('pharmacy.index'),
+                        'info'
+                    ));
+                }
+            } catch (\Exception $e) {
+                // Log or ignore failures in dispatching to prevent full rollback
+                \Illuminate\Support\Facades\Log::error("Prescription Notify Error: " . $e->getMessage());
             }
         });
 

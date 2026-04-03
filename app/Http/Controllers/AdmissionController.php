@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\Vital;
 use App\Models\Bill;
 use App\Models\Service;
+use App\Services\NotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
@@ -46,10 +47,10 @@ class AdmissionController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'bed_id' => 'required|exists:beds,id',
-            'patient_id' => 'required|exists:patients,id',
+            'bed_id'              => 'required|exists:beds,id',
+            'patient_id'          => 'required|exists:patients,id',
             'admitting_doctor_id' => 'required|exists:users,id',
-            'reason_for_admission' => 'required|string',
+            'reason_for_admission'=> 'required|string',
         ]);
 
         $bed = Bed::findOrFail($validated['bed_id']);
@@ -58,18 +59,51 @@ class AdmissionController extends Controller
             return back()->withErrors(['bed_id' => 'This bed is not available.'])->withInput();
         }
 
-        DB::transaction(function () use ($validated, $bed) {
-            Admission::create([
-                'patient_id' => $validated['patient_id'],
-                'bed_id' => $validated['bed_id'],
-                'admitting_doctor_id' => $validated['admitting_doctor_id'],
+        $admission = null;
+
+        DB::transaction(function () use ($validated, $bed, &$admission) {
+            $admission = Admission::create([
+                'patient_id'           => $validated['patient_id'],
+                'bed_id'               => $validated['bed_id'],
+                'admitting_doctor_id'  => $validated['admitting_doctor_id'],
                 'reason_for_admission' => $validated['reason_for_admission'],
-                'admission_time' => now(),
-                'status' => 'Admitted',
+                'admission_time'       => now(),
+                'status'               => 'Admitted',
             ]);
 
             $bed->update(['status' => 'Occupied']);
         });
+
+        // ── NOTIFICATIONS: Inform admitting doctor + nursing team about the new admission ──
+        try {
+            $patient    = Patient::find($validated['patient_id']);
+            $patientName = $patient ? $patient->first_name . ' ' . $patient->last_name : 'Unknown';
+            $bedLabel   = $bed->bed_number ?? ('Bed #' . $bed->id);
+            $link       = $admission ? route('ipd.patient.dashboard', $admission->id) : route('ipd.index');
+
+            // Notify the admitting doctor (only if not self-admitting)
+            $doctor = User::find($validated['admitting_doctor_id']);
+            if ($doctor && $doctor->id !== Auth::id()) {
+                NotificationService::notifyUser(
+                    $doctor,
+                    '🏥 Patient Admitted',
+                    "{$patientName} has been admitted under your care ({$bedLabel}).",
+                    $link,
+                    'info'
+                );
+            }
+
+            // Notify all nurses
+            NotificationService::notifyRole(
+                ['Nurse', 'nurse', 'Nursing'],
+                '🛑 New Admission',
+                "{$patientName} admitted to {$bedLabel}. Reason: {$validated['reason_for_admission']}.",
+                $link,
+                'warning'
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Admission notification failed: ' . $e->getMessage());
+        }
 
         return redirect()->route('ipd.index')->with('success', 'Patient admitted successfully.');
     }
@@ -105,6 +139,34 @@ class AdmissionController extends Controller
     }
 
     /**
+     * Assign a bed to a requested admission.
+     */
+    public function assignBed(Request $request, $admissionId)
+    {
+        $request->validate([
+            'bed_id' => 'required|exists:beds,id'
+        ]);
+
+        $admission = Admission::findOrFail($admissionId);
+        $bed = Bed::findOrFail($request->bed_id);
+
+        if ($bed->status !== 'Available') {
+            return back()->withErrors(['bed_id' => 'Selected bed is not available.']);
+        }
+
+        DB::transaction(function () use ($admission, $bed) {
+            $admission->update([
+                'bed_id' => $bed->id,
+                'status' => 'Admitted' // Officially admitted now
+            ]);
+
+            $bed->update(['status' => 'Occupied']);
+        });
+
+        return back()->with('success', 'Bed assigned and patient officially admitted.');
+    }
+
+    /**
      * Patient Dashboard (IPD Cockpit)
      */
     public function dashboard($admissionId)
@@ -134,11 +196,20 @@ class AdmissionController extends Controller
             ->latest()
             ->get();
 
+        $unpaidBillsCount = Bill::where('patient_id', $admission->patient_id)->where('status', 'Unpaid')->count();
+        $pendingOrdersCount = OrderItem::whereHas('order', function($q) use ($admission) {
+                $q->where('patient_id', $admission->patient_id);
+            })->whereIn('status', ['Pending', 'Ordered', 'Processing', 'In-Progress'])->count();
+
         return Inertia::render('IPD/PatientDashboard', [
             'admission' => $admission,
             'vitals' => $vitals,
             'labs' => $labs,
             'notes' => $notes,
+            'checklist' => [
+                'unpaid_bills' => $unpaidBillsCount,
+                'pending_orders' => $pendingOrdersCount,
+            ]
         ]);
     }
 
@@ -147,8 +218,15 @@ class AdmissionController extends Controller
      */
     public function discharge($admissionId)
     {
-        DB::transaction(function () use ($admissionId) {
-            $admission = Admission::with('bed')->findOrFail($admissionId);
+        $admission = Admission::with('bed')->findOrFail($admissionId);
+
+        // Checklist Safety Guard
+        $hasUnpaid = Bill::where('patient_id', $admission->patient_id)->where('status', 'Unpaid')->exists();
+        if ($hasUnpaid) {
+             return back()->withErrors(['discharge' => 'Cannot discharge patient. All bills must be paid or settled first.']);
+        }
+
+        DB::transaction(function () use ($admission) {
 
             // 1. Update Admission Status
             $admission->update([

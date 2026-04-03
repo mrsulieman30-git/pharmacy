@@ -66,10 +66,7 @@ class PayrollController extends Controller
         // 2. Revenue from Clinical Orders (Labs, Prescriptions, Radiology, IPD)
         $orderRevenue = DB::table('orders')
             ->join('order_items', 'orders.id', '=', 'order_items.order_id')
-            ->where(function($query) use ($user) {
-                $query->where('orders.doctor_id', $user->id)
-                      ->orWhere('orders.clinician_id', $user->id);
-            })
+            ->where('orders.doctor_id', $user->id)
             ->where('order_items.status', '!=', 'Cancelled')
             ->whereBetween('orders.created_at', [$start, $end])
             ->sum('order_items.price');
@@ -208,7 +205,7 @@ class PayrollController extends Controller
 
             $orderRev = DB::table('orders')
                 ->join('order_items', 'orders.id', '=', 'order_items.order_id')
-                ->where(fn($q) => $q->where('orders.doctor_id', $clinician->id)->orWhere('orders.clinician_id', $clinician->id))
+                ->where('orders.doctor_id', $clinician->id)
                 ->where('order_items.status', '!=', 'Cancelled')
                 ->whereBetween('orders.created_at', [$start, $end])
                 ->sum('order_items.price');

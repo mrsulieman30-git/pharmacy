@@ -18,7 +18,9 @@ const props = defineProps({
     tubeTypes: Array,
     availableTests: Array,
     resultTypes: Array,
-    inventoryItems: Array
+    inventoryItems: Array,
+    labDepartments: Array,
+    hospitalLabMode: Boolean
 });
 
 const isEditing = computed(() => !!props.serviceId);
@@ -32,6 +34,7 @@ const form = useForm({
     name: props.labTest?.name || '',
     code: props.labTest?.code || '',
     category: props.labTest?.category || 'Hematology',
+    lab_department_id: props.labTest?.lab_department_id || '',
     price: props.labTest?.price || 0,
     specimen_type: props.labTest?.specimen_type || 'Blood',
     tube_type: props.labTest?.tube_type || '',
@@ -220,18 +223,25 @@ const getTestName = (id) => props.availableTests.find(t => t.id === id)?.name ||
                                     <input v-model="form.name" :disabled="isRestricted" type="text" class="input-field font-bold text-lg" placeholder="e.g. HBsAg">
                                     <div v-if="form.errors.name" class="text-xs text-red-500 mt-1">{{ form.errors.name }}</div>
                                 </div>
-                                <div class="grid grid-cols-2 gap-4">
-                                    <div>
-                                        <label class="label">Category</label>
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <div :class="{ 'md:col-span-1': hospitalLabMode, 'md:col-span-2': !hospitalLabMode }">
+                                        <label class="label">Category / Panel Group</label>
                                         <select v-model="form.category" :disabled="isRestricted" class="input-field">
                                             <optgroup v-for="(subs, main) in labCategories" :key="main" :label="main">
                                                 <option v-for="sub in subs" :key="sub" :value="sub">{{ sub }}</option>
                                             </optgroup>
                                         </select>
                                     </div>
-                                    <div>
-                                        <label class="label">Test Code</label>
-                                        <input v-model="form.code" :disabled="isRestricted" type="text" class="input-field font-mono uppercase" placeholder="Auto">
+                                    <div v-if="hospitalLabMode">
+                                        <label class="label text-indigo-700">Specific Department</label>
+                                        <select v-model="form.lab_department_id" :disabled="isRestricted" class="input-field ring-1 ring-indigo-200 focus:ring-indigo-500">
+                                            <option value="">-- Main Lab / Unassigned --</option>
+                                            <option v-for="dept in labDepartments" :key="dept.id" :value="dept.id">{{ dept.name }}</option>
+                                        </select>
+                                    </div>
+                                    <div class="md:col-span-2">
+                                        <label class="label">Test Code (Auto-generated)</label>
+                                        <input v-model="form.code" :disabled="isRestricted" type="text" class="input-field font-mono uppercase text-gray-500" placeholder="Auto" readonly>
                                     </div>
                                 </div>
                                 <div>

@@ -3,7 +3,8 @@ import { Head, useForm, Link } from '@inertiajs/vue3';
 import { ref, computed } from 'vue';
 import {
     BeakerIcon, CheckCircleIcon, UserPlusIcon,
-    MagnifyingGlassIcon, ArrowLeftIcon
+    MagnifyingGlassIcon, ArrowLeftIcon,
+    ExclamationTriangleIcon
 } from '@heroicons/vue/24/solid';
 
 const props = defineProps({
@@ -21,6 +22,7 @@ const form = useForm({
 });
 
 const searchTest = ref('');
+const showConfirmModal = ref(false);
 
 const filteredServices = computed(() => {
     if (!searchTest.value) return props.services;
@@ -34,14 +36,26 @@ const toggleService = (id) => {
     else form.service_ids.splice(idx, 1);
 };
 
+const selectedServices = computed(() => {
+    return props.services.filter(s => form.service_ids.includes(s.id));
+});
+
 const calculateTotal = computed(() => {
-    const selected = props.services.filter(s => form.service_ids.includes(s.id));
-    const base = selected.reduce((sum, s) => sum + parseFloat(s.price), 0);
-    const discount = base * (props.partner.discount_percentage / 100);
+    const base = selectedServices.value.reduce((sum, s) => sum + parseFloat(s.price), 0);
+    const discount = props.partner.discount_percentage > 0
+        ? base * (props.partner.discount_percentage / 100)
+        : 0;
     return base - discount;
 });
 
-const submit = () => {
+// Fix #13: Show confirmation before submitting
+const requestConfirmation = () => {
+    if (form.service_ids.length === 0) return;
+    showConfirmModal.value = true;
+};
+
+const confirmSubmit = () => {
+    showConfirmModal.value = false;
     form.post(route('lab-partner.storeOrder'));
 };
 </script>
@@ -65,7 +79,7 @@ const submit = () => {
                 </div>
             </div>
 
-            <form @submit.prevent="submit" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <form @submit.prevent="requestConfirmation" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
 
                 <!-- 1. Patient Details -->
                 <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-200 h-fit">
@@ -140,13 +154,59 @@ const submit = () => {
                         </div>
                         <button type="submit" :disabled="form.processing || form.service_ids.length === 0"
                                 class="w-full bg-purple-600 text-white py-3 rounded-xl font-bold hover:bg-purple-700 transition shadow-lg disabled:opacity-50">
-                            Submit Order
+                            Review & Submit Order
                         </button>
                         <div class="text-red-500 text-xs mt-2 text-center" v-if="form.errors.service_ids">{{ form.errors.service_ids }}</div>
+                        <div class="text-red-500 text-xs mt-2 text-center" v-if="form.errors.error">{{ form.errors.error }}</div>
                     </div>
                 </div>
 
             </form>
         </div>
     </div>
+
+    <!-- Fix #13: Confirmation Modal -->
+    <Teleport to="body">
+        <div v-if="showConfirmModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+            <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden">
+                <div class="bg-purple-600 px-6 py-4">
+                    <h3 class="text-lg font-bold text-white">Confirm Referral Order</h3>
+                </div>
+                <div class="p-6 space-y-4">
+                    <!-- Patient Summary -->
+                    <div class="bg-gray-50 rounded-lg p-3 text-sm">
+                        <div class="font-bold text-gray-800">{{ form.first_name }} {{ form.last_name }}</div>
+                        <div class="text-gray-500 text-xs">{{ form.gender }} • DOB: {{ form.date_of_birth }}</div>
+                    </div>
+
+                    <!-- Tests Summary -->
+                    <div>
+                        <div class="text-xs font-bold text-gray-500 uppercase mb-2">Selected Tests ({{ selectedServices.length }})</div>
+                        <div v-for="s in selectedServices" :key="s.id" class="flex justify-between text-sm py-1 border-b border-gray-100 last:border-0">
+                            <span class="text-gray-700">{{ s.name }}</span>
+                            <span class="text-gray-500 font-mono">${{ parseFloat(s.price).toFixed(2) }}</span>
+                        </div>
+                    </div>
+
+                    <!-- Total -->
+                    <div class="flex justify-between items-center pt-2 border-t text-lg font-black">
+                        <span class="text-gray-600">Total (after {{ partner.discount_percentage }}% off):</span>
+                        <span class="text-purple-700">${{ calculateTotal.toFixed(2) }}</span>
+                    </div>
+
+                    <!-- Warning -->
+                    <div class="bg-amber-50 border border-amber-200 rounded-lg p-3 flex items-start gap-2 text-xs text-amber-700">
+                        <ExclamationTriangleIcon class="w-4 h-4 mt-0.5 flex-shrink-0"/>
+                        This will be added to your account balance and cannot be undone.
+                    </div>
+                </div>
+                <div class="px-6 py-4 bg-gray-50 flex justify-end gap-3">
+                    <button @click="showConfirmModal = false" class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg font-bold hover:bg-gray-300 transition">Cancel</button>
+                    <button @click="confirmSubmit" :disabled="form.processing" class="px-6 py-2 bg-purple-600 text-white rounded-lg font-bold hover:bg-purple-700 transition shadow">
+                        {{ form.processing ? 'Submitting...' : 'Confirm Order' }}
+                    </button>
+                </div>
+            </div>
+        </div>
+    </Teleport>
 </template>

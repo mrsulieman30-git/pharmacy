@@ -6,6 +6,8 @@ use App\Models\OrderItem;
 use App\Models\RadiologyReport;
 use App\Models\RadiologyTemplate;
 use App\Models\RadiologyImage;
+use App\Notifications\AppNotification;
+use App\Services\NotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -63,6 +65,31 @@ class RadiologyReportController extends Controller
             }
 
             $orderItem->update(['status' => 'Completed']);
+
+            // SYNERGY: Notify Ordering Doctor
+            try {
+                $doctor = $orderItem->order->doctor;
+                if ($doctor) {
+                    NotificationService::notifyUser(
+                        $doctor,
+                        '🩻 Radiology Report Ready',
+                        "The {$orderItem->service->name} report for {$orderItem->order->patient->first_name} {$orderItem->order->patient->last_name} has been finalized.",
+                        route('radiology.report.show', $orderItem->id),
+                        'success'
+                    );
+                }
+            } catch (\Exception $e) { \Illuminate\Support\Facades\Log::error('Radiology doctor notification error: '.$e->getMessage()); }
+
+            // SYNERGY: Notify Patient via portal
+            try {
+                NotificationService::notifyPatientUser(
+                    $orderItem->order->patient,
+                    '🩻 Radiology Results Available',
+                    "Your recent imaging results ({$orderItem->service->name}) are now available to view in your portal.",
+                    route('portal.dashboard'),
+                    'info'
+                );
+            } catch (\Exception $e) { \Illuminate\Support\Facades\Log::error('Radiology patient notification error: '.$e->getMessage()); }
         });
 
         return redirect()->route('radiology.index')->with('success', 'Radiology report finalized.');

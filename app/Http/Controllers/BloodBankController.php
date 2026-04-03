@@ -39,8 +39,7 @@ class BloodBankController extends Controller
             ->get();
 
         // 3. Raw Inventory List (Sorted by Expiry - FEFO)
-        $inventory = BloodBag::where('status', 'Available')
-            ->orderBy('expires_at', 'asc')
+        $inventory = BloodBag::orderBy('expires_at', 'asc')
             ->get();
 
         // 4. Virtual Fridge Grouping (Matrix Data)
@@ -76,6 +75,7 @@ class BloodBankController extends Controller
                 'donors' => BloodDonor::count(),
                 'expired' => BloodBag::where('status', 'Discarded')->count(),
                 'requests_pending' => BloodTransfusionRequest::where('status', 'Pending')->count(),
+                'quarantine' => BloodBag::where('status', 'Quarantine')->count(),
             ]
         ]);
     }

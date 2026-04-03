@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\News2Calculator;
 use App\Models\Admission;
 use App\Models\Appointment;
 use App\Models\Patient;
@@ -100,17 +101,67 @@ class VitalController extends Controller
         // 3. Create Record
         Vital::create($data);
 
-        // 4. Abnormality Check
+        // 4. NEWS2 Early Warning Score
+        $news2 = News2Calculator::calculate($validated);
+        $news2Flash = [
+            'score' => $news2['score'],
+            'level' => $news2['level'],
+            'action' => $news2['action'],
+            'level_color' => $news2['level_color'],
+        ];
+
+        if ($news2['score'] >= 5) {
+            session()->flash('sepsis_alert', [
+                'score' => $news2['score'],
+                'level' => $news2['level'],
+                'action' => $news2['action'],
+                'breakdown' => $news2['breakdown'],
+                'patient_name' => $patient->full_name
+            ]);
+        }
+
+        // Fire critical notification when score is High (≥7)
+        if ($news2['score'] >= 7) {
+            try {
+                // Find admitting doctor
+                $doctorsToNotify = \App\Models\User::where('role', 'Doctor')
+                    ->orWhere('role', 'doctor')
+                    ->orWhere('role', 'Nurse')
+                    ->get();
+
+                if ($doctorsToNotify->isNotEmpty()) {
+                    \Illuminate\Support\Facades\Notification::send(
+                        $doctorsToNotify,
+                        new \App\Notifications\AppNotification(
+                            '🚨 Critical NEWS2 Alert',
+                            "Patient {$patient->full_name} has a NEWS2 score of {$news2['score']} (HIGH). Urgent review required.",
+                            route('patients.show', $patient->id),
+                            'danger'
+                        )
+                    );
+                }
+            } catch (\Exception $e) {
+                \Illuminate\Support\Facades\Log::error("NEWS2 Notification Error: " . $e->getMessage());
+            }
+        }
+
+        // 5. Abnormality Check (legacy warnings kept for context)
         $warnings = $this->checkAbnormalities($validated);
         $message = 'Vitals recorded successfully.';
         $type = 'success';
 
-        if (!empty($warnings)) {
+        if ($news2['score'] >= 7) {
+            $message = "⚠️ Vitals saved. CRITICAL NEWS2 Score: {$news2['score']} — {$news2['action']}";
+            $type = 'error';
+        } elseif ($news2['score'] >= 5) {
+            $message = "Vitals saved. NEWS2 Score: {$news2['score']} (Medium) — {$news2['action']}";
+            $type = 'warning';
+        } elseif (!empty($warnings)) {
             $message = 'Vitals saved. Warning: Abnormal values detected for ' . implode(', ', $warnings);
             $type = 'warning';
         }
 
-        // 5. Smart Redirection Logic
+        // 6. Smart Redirection Logic
         $user = Auth::user();
 
         // Scenario A: IPD Patient (Admitted) -> Redirect to Cockpit

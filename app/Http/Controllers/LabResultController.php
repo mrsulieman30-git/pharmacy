@@ -77,6 +77,27 @@ class LabResultController extends Controller
 
         $orderItem->update(['status' => 'Result Ready']);
 
+        // Notify Doctor
+        try {
+            $doctor = $orderItem->order->doctor;
+            if ($doctor) {
+                // Find active admission for dashboard link fallback
+                $admission = \App\Models\Admission::where('patient_id', $patient->id)->where('status', 'Admitted')->first();
+                $link = $admission 
+                    ? route('ipd.patient.dashboard', $admission->id) 
+                    : route('ipd.index'); // Backwards fallback
+
+                $doctor->notify(new \App\Notifications\AppNotification(
+                    'Lab Result Ready',
+                    "Result for {$patient->first_name} - {$service->name} is ready.",
+                    $link,
+                    'success'
+                ));
+            }
+        } catch (\Exception $e) {
+            \Illuminate\Support\Facades\Log::error("Lab Result Notify Error: " . $e->getMessage());
+        }
+
         return redirect()->route('lab.index')->with('success', 'Result entered successfully.');
     }
 

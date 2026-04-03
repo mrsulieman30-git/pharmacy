@@ -1,6 +1,6 @@
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
-import { Head } from '@inertiajs/vue3';
+import { Head, Link, router } from '@inertiajs/vue3';
 import {
     UsersIcon,
     CalendarDaysIcon,
@@ -8,15 +8,58 @@ import {
     ShoppingBagIcon,
     ArrowTrendingUpIcon,
     ClockIcon,
-    BuildingOfficeIcon
+    BuildingOfficeIcon,
+    ExclamationTriangleIcon,
+    ExclamationCircleIcon,
+    FilmIcon
 } from '@heroicons/vue/24/solid';
-import { Link } from '@inertiajs/vue3';
+
+import { onMounted, ref } from 'vue';
+import Chart from 'chart.js/auto';
+import BedOccupancyWidget from '@/Components/BedOccupancyWidget.vue';
 
 const props = defineProps({
     stats: Object,
     upcomingAppointmentsList: {
         type: Array,
         default: () => []
+    },
+    bedPrediction: {
+        type: Object,
+        default: null
+    }
+});
+
+const trendChart = ref(null);
+
+onMounted(() => {
+    if (props.stats?.visits_trend) {
+        const labels = Object.keys(props.stats.visits_trend);
+        const values = Object.values(props.stats.visits_trend);
+
+        new Chart(trendChart.value, {
+            type: 'line',
+            data: {
+                labels: labels.length ? labels : ['No Data'],
+                datasets: [{
+                    label: 'Patients Visited',
+                    data: values,
+                    borderColor: 'rgb(79, 70, 229)',
+                    backgroundColor: 'rgba(79, 70, 229, 0.1)',
+                    tension: 0.3,
+                    fill: true,
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: {
+                    y: { beginAtZero: true, ticks: { stepSize: 1, color: '#9ca3af' }, grid: { borderDash: [2, 2] } },
+                    x: { ticks: { color: '#9ca3af' }, grid: { display: false } }
+                }
+            }
+        });
     }
 });
 
@@ -26,6 +69,22 @@ const formatDate = (dateString) => {
         weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
     });
 };
+const filterPeriod = (e) => {
+    const period = e.target.value;
+    if (period === 'custom') {
+        router.get(route('dashboard'), { period: 'custom', start_date: props.stats?.start_date, end_date: props.stats?.end_date }, { preserveScroll: true });
+    } else {
+        router.get(route('dashboard'), { period: period }, { preserveScroll: true });
+    }
+};
+
+const updateStartDate = (e) => {
+    router.get(route('dashboard'), { period: 'custom', start_date: e.target.value, end_date: props.stats?.end_date }, { preserveScroll: true });
+};
+
+const updateEndDate = (e) => {
+    router.get(route('dashboard'), { period: 'custom', start_date: props.stats?.start_date, end_date: e.target.value }, { preserveScroll: true });
+};
 </script>
 
 <template>
@@ -33,16 +92,72 @@ const formatDate = (dateString) => {
 
     <AuthenticatedLayout>
         <template #header>
-            <h2 class="font-bold text-2xl text-gray-800 leading-tight">{{ $t('Dashboard Overview') }}</h2>
+            <h2 class="font-bold text-lg text-gray-800 leading-tight">{{ $t('Dashboard Overview') }}</h2>
         </template>
 
-        <div class="py-6 max-w-[98%] mx-auto">
+        <div class="py-6 max-w-[98%] mx-auto relative">
+
+            <!-- 📅 Modern Filter Bar -->
+            <div class="bg-white/80 backdrop-blur-md rounded-2xl p-4 shadow-sm border border-gray-100 flex flex-col md:flex-row justify-between items-center gap-4 mb-6 sticky top-1 z-10">
+                <div class="flex items-center gap-3">
+                    <div class="p-2.5 bg-indigo-50 text-indigo-600 rounded-xl">
+                        <CalendarDaysIcon class="w-5 h-5" />
+                    </div>
+                    <div>
+                        <h4 class="font-black text-gray-900 text-sm tracking-tight">{{ $t('Analytics Window') }}</h4>
+                        <p class="text-[11px] text-gray-500 font-semibold">{{ $t('Toggle summary date ranges') }}</p>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-3 w-full md:w-auto justify-end">
+                    <div class="flex items-center gap-2 bg-gray-50/50 border border-gray-100 rounded-xl px-3 py-2 focus-within:ring-2 focus-within:ring-indigo-200 transition-all">
+                        <select :value="stats?.current_period || 'today'" @change="filterPeriod" class="border-0 bg-transparent text-xs font-bold text-gray-700 py-0 focus:ring-0 cursor-pointer pr-8">
+                            <option value="today">Today</option>
+                            <option value="yesterday">Yesterday</option>
+                            <option value="week">Last 7 Days</option>
+                            <option value="month">This Month</option>
+                            <option value="custom">Custom Range</option>
+                        </select>
+                    </div>
+
+                    <div v-if="stats?.current_period === 'custom'" class="flex items-center gap-2 animate-fadeIn">
+                        <input type="date" :value="stats?.start_date" @change="updateStartDate" class="rounded-xl border-gray-100 text-xs focus:ring-indigo-400 py-2 font-bold text-gray-600">
+                        <span class="text-gray-400 font-bold">-</span>
+                        <input type="date" :value="stats?.end_date" @change="updateEndDate" class="rounded-xl border-gray-100 text-xs focus:ring-indigo-400 py-2 font-bold text-gray-600">
+                    </div>
+                </div>
+            </div>
+
+            <!-- ⚠️ Inventory Alerts (For Admin/Pharmacy Roles) -->
+            <div v-if="(['admin', 'pharmacy', 'super_admin'].includes($page.props.auth.user.role)) && (stats?.low_stock_count > 0 || stats?.expiring_soon_count > 0)" class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+                <!-- Low Stock Alert -->
+                <div v-if="stats?.low_stock_count > 0" class="bg-amber-50 border border-amber-200 rounded-2xl p-5 flex items-center gap-4 shadow-sm">
+                    <div class="p-3 bg-amber-100 text-amber-600 rounded-xl">
+                        <ExclamationTriangleIcon class="h-6 w-6"/>
+                    </div>
+                    <div>
+                        <h4 class="font-bold text-amber-900 text-sm">Low Stock Alert</h4>
+                        <p class="text-xs text-amber-700 mt-1">{{ stats.low_stock_count }} items are hitting reorder critical levels.</p>
+                    </div>
+                </div>
+
+                <!-- Expiring Soon Alert -->
+                <div v-if="stats?.expiring_soon_count > 0" class="bg-red-50 border border-red-200 rounded-2xl p-5 flex items-center gap-4 shadow-sm">
+                    <div class="p-3 bg-red-100 text-red-600 rounded-xl">
+                        <ExclamationCircleIcon class="h-6 w-6"/>
+                    </div>
+                    <div>
+                        <h4 class="font-bold text-red-900 text-sm">Medication Expiry Warning</h4>
+                        <p class="text-xs text-red-700 mt-1">{{ stats.expiring_soon_count }} items expiring within the next 30 days.</p>
+                    </div>
+                </div>
+            </div>
 
             <!-- Stats Grid -->
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8 group">
 
-                <!-- Total Patients -->
-                <div class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                <!-- Total Patients (Admin/Clerk only) -->
+                <div v-if="['admin', 'super_admin', 'clerk', 'reception'].includes($page.props.auth.user.role.toLowerCase()) && stats?.total_patients !== undefined" class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
                     <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
                         <UsersIcon class="w-24 h-24 text-blue-600"/>
                     </div>
@@ -58,8 +173,8 @@ const formatDate = (dateString) => {
                     </div>
                 </div>
 
-                <!-- Appointments -->
-                <div class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                <!-- Appointments (Doctor/Admin/Reception) -->
+                <div v-if="['admin', 'super_admin', 'doctor', 'clinician', 'reception'].includes($page.props.auth.user.role.toLowerCase()) && stats?.upcoming_appointments !== undefined" class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
                     <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
                         <CalendarDaysIcon class="w-24 h-24 text-purple-600"/>
                     </div>
@@ -73,8 +188,9 @@ const formatDate = (dateString) => {
                     <div class="text-xs text-purple-600 font-bold mt-1">{{ $t('Upcoming') }}</div>
                 </div>
 
-                <!-- Lab Orders -->
-                <div class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                <!-- Lab Orders (Lab/Doctor/Admin) -->
+                <!-- Lab Orders (Lab/Doctor/Admin) -->
+                <div v-if="['admin', 'super_admin', 'doctor', 'clinician', 'lab', 'lab technician', 'laboratory'].includes($page.props.auth.user.role.toLowerCase()) && stats?.pending_lab_orders !== undefined" class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
                     <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
                         <BeakerIcon class="w-24 h-24 text-indigo-600"/>
                     </div>
@@ -85,11 +201,56 @@ const formatDate = (dateString) => {
                         <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">{{ $t('Lab Pending') }}</span>
                     </div>
                     <div class="text-3xl font-black text-gray-900">{{ stats?.pending_lab_orders || 0 }}</div>
-                    <div class="text-xs text-indigo-600 font-bold mt-1">{{ $t('Tests Processing') }}</div>
+                    <div class="text-xs text-indigo-600 font-bold mt-1">{{ $t('Tests Queue') }}</div>
                 </div>
 
-                <!-- Pharmacy -->
-                <div class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                <!-- Collected Samples / Pending Testing -->
+                <div v-if="['admin', 'super_admin', 'lab', 'lab technician', 'laboratory'].includes($page.props.auth.user.role.toLowerCase()) && stats?.collected_samples !== undefined" class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                    <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
+                        <BeakerIcon class="w-24 h-24 text-blue-600"/>
+                    </div>
+                    <div class="flex items-center gap-4 mb-2">
+                        <div class="p-3 bg-blue-50 text-blue-600 rounded-xl">
+                            <BeakerIcon class="w-6 h-6"/>
+                        </div>
+                        <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">{{ $t('Samples Collected') }}</span>
+                    </div>
+                    <div class="text-3xl font-black text-gray-900">{{ stats?.collected_samples || 0 }}</div>
+                    <div class="text-xs text-blue-600 font-bold mt-1">{{ $t('Testing Phase') }}</div>
+                </div>
+
+                <!-- Pending Verification -->
+                <div v-if="['admin', 'super_admin', 'lab', 'lab technician', 'laboratory'].includes($page.props.auth.user.role.toLowerCase()) && stats?.pending_verification !== undefined" class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                    <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
+                        <BeakerIcon class="w-24 h-24 text-orange-600"/>
+                    </div>
+                    <div class="flex items-center gap-4 mb-2">
+                        <div class="p-3 bg-orange-50 text-orange-600 rounded-xl">
+                            <BeakerIcon class="w-6 h-6"/>
+                        </div>
+                        <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">{{ $t('Result Ready') }}</span>
+                    </div>
+                    <div class="text-3xl font-black text-gray-900">{{ stats?.pending_verification || 0 }}</div>
+                    <div class="text-xs text-orange-600 font-bold mt-1">{{ $t('Awaiting Sign-off') }}</div>
+                </div>
+
+                <!-- Completed Tests -->
+                <div v-if="['admin', 'super_admin', 'lab', 'lab technician', 'laboratory'].includes($page.props.auth.user.role.toLowerCase()) && stats?.completed_tests !== undefined" class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                    <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
+                        <BeakerIcon class="w-24 h-24 text-green-600"/>
+                    </div>
+                    <div class="flex items-center gap-4 mb-2">
+                        <div class="p-3 bg-green-50 text-green-600 rounded-xl">
+                            <BeakerIcon class="w-6 h-6"/>
+                        </div>
+                        <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">{{ $t('Completed') }}</span>
+                    </div>
+                    <div class="text-3xl font-black text-gray-900">{{ stats?.completed_tests || 0 }}</div>
+                    <div class="text-xs text-green-600 font-bold mt-1">{{ $t('Verified & Ready') }}</div>
+                </div>
+
+                <!-- Pharmacy Orders (Pharmacy/Doctor/Admin) -->
+                <div v-if="['admin', 'super_admin', 'doctor', 'clinician', 'pharmacy'].includes($page.props.auth.user.role.toLowerCase()) && stats?.pending_pharmacy_orders !== undefined" class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
                     <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
                         <ShoppingBagIcon class="w-24 h-24 text-emerald-600"/>
                     </div>
@@ -103,6 +264,73 @@ const formatDate = (dateString) => {
                     <div class="text-xs text-emerald-600 font-bold mt-1">{{ $t('Orders Queue') }}</div>
                 </div>
 
+                <!-- Radiology (Radiology/Admin) -->
+                <div v-if="['admin', 'super_admin', 'radiology'].includes($page.props.auth.user.role.toLowerCase()) && stats?.pending_radio_orders !== undefined" class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                    <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
+                        <FilmIcon class="w-24 h-24 text-rose-600"/>
+                    </div>
+                    <div class="flex items-center gap-4 mb-2">
+                        <div class="p-3 bg-rose-50 text-rose-600 rounded-xl">
+                            <FilmIcon class="w-6 h-6"/>
+                        </div>
+                        <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">Radiology Pending</span>
+                    </div>
+                    <div class="text-3xl font-black text-gray-900">{{ stats?.pending_radio_orders || 0 }}</div>
+                    <div class="text-xs text-rose-600 font-bold mt-1">Scheduled Tests</div>
+                </div>
+
+                <!-- Active Patients (Nurse/Admin) -->
+                <div v-if="['admin', 'super_admin', 'nurse'].includes($page.props.auth.user.role.toLowerCase()) && stats?.active_patients !== undefined" class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                    <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
+                        <UsersIcon class="w-24 h-24 text-teal-600"/>
+                    </div>
+                    <div class="flex items-center gap-4 mb-2">
+                        <div class="p-3 bg-teal-50 text-teal-600 rounded-xl">
+                            <UsersIcon class="w-6 h-6"/>
+                        </div>
+                        <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">Active Patients</span>
+                    </div>
+                    <div class="text-3xl font-black text-gray-900">{{ stats?.active_patients || 0 }}</div>
+                    <div class="text-xs text-teal-600 font-bold mt-1">Inpatient</div>
+                </div>
+
+                <!-- Emergency Active (Nurse/Admin) -->
+                <div v-if="['admin', 'super_admin', 'nurse'].includes($page.props.auth.user.role.toLowerCase()) && stats?.emergency_active !== undefined" class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                    <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
+                        <ExclamationTriangleIcon class="w-24 h-24 text-orange-600"/>
+                    </div>
+                    <div class="flex items-center gap-4 mb-2">
+                        <div class="p-3 bg-orange-50 text-orange-600 rounded-xl">
+                            <ExclamationTriangleIcon class="w-6 h-6"/>
+                        </div>
+                        <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">Emergency Active</span>
+                    </div>
+                    <div class="text-3xl font-black text-gray-900">{{ stats?.emergency_active || 0 }}</div>
+                    <div class="text-xs text-orange-600 font-bold mt-1">ER Ward</div>
+                </div>
+
+                <!-- Wards Occupancy Grid (Nurse Full Width Layout) -->
+                <div v-if="$page.props.auth.user.role.toLowerCase() === 'nurse' && stats?.wards_occupancy" class="col-span-1 md:col-span-2 lg:col-span-4 bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
+                    <div class="flex items-center gap-2 mb-4">
+                        <div class="p-2 bg-indigo-50 text-indigo-600 rounded-lg">
+                            <BuildingOfficeIcon class="h-5 w-5"/>
+                        </div>
+                        <h3 class="font-bold text-gray-800 text-base">Wards Distribution</h3>
+                    </div>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                        <div v-for="w in stats?.wards_occupancy" :key="w.ward_name" class="bg-slate-50 border border-slate-100 p-4 rounded-xl hover:shadow-sm transition">
+                            <div class="text-xs font-bold text-gray-400 uppercase tracking-wider">{{ w.ward_name }}</div>
+                            <div class="text-2xl font-black text-gray-900 mt-1">{{ w.occupied_beds }} / {{ w.total_beds }}</div>
+                            <div class="text-xs text-indigo-600 font-bold mt-1">Beds Occupied</div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Bed Occupancy Forecast (Admin/Nurse) -->
+            <div v-if="bedPrediction" class="mb-6">
+                <BedOccupancyWidget :prediction="bedPrediction" />
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -142,6 +370,20 @@ const formatDate = (dateString) => {
                     <div class="mt-4 pt-4 border-t border-gray-100">
                         <Link :href="route('appointments.index')" class="text-sm font-bold text-indigo-600 hover:text-indigo-800 text-center block w-full">View Calendar &rarr;</Link>
                     </div>
+                </div>
+            </div>
+
+            <!-- Doctor Trends Chart -->
+            <div v-if="stats?.visits_trend" class="bg-white rounded-3xl p-6 shadow-sm border border-gray-100 mt-6 overflow-hidden">
+                <div class="flex items-center justify-between mb-6">
+                    <h3 class="font-bold text-gray-800 text-lg flex items-center">
+                        <ArrowTrendingUpIcon class="w-5 h-5 mr-2 text-indigo-500"/>
+                        Patient Visits Trends (Last 30 Days)
+                    </h3>
+                    <span class="text-xs text-slate-400 font-medium">Daily visits overview</span>
+                </div>
+                <div class="h-64 relative">
+                    <canvas ref="trendChart" class="w-full h-full"></canvas>
                 </div>
             </div>
 

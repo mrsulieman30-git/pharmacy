@@ -28,6 +28,16 @@ class PatientController extends Controller
     {
         $query = Patient::query();
 
+        if (strtolower(Auth::user()->role) === 'doctor') {
+            $query->where(function($q) {
+                $q->whereHas('appointments', function($sub) {
+                    $sub->where('clinician_id', Auth::id());
+                })->orWhereHas('admissions', function($sub) {
+                    $sub->where('admitting_doctor_id', Auth::id());
+                });
+            });
+        }
+
         $query->when($request->input('search'), function ($query, $search) {
             $query->where('uhid', 'like', "%{$search}%")
                   ->orWhere('first_name', 'like', "%{$search}%")
@@ -120,10 +130,14 @@ class PatientController extends Controller
             'addresses' => 'present|array',
             'addresses.*.type' => 'required|string',
             'addresses.*.street' => 'required|string|max:255',
-            'addresses.*.city' => 'required|string|max:255',
+            'addresses.*.city' => 'nullable|string|max:255',
+            'addresses.*.state' => 'nullable|string|max:255',
             'addresses.*.country' => 'required|string|max:255',
+            'addresses.*.country_iso' => 'required|string|max:5',
+            'addresses.*.postal_code' => 'nullable|string|max:255',
             'insurance_provider_id' => 'nullable|exists:insurance_providers,id',
             'policy_number' => 'nullable|string|max:255',
+            'photo' => 'nullable|image|max:2048',
         ]);
 
         // Format Allergies Array
@@ -176,7 +190,12 @@ class PatientController extends Controller
             $emailToSave = $proposedEmail;
         }
 
-        DB::transaction(function () use ($validatedData, $firstName, $lastName, $fullPhoneNumber, $defaultPassword, $emailToSave, $allergiesArray) {
+        $photoPath = null;
+        if ($request->hasFile('photo')) {
+            $photoPath = $request->file('photo')->store('patients/photos', 'public');
+        }
+
+        DB::transaction(function () use ($validatedData, $firstName, $lastName, $fullPhoneNumber, $defaultPassword, $emailToSave, $allergiesArray, $photoPath) {
             // Generate UHID Sequence
             $lastUhIdNumeric = Setting::where('key', 'last_uhid_numeric')->value('value') ?? 0;
             $newUhId = 'P' . str_pad($lastUhIdNumeric + 1, 5, '0', STR_PAD_LEFT);
@@ -195,6 +214,7 @@ class PatientController extends Controller
                 'patient_portal_password_hash' => Hash::make($defaultPassword), // Standard hash for DB
                 'uhid' => $newUhId,
                 'created_by_user_id' => Auth::id(),
+                'photo_capture_path' => $photoPath,
             ]);
 
             // Create patient user record for portal login
@@ -299,14 +319,31 @@ class PatientController extends Controller
      */
     public function update(Request $request, Patient $patient)
     {
+        Log::info('Update triggered. hasFile photo: ' . ($request->hasFile('photo') ? 'YES' : 'NO'));
+        Log::info('photo post data type: ' . gettype($request->input('photo')));
+        
         $validatedData = $request->validate([
-            'first_name' => 'required|string|max:255',
-            'last_name' => 'required|string|max:255',
+            'full_name' => 'required|string|max:200',
+            'date_of_birth' => 'required|date',
+            'gender' => 'required|string',
             'blood_group' => 'nullable|string|max:5',
+            'primary_phone_country_code' => 'required|string|max:5',
+            'primary_phone' => 'required|string|max:20',
+            'email' => ['nullable', 'email', Rule::unique('patients')->ignore($patient->id)->whereNull('deleted_at')],
             'allergies' => 'nullable|string',
-            // Add specific validation rules for update scenarios if needed
+            'addresses' => 'present|array',
+            'addresses.*.type' => 'required|string',
+            'addresses.*.street' => 'required|string|max:255',
+            'addresses.*.city' => 'nullable|string|max:255',
+            'addresses.*.state' => 'nullable|string|max:255',
+            'addresses.*.country' => 'required|string|max:255',
+            'addresses.*.country_iso' => 'required|string|max:5',
+            'addresses.*.postal_code' => 'nullable|string|max:255',
             'insurance_provider_id' => 'nullable|exists:insurance_providers,id',
             'policy_number' => 'nullable|string|max:255',
+            'start_date' => 'nullable|date',
+            'end_date' => 'nullable|date',
+            'photo' => 'nullable|image|max:2048',
         ]);
 
         $allergiesArray = null;
@@ -314,23 +351,48 @@ class PatientController extends Controller
             $allergiesArray = array_map('trim', explode(',', $validatedData['allergies']));
         }
 
-        $patient->update(array_merge(
-            $request->only(['first_name', 'last_name', 'gender', 'date_of_birth', 'email', 'blood_group']),
-            ['allergies' => $allergiesArray]
-        ));
+        $countryCode = Str::startsWith($validatedData['primary_phone_country_code'], '+')
+            ? $validatedData['primary_phone_country_code']
+            : '+' . $validatedData['primary_phone_country_code'];
+        $localPhone = ltrim($validatedData['primary_phone'], '0');
+        $fullPhoneNumber = $countryCode . $localPhone;
 
-        // Update or Create Primary Insurance Policy
-        if ($request->input('insurance_provider_id')) {
+        $nameParts = explode(' ', $validatedData['full_name'], 2);
+        $firstName = $nameParts[0];
+        $lastName = $nameParts[1] ?? '';
+
+        $updateFields = [
+            'first_name' => $firstName,
+            'last_name' => $lastName,
+            'date_of_birth' => $validatedData['date_of_birth'],
+            'gender' => $validatedData['gender'],
+            'blood_group' => $validatedData['blood_group'] ?? null,
+            'primary_phone_country_code' => $validatedData['primary_phone_country_code'],
+            'primary_phone' => $fullPhoneNumber,
+            'email' => $validatedData['email'] ?? $patient->email,
+            'allergies' => $allergiesArray,
+            'addresses' => $validatedData['addresses'],
+        ];
+
+        if ($request->hasFile('photo')) {
+            $updateFields['photo_capture_path'] = $request->file('photo')->store('patients/photos', 'public');
+        }
+
+        $patient->update($updateFields);
+
+        if ($request->filled('insurance_provider_id')) {
              $patient->insurancePolicies()->updateOrCreate(
                 ['is_primary' => true],
                 [
                     'insurance_provider_id' => $request->input('insurance_provider_id'),
                     'policy_number' => $request->input('policy_number'),
-                    // Ensure dates are set if creating new
                     'start_date' => $request->input('start_date') ?? now(),
                     'end_date' => $request->input('end_date') ?? now()->addYear()
                 ]
             );
+        } else {
+            // Remove primary policy if unselected
+            $patient->insurancePolicies()->where('is_primary', true)->delete();
         }
 
         return redirect()->route('patients.show', $patient->id)->with('success', 'Patient record updated.');
@@ -442,5 +504,24 @@ class PatientController extends Controller
             Log::error("Abnormal Summary Error: " . $e->getMessage());
             return response()->json(['error' => 'Failed to load summary'], 500);
         }
+    }
+
+    /**
+     * Mark Patient as Deceased (Quick Action)
+     */
+    public function markDeceased(Request $request, Patient $patient)
+    {
+        $validated = $request->validate([
+            'date_of_death' => 'required|date',
+            'cause_of_death' => 'nullable|string|max:255'
+        ]);
+
+        $patient->update([
+            'is_deceased' => true,
+            'date_of_death' => $validated['date_of_death'],
+            'cause_of_death' => $validated['cause_of_death']
+        ]);
+
+        return back()->with('success', 'Patient marked as deceased.');
     }
 }

@@ -22,6 +22,7 @@ const form = useForm({
     code: '',
     department: '',
     location: '',
+    is_active: true,
     assigned_users: []
 });
 
@@ -38,6 +39,7 @@ const openEdit = (clinic) => {
     form.code = clinic.code;
     form.department = clinic.department;
     form.location = clinic.location;
+    form.is_active = !!clinic.is_active;
     form.assigned_users = clinic.users.map(u => u.id);
     showModal.value = true;
 };
@@ -83,6 +85,7 @@ const destroy = (id) => {
                                 <th class="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase">Name</th>
                                 <th class="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase">Code</th>
                                 <th class="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase">Location</th>
+                                <th class="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase">Status</th>
                                 <th class="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase">Assigned Staff</th>
                                 <th class="px-6 py-3 text-right text-xs font-bold text-gray-500 uppercase">Actions</th>
                             </tr>
@@ -103,9 +106,16 @@ const destroy = (id) => {
                                 <td class="px-6 py-4 text-sm text-gray-500">{{ clinic.code }}</td>
                                 <td class="px-6 py-4 text-sm text-gray-500">{{ clinic.location }}</td>
                                 <td class="px-6 py-4">
+                                    <span :class="clinic.is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'" 
+                                          class="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-tighter shadow-sm border"
+                                          :style="clinic.is_active ? 'border-color: rgba(16, 185, 129, 0.2)' : 'border-color: rgba(148, 163, 184, 0.2)'">
+                                        {{ clinic.is_active ? 'Operational' : 'Inactive' }}
+                                    </span>
+                                </td>
+                                <td class="px-6 py-4">
                                     <div class="flex -space-x-2 overflow-hidden">
                                         <div v-for="user in clinic.users.slice(0, 5)" :key="user.id"
-                                             class="inline-block h-8 w-8 rounded-full ring-2 ring-white bg-gray-200 flex items-center justify-center text-xs font-bold text-gray-600"
+                                             class="inline-block h-8 w-8 rounded-full ring-2 ring-white bg-gray-200 flex items-center justify-center text-xs font-bold text-gray-600 shadow-sm"
                                              :title="user.name">
                                             {{ user.name.charAt(0) }}
                                         </div>
@@ -113,7 +123,7 @@ const destroy = (id) => {
                                             +{{ clinic.users.length - 5 }}
                                         </div>
                                     </div>
-                                    <span v-if="clinic.users.length === 0" class="text-xs text-gray-400 italic">No staff assigned</span>
+                                    <span v-if="clinic.users.length === 0" class="text-[10px] text-gray-400 font-bold uppercase tracking-tighter italic">No staff assigned</span>
                                 </td>
                                 <td class="px-6 py-4 text-right text-sm font-medium">
                                     <button @click="openEdit(clinic)" class="text-indigo-600 hover:text-indigo-900 mr-3"><PencilSquareIcon class="w-5 h-5"/></button>
@@ -147,6 +157,11 @@ const destroy = (id) => {
                     <div>
                         <InputLabel value="Location" />
                         <TextInput v-model="form.location" class="w-full mt-1" placeholder="e.g. Building A, Floor 2" />
+                    </div>
+
+                    <div class="flex items-center gap-2 py-2">
+                        <input type="checkbox" v-model="form.is_active" id="is_active" class="rounded border-gray-300 text-indigo-600 shadow-sm focus:ring-indigo-500">
+                        <label for="is_active" class="text-sm font-bold text-gray-700">Clinic is Operational (Active)</label>
                     </div>
 
                     <div>

@@ -12,10 +12,22 @@ class Bed extends Model
 
     protected $fillable = [
         'bed_number',
-        'ward',
+        'ward_id',
         'room_number',
         'status',
     ];
+
+    protected $appends = ['ward'];
+
+    public function getWardAttribute()
+    {
+        return $this->wardRelation ? $this->wardRelation->name : 'Unknown';
+    }
+
+    public function wardRelation()
+    {
+        return $this->belongsTo(Ward::class, 'ward_id');
+    }
 
     /**
      * Get the current admission for the bed.

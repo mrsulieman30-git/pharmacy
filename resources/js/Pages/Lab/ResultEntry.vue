@@ -1,15 +1,24 @@
 <script setup>
+import { ref, computed } from 'vue';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import TextInput from '@/Components/TextInput.vue';
 import InputError from '@/Components/InputError.vue';
+import AiStaffSidebar from '@/Components/AiStaffSidebar.vue';
 import { Head, useForm, Link } from '@inertiajs/vue3';
 
 const props = defineProps({
     orderItem: Object,
-    labTests: Array, // Used if we are doing a panel breakdown
+    labTests: Array, 
 });
+
+const patientName = computed(() => {
+    const p = props.orderItem.order.patient;
+    return `${p.first_name} ${p.last_name}`;
+});
+
+const patientId = computed(() => props.orderItem.order.patient.id);
 
 // Form structure handles dynamic results based on the service/test type
 // In a simple setup, we map result to the generic 'result_value' or 'result_numeric'
@@ -20,7 +29,7 @@ const form = useForm({
 });
 
 const submit = () => {
-    form.post(route('lab.results.store', props.orderItem.id));
+    form.post(route('lab.storeResult', props.orderItem.id));
 };
 </script>
 
@@ -28,6 +37,9 @@ const submit = () => {
     <Head title="Enter Lab Results" />
 
     <AuthenticatedLayout>
+        <!-- AI Staff Sidebar Integration -->
+        <AiStaffSidebar :patientId="patientId" :patientName="patientName" />
+
         <template #header>
             <h2 class="font-semibold text-xl text-gray-800 leading-tight">
                 Result Entry: {{ orderItem.service.name }}

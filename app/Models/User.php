@@ -32,7 +32,12 @@ class User extends Authenticatable
         'commission_percentage',
         'shift_rate',
         'salary_due_day',
-        'currency'
+        'currency',
+        'linked_patient_id',
+        'bio',
+        'qualifications',
+        'experience_years',
+        'ai_summary'
     ];
 
     protected $hidden = ['password', 'remember_token'];
@@ -105,5 +110,10 @@ class User extends Authenticatable
     public function clinics(): BelongsToMany
     {
         return $this->belongsToMany(Clinic::class, 'clinic_user');
+    }
+
+    public function patient()
+    {
+        return $this->belongsTo(Patient::class, 'linked_patient_id');
     }
 }

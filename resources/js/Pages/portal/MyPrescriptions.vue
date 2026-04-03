@@ -1,21 +1,22 @@
 <script setup>
-// File purpose: Patient-facing view for prescription history | Agent role: frontend_developer | Date: 2026-02-20
-import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
+import PatientPortalLayout from '@/Layouts/PatientPortalLayout.vue';
+import Pagination from '@/Components/Pagination.vue';
 import { Head, Link } from '@inertiajs/vue3';
 import {
     ClipboardDocumentListIcon,
     CalendarIcon,
     UserIcon,
-    InformationCircleIcon
+    BoltIcon,
+    ClockIcon,
+    CheckCircleIcon
 } from '@heroicons/vue/24/outline';
 
 const props = defineProps({
-    prescriptions: Object, // Paginated pharmacy orders
+    prescriptions: Object,
 });
 
-// Helper to format dates beautifully
 const formatDate = (dateString) => {
-    return new Date(dateString).toLocaleDateString('en-US', {
+    return new Date(dateString).toLocaleDateString(undefined, {
         weekday: 'short',
         year: 'numeric',
         month: 'short',
@@ -25,95 +26,97 @@ const formatDate = (dateString) => {
 </script>
 
 <template>
-    <Head title="My Prescriptions" />
+    <Head :title="$t('My Prescriptions')" />
 
-    <AuthenticatedLayout>
+    <PatientPortalLayout>
         <template #header>
-            <h2 class="font-bold text-2xl text-slate-800 leading-tight">My Prescriptions</h2>
+            <h2 class="font-black text-3xl text-slate-800 tracking-tight">{{ $t('My Prescriptions') }}</h2>
         </template>
 
-        <div class="py-8">
-            <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
-
-                <div class="bg-emerald-50 border border-emerald-100 rounded-2xl p-6 mb-8 shadow-sm flex items-start gap-4">
-                    <div class="bg-emerald-100 p-3 rounded-full text-emerald-600 mt-1">
-                        <ClipboardDocumentListIcon class="w-6 h-6" />
-                    </div>
-                    <div>
-                        <h3 class="text-lg font-bold text-emerald-900">Your Medication History</h3>
-                        <p class="text-emerald-700 mt-1 text-sm">
-                            Below is a record of medications prescribed to you during your visits. Always follow the specific instructions provided by your doctor or pharmacist.
-                        </p>
-                    </div>
+        <div class="py-6">
+            <!-- Informational Banner -->
+            <div class="bg-emerald-50 border border-emerald-100 rounded-3xl p-8 mb-8 flex items-start gap-6 shadow-sm">
+                <div class="bg-emerald-100 p-4 rounded-2xl text-emerald-600">
+                    <ClipboardDocumentListIcon class="w-8 h-8" />
                 </div>
-
-                <div v-if="!prescriptions.data || prescriptions.data.length === 0" class="bg-white rounded-3xl shadow-sm border border-slate-200 p-12 text-center">
-                    <ClipboardDocumentListIcon class="w-16 h-16 mx-auto text-slate-200 mb-4" />
-                    <h3 class="text-xl font-bold text-slate-700">No Prescriptions Found</h3>
-                    <p class="text-slate-500 mt-2">You don't have any prescription records in your patient portal yet.</p>
+                <div>
+                    <h3 class="text-xl font-bold text-emerald-900">{{ $t('Your Medication History') }}</h3>
+                    <p class="text-emerald-700 mt-2 text-sm leading-relaxed max-w-2xl font-medium">
+                        {{ $t('Below is a record of medications prescribed to you during your visits. Always follow the specific instructions provided by your doctor or pharmacist.') }}
+                    </p>
                 </div>
+            </div>
 
-                <div v-else class="space-y-6">
-                    <div v-for="prescription in prescriptions.data" :key="prescription.id" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden hover:shadow-md transition-shadow">
+            <div v-if="!prescriptions.data || prescriptions.data.length === 0" class="bg-white rounded-3xl border-2 border-dashed border-slate-100 p-16 text-center">
+                <div class="w-20 h-20 bg-slate-50 rounded-full flex items-center justify-center mx-auto mb-6">
+                    <ClipboardDocumentListIcon class="w-10 h-10 text-slate-300" />
+                </div>
+                <h3 class="text-xl font-bold text-slate-700">{{ $t('No Prescriptions Found') }}</h3>
+                <p class="text-slate-500 mt-2 max-w-xs mx-auto">{{ $t('You don\'t have any prescription records in your patient portal yet.') }}</p>
+            </div>
 
-                        <div class="bg-slate-50 px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row justify-between sm:items-center gap-3">
-                            <div class="flex items-center gap-4">
-                                <div class="bg-white p-2 rounded-xl border border-slate-200 shadow-sm text-slate-400">
-                                    <CalendarIcon class="w-6 h-6" />
-                                </div>
-                                <div>
-                                    <h4 class="font-bold text-slate-800 text-lg">{{ formatDate(prescription.created_at) }}</h4>
-                                    <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">Order #{{ prescription.id }}</span>
-                                </div>
+            <div v-else class="space-y-8">
+                <div v-for="prescription in prescriptions.data" :key="prescription.id" class="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden hover:shadow-md transition-shadow">
+                    
+                    <!-- Prescription Header -->
+                    <div class="bg-slate-50/50 px-8 py-5 border-b border-slate-100 flex flex-col md:flex-row md:justify-between md:items-center gap-4">
+                        <div class="flex items-center gap-4">
+                            <div class="bg-white p-3 rounded-2xl border border-slate-100 shadow-sm text-slate-400">
+                                <CalendarIcon class="w-6 h-6" />
                             </div>
-
-                            <div class="flex items-center gap-2 text-sm text-slate-600 bg-white px-4 py-2 rounded-full border border-slate-200 shadow-sm w-max">
-                                <UserIcon class="w-4 h-4 text-emerald-500" />
-                                <span class="font-medium">Dr. {{ prescription.doctor?.name || 'Hospital Staff' }}</span>
+                            <div>
+                                <h4 class="font-black text-slate-800 text-lg tracking-tight">{{ formatDate(prescription.created_at) }}</h4>
+                                <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">{{ $t('Order #') }}{{ prescription.id }}</span>
                             </div>
                         </div>
 
-                        <div class="p-6">
-                            <ul class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <li v-for="item in prescription.items" :key="item.id" class="flex items-start gap-3 p-4 rounded-xl border border-slate-100 bg-slate-50/50">
-                                    <div class="mt-0.5 w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]"></div>
-                                    <div class="flex-1">
-                                        <h5 class="font-bold text-slate-800 text-base leading-tight">{{ item.service?.name || 'Unknown Medication' }}</h5>
-
-                                        <div class="mt-2 flex flex-wrap gap-2">
-                                            <span v-if="item.dose" class="inline-flex items-center px-2 py-1 rounded text-xs font-bold bg-slate-100 text-slate-600 border border-slate-200">
-                                                Dose: {{ item.dose }}
-                                            </span>
-                                            <span v-if="item.frequency" class="inline-flex items-center px-2 py-1 rounded text-xs font-bold bg-blue-50 text-blue-600 border border-blue-100">
-                                                {{ item.frequency }}
-                                            </span>
-                                            <span v-if="item.duration" class="inline-flex items-center px-2 py-1 rounded text-xs font-bold bg-purple-50 text-purple-600 border border-purple-100">
-                                                For {{ item.duration }}
-                                            </span>
-                                            <span v-if="item.quantity" class="inline-flex items-center px-2 py-1 rounded text-xs font-bold bg-slate-100 text-slate-600 border border-slate-200">
-                                                Qty: {{ item.quantity }}
-                                            </span>
-                                        </div>
-                                    </div>
-                                </li>
-                            </ul>
-                        </div>
-
-                    </div>
-                </div>
-
-                <div v-if="prescriptions.links && prescriptions.links.length > 3" class="mt-8 flex justify-center">
-                    <div class="flex gap-1 bg-white p-1 rounded-xl shadow-sm border border-slate-200">
-                        <Link v-for="(link, k) in prescriptions.links" :key="k"
-                              :href="link.url || '#'"
-                              class="px-4 py-2 text-sm font-bold rounded-lg transition-colors"
-                              :class="link.active ? 'bg-emerald-600 text-white shadow-md' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'"
-                              v-html="link.label">
+                        <Link :href="route('portal.doctors.show', prescription.doctor?.id || 0)" class="flex items-center gap-3 text-sm text-slate-600 bg-white px-5 py-2.5 rounded-2xl border border-slate-100 shadow-sm hover:text-indigo-600 transition group">
+                            <UserIcon class="w-4 h-4 text-emerald-500" />
+                            <span class="font-bold">Dr. {{ prescription.doctor?.name || $t('Hospital Staff') }}</span>
+                            <BoltIcon class="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity" />
                         </Link>
                     </div>
-                </div>
 
+                    <!-- Medication List -->
+                    <div class="p-8">
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div v-for="item in prescription.items" :key="item.id" class="flex items-start gap-4 p-5 rounded-2xl border border-slate-50 bg-slate-50/30 hover:bg-white hover:shadow-lg hover:shadow-slate-100 transition-all group/item">
+                                <div class="mt-1 w-2.5 h-2.5 rounded-full bg-emerald-400 group-hover/item:scale-125 transition-transform shadow-[0_0_12px_rgba(52,211,153,0.6)]"></div>
+                                <div class="flex-1">
+                                    <h5 class="font-black text-slate-800 text-lg leading-tight mb-3">
+                                        {{ item.service?.name || 'Unknown Medication' }}
+                                    </h5>
+
+                                    <div class="flex flex-wrap gap-2">
+                                        <div v-if="item.dosage" class="inline-flex items-center px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-tighter bg-white text-slate-600 border border-slate-100 shadow-sm">
+                                            {{ $t('Dosage') }}: {{ item.dosage }}
+                                        </div>
+                                        <div v-if="item.quantity" class="inline-flex items-center px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-tighter bg-emerald-50 text-emerald-700 border border-emerald-100">
+                                            <CheckCircleIcon class="w-3 h-3 mr-1" />
+                                            {{ $t('Qty') }}: {{ item.quantity }}
+                                        </div>
+                                    </div>
+                                    
+                                    <p v-if="item.instructions" class="mt-4 text-xs text-slate-500 italic font-medium leading-relaxed">
+                                        "{{ item.instructions }}"
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Footer Action -->
+                    <div class="bg-slate-50/20 px-8 py-4 border-t border-slate-50 text-right">
+                        <button class="text-[10px] font-black text-slate-400 uppercase tracking-widest hover:text-indigo-600 transition flex items-center justify-end gap-2 ml-auto">
+                            <ArrowDownTrayIcon class="w-4 h-4" /> {{ $t('Download PDF') }}
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div v-if="prescriptions.links && prescriptions.links.length > 3" class="mt-12 flex justify-center">
+                <Pagination :links="prescriptions.links" />
             </div>
         </div>
-    </AuthenticatedLayout>
+    </PatientPortalLayout>
 </template>

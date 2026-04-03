@@ -4,6 +4,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Bed;
+use App\Models\Admission;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -15,9 +16,11 @@ class BedController extends Controller
      */
     public function index(): Response
     {
-        $beds = Bed::with(['currentAdmission.patient'])
-            ->orderBy('ward')
-            ->orderBy('bed_number')
+        $beds = Bed::with(['currentAdmission.patient', 'wardRelation'])
+            ->leftJoin('wards', 'beds.ward_id', '=', 'wards.id')
+            ->select('beds.*')
+            ->orderBy('wards.name')
+            ->orderBy('beds.bed_number')
             ->get();
 
         $stats = [
@@ -27,9 +30,15 @@ class BedController extends Controller
             'maintenance' => $beds->where('status', 'Maintenance')->count(),
         ];
 
+        $pendingAdmissions = Admission::with(['patient', 'admittingDoctor'])
+            ->where('status', 'Requested')
+            ->orderBy('created_at', 'asc')
+            ->get();
+
         return Inertia::render('IPD/Index', [
             'bedsByWard' => $beds->groupBy('ward'),
-            'stats' => $stats
+            'stats' => $stats,
+            'pendingAdmissions' => $pendingAdmissions
         ]);
     }
 

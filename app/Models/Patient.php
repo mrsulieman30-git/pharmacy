@@ -58,12 +58,17 @@ class Patient extends Authenticatable
         'updated_by_user_id',
         'patient_portal_password_hash',
         'is_pregnant',
-        'pregnancy_details' // JSON field for { lmp, edd, detected_at, etc. }
+        'pregnancy_details', // JSON field for { lmp, edd, detected_at, etc. }
+        'is_deceased',
+        'date_of_death',
+        'cause_of_death'
     ];
 
     protected $casts = [
         'date_of_birth' => 'date:Y-m-d',
+        'date_of_death' => 'datetime',
         'external_ids' => 'array',
+        'primary_phone' => 'encrypted',
         'addresses' => 'array',
         'next_of_kin' => 'array',
         'allergies' => 'array',
@@ -76,6 +81,7 @@ class Patient extends Authenticatable
         'patient_portal_password_hash' => 'hashed',
         'is_pregnant' => 'boolean',
         'pregnancy_details' => 'array',
+        'is_deceased' => 'boolean',
     ];
 
     /**

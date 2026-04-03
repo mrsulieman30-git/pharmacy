@@ -11,6 +11,15 @@ class Clinic extends Model
 
     protected $guarded = [];
 
+    protected $casts = [
+        'is_active' => 'boolean',
+    ];
+
+    public function scopeActive($query)
+    {
+        return $query->where('is_active', true);
+    }
+
     public function users()
     {
         return $this->belongsToMany(User::class);

@@ -12,12 +12,21 @@ import {
 } from '@heroicons/vue/24/solid';
 import InputError from '@/Components/InputError.vue';
 
+const props = defineProps({
+    clinics: Array,
+    labDepartments: Array,
+    hospitalLabMode: Boolean
+});
+
 const form = useForm({
     name: '',
     email: '',
     role: 'doctor', // Default role
     speciality: '',
     consultation_fee: 0,
+    bio: '',
+    qualifications: '',
+    experience_years: 0,
     photo: null,
     password: '',
     password_confirmation: '',
@@ -138,6 +147,29 @@ const submit = () => {
                                     <div>
                                         <label class="label text-indigo-900">Consultation Fee ($)</label>
                                         <input v-model="form.consultation_fee" type="number" step="0.01" class="input-field bg-white border-indigo-200 focus:border-indigo-500" placeholder="0.00">
+                                    </div>
+                                    <div class="md:col-span-2">
+                                        <label class="label text-indigo-900">Qualifications</label>
+                                        <input v-model="form.qualifications" type="text" class="input-field bg-white border-indigo-200 focus:border-indigo-500" placeholder="e.g. MD, PhD, FACC">
+                                    </div>
+                                    <div class="md:col-span-2">
+                                        <label class="label text-indigo-900">Professional Bio</label>
+                                        <textarea v-model="form.bio" rows="3" class="input-field bg-white border-indigo-200 focus:border-indigo-500" placeholder="Brief professional background..."></textarea>
+                                    </div>
+                                    <div class="md:col-span-2">
+                                        <label class="label text-indigo-900">Years of Experience</label>
+                                        <input v-model="form.experience_years" type="number" min="0" step="0.5" class="input-field bg-white border-indigo-200 focus:border-indigo-500" placeholder="0">
+                                    </div>
+                                </div>
+
+                                <div v-if="form.role === 'lab' && hospitalLabMode" class="grid grid-cols-1 md:grid-cols-2 gap-5 bg-teal-50/50 p-5 rounded-2xl border border-teal-100 mt-4 text-left">
+                                    <div class="md:col-span-2">
+                                        <label class="label text-teal-900">Assigned Laboratory Department</label>
+                                        <select v-model="form.speciality" class="input-field bg-white border-teal-200 focus:border-teal-500">
+                                            <option value="">-- All Departments (General Lab Staff) --</option>
+                                            <option v-for="dept in labDepartments" :key="dept" :value="dept">{{ dept }}</option>
+                                        </select>
+                                        <p class="text-xs text-teal-700 mt-1 font-bold">This staff member will only be able to enter results for tests in this specific department.</p>
                                     </div>
                                 </div>
                             </div>

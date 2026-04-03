@@ -16,9 +16,23 @@ const props = defineProps({
     stats: Object
 });
 
-const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(val);
 const formatDate = (val) => new Date(val).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 const formatTime = (val) => new Date(val).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(val || 0);
+
+const getCountdown = (dateString) => {
+    const now = new Date();
+    const aptDate = new Date(dateString);
+    const diff = aptDate - now;
+    if (diff <= 0) return null;
+
+    const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+    const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+    
+    if (days > 1) return `${days}d ${hours}h`;
+    if (days === 1) return `1d ${hours}h`;
+    return `${hours}h remaining`;
+};
 </script>
 
 <template>
@@ -41,7 +55,7 @@ const formatTime = (val) => new Date(val).toLocaleTimeString('en-US', { hour: '2
                     <h3 class="text-3xl font-black mb-2">Your Health Hub</h3>
                     <p class="text-blue-100 max-w-xl text-lg">Access your appointments, lab results, and billing history all in one secure place.</p>
                     <div class="mt-6 flex gap-4">
-                        <Link :href="route('portal.appointments.request.create')" class="bg-white text-blue-600 px-6 py-3 rounded-xl font-bold shadow-md hover:bg-blue-50 transition transform hover:-translate-y-0.5">
+                        <Link :href="route('portal.appointments.create')" class="bg-white text-blue-600 px-6 py-3 rounded-xl font-bold shadow-md hover:bg-blue-50 transition transform hover:-translate-y-0.5">
                             Book Appointment
                         </Link>
                         <Link :href="route('portal.bills')" class="bg-blue-500/30 text-white border border-white/30 px-6 py-3 rounded-xl font-bold hover:bg-blue-500/50 transition backdrop-blur-md">
@@ -89,9 +103,15 @@ const formatTime = (val) => new Date(val).toLocaleTimeString('en-US', { hour: '2
                                     </div>
                                 </div>
                             </div>
-                            <span class="px-3 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-100">
-                                {{ apt.status }}
-                            </span>
+                            <div class="flex flex-col items-end gap-2">
+                                <span class="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-tighter border shadow-sm"
+                                    :class="apt.status === 'Scheduled' ? 'bg-blue-50 text-blue-700 border-blue-100' : 'bg-amber-50 text-amber-700 border-amber-100'">
+                                    {{ $t(apt.status) }}
+                                </span>
+                                <span v-if="apt.status === 'Scheduled' && getCountdown(apt.appointment_time)" class="text-[9px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-lg border border-indigo-100">
+                                    {{ getCountdown(apt.appointment_time) }}
+                                </span>
+                            </div>
                         </div>
                     </div>
                     <div v-else class="text-center py-8 text-slate-400 bg-slate-50/50 rounded-2xl border border-dashed border-slate-200">

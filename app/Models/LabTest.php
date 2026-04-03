@@ -13,6 +13,7 @@ class LabTest extends Model
 
     protected $fillable = [
         'service_id', // Added: Required for linking to Billing Service
+        'lab_department_id',
         'name',
         'code',
         'description',
@@ -56,6 +57,14 @@ class LabTest extends Model
     public function service()
     {
         return $this->belongsTo(Service::class);
+    }
+
+    /**
+     * Link to the Optional Lab Department (e.g. Hematology, Microbiology).
+     */
+    public function department()
+    {
+        return $this->belongsTo(LabDepartment::class, 'lab_department_id');
     }
 
     /**

@@ -42,7 +42,7 @@ const resultFlag = computed(() => {
 const submit = () => {
     // Ensure the main result_value field is populated before submitting
     form.result_value = form.result_numeric !== null ? form.result_numeric.toString() : 'N/A';
-    form.post(route('lab-results.store', props.orderItem.id));
+    form.post(route('lab.storeResult', props.orderItem.id));
 };
 </script>
 

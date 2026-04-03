@@ -14,7 +14,7 @@ class AuditLogController extends Controller
      */
     public function index(Request $request): Response
     {
-        $query = AuditLog::with('user');
+        $query = AuditLog::with(['user', 'auditable']);
 
         // Apply filters
         if ($request->filled('user_id')) {

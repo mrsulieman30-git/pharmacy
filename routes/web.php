@@ -4,6 +4,7 @@ use App\Http\Controllers\AdmissionController;
 use App\Http\Controllers\AnalyticsController;
 use App\Http\Controllers\AnesthesiaRecordController;
 use App\Http\Controllers\AppointmentController;
+use App\Http\Controllers\AppointmentRequestController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\BedController;
 use App\Http\Controllers\BillController;
@@ -13,6 +14,7 @@ use App\Http\Controllers\CarePlanController;
 use App\Http\Controllers\ClinicalNoteController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EmergencyController;
+use App\Http\Controllers\EmergencyTriageController;
 use App\Http\Controllers\FinanceController;
 use App\Http\Controllers\FormularyController;
 use App\Http\Controllers\InsuranceContractController;
@@ -25,6 +27,9 @@ use App\Http\Controllers\LabInventoryController;
 use App\Http\Controllers\LabPartnerController;
 use App\Http\Controllers\LabResultController;
 use App\Http\Controllers\MedicationAdministrationController;
+use App\Http\Controllers\ChatController;
+use App\Http\Controllers\ChatLinkController;
+use App\Http\Controllers\MentionSearchController;
 use App\Http\Controllers\MessageController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\NursingNoteController;
@@ -47,11 +52,14 @@ use App\Http\Controllers\RadiologyScheduleController;
 use App\Http\Controllers\ServiceController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\ShiftHandoverController;
+use App\Http\Controllers\ServiceRequestController;
 use App\Http\Controllers\TemplateController;
 use App\Http\Controllers\TestCatalogueController;
 use App\Http\Controllers\UnifiedOrderController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\VitalController;
+use App\Http\Controllers\SystemTemplateController;
+use App\Http\Controllers\QueueDisplayController;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -79,6 +87,11 @@ Route::get('language/{locale}', function ($locale) {
     return redirect()->back();
 })->name('language.switch');
 
+// --- PUBLIC QUEUE DISPLAY (No Auth — for wall-mounted TVs) ---
+Route::get('/queue/{department}', [QueueDisplayController::class, 'show'])
+    ->name('queue.display')
+    ->where('department', 'clinic|lab|pharmacy');
+
 Route::middleware(['auth', 'verified'])->group(function () {
 
     // --- 1. DASHBOARD & CORE ---
@@ -91,17 +104,33 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // User Management (Staff Directory)
     Route::resource('users', UserController::class);
+    Route::post('/users/{user}/generate-summary', [UserController::class, 'generateAiSummary'])->name('users.generate_summary');
 
     // Notifications
     Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
     Route::post('/notifications/{id}/read', [NotificationController::class, 'markAsRead'])->name('notifications.read');
     Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead'])->name('notifications.readAll');
 
+    // --- INTERNAL CHAT ---
+    Route::get('/chat', [ChatController::class, 'index'])->name('chat.index');
+    Route::prefix('api/chat')->name('chat.')->group(function () {
+        Route::get('/conversations', [ChatController::class, 'conversations'])->name('conversations');
+        Route::post('/conversations', [ChatController::class, 'createConversation'])->name('conversations.create');
+        Route::get('/conversations/{conversation}/messages', [ChatController::class, 'messages'])->name('messages');
+        Route::post('/conversations/{conversation}/messages', [ChatController::class, 'sendMessage'])->name('messages.send');
+        Route::post('/conversations/{conversation}/read', [ChatController::class, 'markRead'])->name('read');
+        Route::get('/users', [ChatController::class, 'searchUsers'])->name('users');
+        Route::get('/stream', [ChatController::class, 'stream'])->name('stream');
+        Route::get('/mentions/search', [MentionSearchController::class, 'search'])->name('mentions.search');
+    });
+    Route::get('/chat/link/{type}/{id}', [ChatLinkController::class, 'resolve'])->name('chat.link');
+
     // --- 2. PATIENTS ---
     Route::post('/patients/check-duplicate', [PatientController::class, 'checkDuplicate'])->name('patients.check-duplicate');
     Route::get('/patients/search', [PatientController::class, 'search'])->name('patients.search');
     Route::get('/patients/{patient}/abnormal-summary', [PatientController::class, 'abnormalSummary'])->name('patients.abnormal-summary');
     Route::get('/patients/{patient}/invoices', [PatientController::class, 'invoiceHistory'])->name('patients.invoiceHistory');
+    Route::post('/patients/{patient}/mark-deceased', [PatientController::class, 'markDeceased'])->name('patients.mark-deceased');
 
     // Generic Vitals Route (For IPD/Emergency - No Appointment needed)
     Route::get('/patients/{patient}/vitals/create', [VitalController::class, 'create'])->name('patients.vitals.create');
@@ -130,7 +159,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/appointments/{appointment}/consultation', [ClinicalNoteController::class, 'store'])->name('consultation.store');
 
     // --- 4. LABORATORY ---
-    Route::prefix('lab')->name('lab.')->group(function () {
+    Route::prefix('lab')->name('lab.')->middleware('role:Lab Technician,Laboratory,Doctor,admin')->group(function () {
         Route::get('/', [LabController::class, 'index'])->name('index');
 
         // CPOE: Ordering Labs (Doctor/IPD Request)
@@ -139,10 +168,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         // Workflow Actions
         Route::put('/bulk-status', [LabController::class, 'bulkUpdateStatus'])->name('bulkUpdateStatus');
+        Route::post('/offline-sync', [LabController::class, 'offlineSync'])->name('offline-sync');
+        Route::get('/offline-collection', function() { return Inertia\Inertia::render('Lab/OfflineCollection'); })->name('offline-collection');
         Route::put('/orders/{orderItem}', [LabController::class, 'updateStatus'])->name('updateStatus');
 
         // Results Entry
         Route::get('/orders/{orderItem}/results', [LabResultController::class, 'create'])->name('results.create');
+        Route::post('/results/bulk', [LabController::class, 'bulkStoreResults'])->name('results.bulk'); // Bulk entry support
         Route::post('/results/{orderItem}', [LabController::class, 'storeResult'])->name('storeResult');
 
         // Verification & QC
@@ -152,14 +184,33 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         // Reporting & History
         Route::post('/mark-printed', [LabController::class, 'markAsPrinted'])->name('markPrinted');
-        Route::get('/review/{patientId}', [LabController::class, 'review'])->name('review');
         Route::get('/history/{patient}', [LabController::class, 'getPatientHistory'])->name('patient.history');
         Route::get('/patients/{patient}/tests/{test}/cumulative', [LabController::class, 'cumulativeReport'])->name('test.cumulative');
 
-        // --- NEW ROUTE (API for PatientDashboard Popup) ---
-        Route::get('/results/{orderItem}/report-data', [LabController::class, 'getReportData'])
-            ->name('results.report.data');
+        // Settings & Analyzer Mappings
+        Route::get('/settings/analyzer-mapping', [\App\Http\Controllers\LabSettingsController::class, 'index'])->name('settings.analyzer-mapping');
+        Route::post('/settings/analyzer-mapping', [\App\Http\Controllers\LabSettingsController::class, 'store'])->name('settings.analyzer-mapping.store');
+        Route::delete('/settings/analyzer-mapping/{mapping}', [\App\Http\Controllers\LabSettingsController::class, 'destroy'])->name('settings.analyzer-mapping.destroy');
     });
+
+    // --- Lab Review/Print (Accessible by Lab Staff + External Partners) ---
+    Route::get('/lab/review/{patientId}', [LabController::class, 'review'])
+        ->name('lab.review')
+        ->middleware('role:Lab Technician,Laboratory,Doctor,admin,external_lab');
+
+    // --- API for PatientDashboard Popup (Accessible by Nurses too) ---
+    Route::get('/lab/results/{orderItem}/report-data', [LabController::class, 'getReportData'])
+        ->name('lab.results.report.data')
+        ->middleware('role:Lab Technician,Laboratory,Doctor,Nurse,admin');
+
+    // --- Lab Reports ---
+    Route::get('/lab/reports', [LabController::class, 'reportsIndex'])
+        ->name('lab.reports')
+        ->middleware('role:Laboratory,admin');
+        
+    Route::get('/lab/reports/export', [LabController::class, 'exportReports'])
+        ->name('lab.reports.export')
+        ->middleware('role:Laboratory,admin');
 
     Route::get('/lab-inventory/export', [LabInventoryController::class, 'exportCsv'])->name('lab-inventory.export');
     Route::resource('lab-inventory', LabInventoryController::class);
@@ -178,6 +229,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // Admissions
         Route::get('/admit', [AdmissionController::class, 'create'])->name('admissions.create');
         Route::post('/admit', [AdmissionController::class, 'store'])->name('admissions.store');
+        Route::post('/admissions/{admission}/assign-bed', [AdmissionController::class, 'assignBed'])->name('admissions.assign_bed');
         Route::patch('/discharge/{admission}', [AdmissionController::class, 'discharge'])->name('admissions.discharge');
 
         // Patient Cockpit (The Synergy Hub)
@@ -191,10 +243,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/ipd/medication/{admission}', [IPDMedicationController::class, 'getMar'])->name('ipd.medication.get');
     Route::post('/ipd/medication/{dose}/administer', [IPDMedicationController::class, 'administerDose'])->name('ipd.medication.administer');
     Route::delete('/ipd/medication/{id}', [IPDMedicationController::class, 'destroy'])->name('ipd.medication.destroy');
+    Route::get('/ipd/discharge-summary/{admission}', [\App\Http\Controllers\PrintController::class, 'dischargeSummary'])->name('ipd.discharge-summary');
 
     // Nursing Station
     Route::prefix('nursing')->name('ipd.nursing.')->group(function () {
         Route::get('/', [NursingStationController::class, 'index'])->name('index'); // Active Patients List
+        Route::get('/tablet', [NursingStationController::class, 'tablet'])->name('tablet');
     });
 
     // Shared Clinical Routes (Used by both IPD and Nursing)
@@ -217,7 +271,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     // --- 6. PHARMACY ---
-    Route::prefix('pharmacy')->name('pharmacy.')->group(function () {
+    Route::prefix('pharmacy')->name('pharmacy.')->middleware('role:Pharmacist,admin')->group(function () {
         Route::get('/', [PharmacyController::class, 'index'])->name('index');
 
         Route::get('/billing/create/{orderId}', [PharmacyBillingController::class, 'create'])->name('billing.create');
@@ -283,26 +337,27 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::get('/billing/{bill}/print', [BillController::class, 'printInvoice'])->name('print.billInvoice');
 
-    // --- 10. EMERGENCY ---
-    Route::prefix('emergency')->name('emergency.')->group(function () {
-        Route::get('/', [EmergencyController::class, 'index'])->name('index');
-        Route::get('/register', [EmergencyController::class, 'create'])->name('create');
-        Route::post('/register', [EmergencyController::class, 'store'])->name('store');
-        Route::post('/patient/{id}/vitals', [EmergencyController::class, 'storeVitals'])->name('vitals.store');
-        Route::post('/patient/{id}/order', [EmergencyController::class, 'storeOrder'])->name('order.store');
+    // --- 10. EMERGENCY DEPARTMENT ---
+    
+    // Triage & Registration (Reception / Admin)
+    Route::prefix('emergency-triage')->name('emergency.triage.')->middleware('role:Reception,Receptionist,clerk,admin')->group(function () {
+        Route::get('/', [EmergencyTriageController::class, 'index'])->name('index');
+        Route::post('/', [EmergencyTriageController::class, 'store'])->name('store');
+        Route::put('/{visit}', [EmergencyTriageController::class, 'update'])->name('update');
+        Route::delete('/{visit}', [EmergencyTriageController::class, 'destroy'])->name('destroy');
     });
 
-    // === EMERGENCY DEPARTMENT ===
-    Route::prefix('emergency')->name('emergency.')->group(function () {
+    // Clinical Cockpit & Whiteboard (Doctor / Nurse / Admin)
+    Route::prefix('emergency')->name('emergency.')->middleware('role:Doctor,Nurse,admin')->group(function () {
         Route::get('/', [EmergencyController::class, 'index'])->name('index');
-        Route::get('/register', [EmergencyController::class, 'create'])->name('create');
-        Route::post('/register', [EmergencyController::class, 'store'])->name('store');
-
+        
         // The Cockpit
         Route::get('/patient/{id}', [EmergencyController::class, 'show'])->name('show');
         Route::put('/patient/{id}', [EmergencyController::class, 'update'])->name('update');
 
         // Actions
+        Route::post('/patient/{id}/vitals', [EmergencyController::class, 'storeVitals'])->name('vitals.store');
+        Route::post('/patient/{id}/order', [EmergencyController::class, 'storeOrder'])->name('order.store');
         Route::post('/patient/{id}/admit', [EmergencyController::class, 'admit'])->name('admit');
         Route::post('/patient/{id}/discharge', [EmergencyController::class, 'discharge'])->name('discharge');
         Route::post('/patient/{id}/transfer', [EmergencyController::class, 'transfer'])->name('transfer');
@@ -315,8 +370,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::middleware(['auth'])->prefix('admin')->group(function () {
         Route::resource('services', ServiceController::class);
         Route::resource('test-catalogue', TestCatalogueController::class)->names('test-catalogue');
+        Route::resource('lab-departments', \App\Http\Controllers\Admin\LabDepartmentController::class);
+        Route::post('lab-departments/toggle-mode', [\App\Http\Controllers\Admin\LabDepartmentController::class, 'toggleMode'])->name('lab-departments.toggle-mode');
         Route::resource('templates', TemplateController::class);
+        Route::resource('system-templates', SystemTemplateController::class)->except(['create', 'show', 'edit']);
         Route::resource('order-sets', OrderSetController::class);
+        Route::resource('beds', \App\Http\Controllers\Admin\BedConfigController::class)->names('admin.beds');
+        Route::post('wards', [\App\Http\Controllers\Admin\BedConfigController::class, 'storeWard'])->name('admin.wards.store');
         Route::resource('formulary', FormularyController::class);
 
         Route::resource('insurance-providers', InsuranceProviderController::class);
@@ -326,21 +386,25 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/insurance-providers/{provider}/claims', [InsuranceProviderController::class, 'claims'])->name('insurance-providers.claims');
         Route::get('/insurance-providers/{provider}/print-report', [InsuranceProviderController::class, 'printClaimsReport'])->name('insurance-providers.printReport');
 
-        Route::resource('lab-partners', LabPartnerController::class);
-        Route::post('/lab-partners/{labPartner}/payment', [LabPartnerController::class, 'recordPayment'])->name('lab-partners.payment');
+        Route::resource('lab-partners', LabPartnerController::class)->middleware('role:admin');
+        Route::post('/lab-partners/{labPartner}/payment', [LabPartnerController::class, 'recordPayment'])->name('lab-partners.payment')->middleware('role:admin');
 
-        Route::get('/finance', [FinanceController::class, 'index'])->name('finance.index');
-        Route::get('/payroll', [PayrollController::class, 'index'])->name('payroll.index');
+        Route::get('/finance', [FinanceController::class, 'index'])->name('finance.index')->middleware('permission:view_finance');
+        Route::get('/payroll', [PayrollController::class, 'index'])->name('payroll.index')->middleware('permission:view_finance');
         Route::get('/payroll/calculate/{user}', [PayrollController::class, 'calculateCommission'])->name('payroll.calculate');
         Route::post('/payroll', [PayrollController::class, 'store'])->name('payroll.store');
         Route::get('/payroll/report', [PayrollController::class, 'report'])->name('payroll.report');
         Route::get('/billable-events', [BillableEventController::class, 'index'])->name('admin.billable-events.index');
         Route::post('/billable-events/generate', [BillableEventController::class, 'generateBill'])->name('admin.billable-events.generate-bill');
 
-        Route::get('/settings', [SettingsController::class, 'index'])->name('admin.settings.index');
-        Route::post('/settings', [SettingsController::class, 'update'])->name('admin.settings.update');
+        Route::get('/settings', [SettingsController::class, 'index'])->name('admin.settings.index')->middleware('permission:manage_settings');
+        Route::post('/settings', [SettingsController::class, 'update'])->name('admin.settings.update')->middleware('permission:manage_settings');
         Route::get('/audit-trail', [AuditLogController::class, 'index'])->name('audit.index');
         Route::get('/analytics', [AnalyticsController::class, 'index'])->name('analytics.index');
+        Route::get('/analytics/department', [AnalyticsController::class, 'departmentReport'])->name('analytics.department');
+        Route::get('/analytics/insurance', [AnalyticsController::class, 'insuranceAnalytics'])->name('analytics.insurance');
+        Route::get('/analytics/staff', [AnalyticsController::class, 'staffPerformance'])->name('analytics.staff');
+        Route::get('/analytics/export', [AnalyticsController::class, 'exportCsv'])->name('analytics.export');
 
         // Clinics Management
         Route::resource('clinics', \App\Http\Controllers\ClinicController::class);
@@ -349,7 +413,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
 // --- API & EXTERNAL ---
 Route::get('/api/services/search', [ServiceController::class, 'searchApi'])->name('api.services.search');
-Route::post('/api/ai/ask', [\App\Http\Controllers\Api\AiController::class, 'ask'])->middleware('auth')->name('api.ai.ask');
+Route::get('/api/system-templates', [SystemTemplateController::class, 'apiIndex'])->name('api.system-templates.index')->middleware('auth');
+Route::middleware('auth')->prefix('api/ai')->name('api.ai.')->group(function () {
+    Route::get('/history', [\App\Http\Controllers\Api\AiController::class, 'getHistory'])->name('history');
+    Route::post('/clear-history', [\App\Http\Controllers\Api\AiController::class, 'clearHistory'])->name('clear-history');
+    Route::post('/ask', [\App\Http\Controllers\Api\AiController::class, 'ask'])->name('ask')->middleware('throttle:30,1');
+    Route::post('/upload', [\App\Http\Controllers\Api\AiController::class, 'upload'])->name('upload');
+    Route::post('/interactions', [\App\Http\Controllers\Api\AiController::class, 'checkInteractions'])->name('interactions')->middleware('throttle:20,1');
+    Route::post('/diagnose', [\App\Http\Controllers\Api\AiController::class, 'diagnose'])->name('diagnose')->middleware('throttle:10,1');
+});
 
 Route::prefix('portal')->middleware('auth')->name('portal.')->group(function () {
     Route::get('/dashboard', [PatientPortalController::class, 'dashboard'])->name('dashboard');
@@ -364,20 +436,39 @@ Route::prefix('portal')->middleware('auth')->name('portal.')->group(function () 
     // Patient Portal Enhancements
     Route::get('/lab-results', [PatientPortalController::class, 'labResults'])->name('lab-results');
     Route::get('/prescriptions', [PatientPortalController::class, 'prescriptions'])->name('prescriptions');
+    Route::get('/doctors/{doctor}', [PatientPortalController::class, 'doctorShow'])->name('doctors.show');
 });
 
-Route::middleware(['auth'])->group(function () {
+// --- RECEPTION SERVICE REQUESTS (Admin / Receptionist only) ---
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::get('/reception/service-request', [ServiceRequestController::class, 'index'])->name('service-request.index');
+    Route::get('/reception/service-request/search-patients', [ServiceRequestController::class, 'searchPatients'])->name('service-request.search');
+    Route::post('/reception/service-request', [ServiceRequestController::class, 'store'])->name('service-request.store');
+});
+
+Route::middleware(['auth', 'role:external_lab'])->group(function () {
     Route::get('/partner-portal', [LabPartnerController::class, 'portalDashboard'])->name('lab-partner.portal');
     Route::get('/partner-portal/create', [LabPartnerController::class, 'createOrder'])->name('lab-partner.createOrder');
     Route::post('/partner-portal/store', [LabPartnerController::class, 'storeOrder'])->name('lab-partner.storeOrder');
 });
 
-Route::get('/fix-database', function () {
-    \Illuminate\Support\Facades\DB::statement('SET FOREIGN_KEY_CHECKS = 0');
-    \Illuminate\Support\Facades\DB::table('medication_doses')->truncate();
-    \Illuminate\Support\Facades\DB::table('medication_administrations')->truncate();
-    \Illuminate\Support\Facades\DB::statement('SET FOREIGN_KEY_CHECKS = 1');
-    return "Database cleaned. You can now prescribe fresh medications.";
+// --- APPOINTMENT REQUESTS (Reception / Admin) ---
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::get('/appointment-requests', [AppointmentRequestController::class, 'index'])->name('appointment-requests.index');
+    Route::post('/appointment-requests/{appointment}/approve', [AppointmentRequestController::class, 'approve'])->name('appointment-requests.approve');
+    Route::post('/appointment-requests/{appointment}/reject', [AppointmentRequestController::class, 'reject'])->name('appointment-requests.reject');
 });
+
+Route::get('/verify-2fa', function () {
+    return Inertia::render('Auth/Verify2Fa');
+})->name('2fa.index');
+
+Route::post('/verify-2fa', function (Illuminate\Http\Request $request) {
+    if ($request->code == session('2fa_code')) {
+        session(['2fa_verified' => true]);
+        return redirect()->intended('/dashboard');
+    }
+    return back()->withErrors(['code' => 'Invalid code.']);
+})->name('2fa.verify');
 
 require __DIR__.'/auth.php';

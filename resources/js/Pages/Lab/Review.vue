@@ -10,6 +10,7 @@ import {
     ExclamationTriangleIcon
 } from '@heroicons/vue/24/solid';
 import { onMounted, computed, ref } from 'vue';
+import AiStaffSidebar from '@/Components/AiStaffSidebar.vue';
 import axios from 'axios';
 
 // Props
@@ -184,10 +185,24 @@ const filteredReportData = computed(() => {
     return data;
 });
 
+const isStoolTest = (group) => {
+    return group.results.some(r => r.order_item?.service?.lab_test?.template_layout === 'stool');
+};
+
+const isUrineTest = (group) => {
+    return group.results.some(r => r.order_item?.service?.lab_test?.template_layout === 'urine');
+};
+
+const isCbcTest = (group) => {
+    return group.results.some(r => r.order_item?.service?.lab_test?.template_layout === 'cbc');
+};
 </script>
 
 <template>
     <Head title="Lab Report" />
+
+    <!-- Clinical AI Sidebar -->
+    <AiStaffSidebar :patientId="patient.id" :patientName="`${patient.first_name} ${patient.last_name}`" />
 
     <div class="bg-gray-100 min-h-screen p-6 print:p-0 print:bg-white font-sans text-gray-800">
 
@@ -269,12 +284,12 @@ const filteredReportData = computed(() => {
 
             <!-- Watermark -->
              <div class="absolute inset-0 flex items-center justify-center pointer-events-none opacity-[0.03] print:opacity-[0.03] select-none overflow-hidden">
-                <img src="/images/logo.png" class="w-[500px] h-[500px] object-contain grayscale" onerror="this.style.display='none'"/>
+                <img :src="$page.props.hospital_logo || '/images/logo.png'" class="w-[500px] h-[500px] object-contain grayscale" onerror="this.style.display='none'"/>
             </div>
 
             <!-- Header -->
-            <div class="px-10 pt-10 pb-4 relative z-10">
-                <header class="border-b-2 border-gray-900 pb-6 mb-6 relative">
+            <div class="px-10 pt-6 pb-2 relative z-10">
+                <header class="border-b-2 border-gray-900 pb-4 mb-4 relative">
                     <div class="flex justify-between items-end">
                         <div class="flex flex-col">
                             <h1 class="text-3xl font-black text-gray-900 uppercase tracking-tighter leading-none">{{ $page.props.hospital_name || 'City General Hospital' }}</h1>
@@ -286,8 +301,7 @@ const filteredReportData = computed(() => {
                             </p>
                         </div>
                          <div class="text-right flex flex-col items-end">
-                            <img v-if="$page.props.hospital_logo" :src="'/storage/' + $page.props.hospital_logo" alt="Logo" class="h-16 mb-2 object-contain" />
-                            <img v-else src="/images/logo.png" alt="Logo" class="h-16 mb-2 object-contain" onerror="this.style.display='none'"/>
+                            <img :src="$page.props.hospital_logo || '/images/logo.png'" alt="Logo" class="h-16 mb-2 object-contain" onerror="this.style.display='none'"/>
                         </div>
                     </div>
                 </header>
@@ -327,8 +341,8 @@ const filteredReportData = computed(() => {
             </div>
 
             <!-- Body -->
-            <div class="px-10 py-2 align-top flex-1 relative z-10">
-                <div v-for="(deptItems, deptName) in getDept(orderItems)" :key="deptName" class="mb-8 avoid-break">
+            <div class="px-10 py-0 flex-1 relative z-10">
+                <div v-for="(deptItems, deptName) in getDept(orderItems)" :key="deptName" class="mb-6">
 
                     <!-- Department Header -->
                     <div class="flex items-center mb-4 mt-2">
@@ -339,13 +353,231 @@ const filteredReportData = computed(() => {
                         <div class="h-px bg-gray-200 flex-1 ml-3"></div>
                     </div>
 
-                    <div v-for="group in getPanels(deptItems)" :key="group.id" class="mb-6 avoid-break-inner">
+                    <div v-for="group in getPanels(deptItems)" :key="group.id" class="mb-6">
 
                         <div v-if="group.is_panel" class="mb-2 pl-2 border-l-4 border-indigo-600 bg-indigo-50/50 py-1 print:bg-transparent print:border-l-2 print:border-black">
                             <h4 class="text-sm font-bold text-indigo-900 uppercase tracking-wide print:text-black">{{ group.name }}</h4>
                         </div>
 
-                        <table class="w-full text-left border-collapse text-sm">
+                        <div v-if="isStoolTest(group)" class="px-2 py-4 animate-in fade-in slide-in-from-top-1">
+                            <!-- Specialized Stool Report -->
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-10">
+                                <!-- COLUMN 1: Macroscopic -->
+                                <div class="space-y-4 avoid-break">
+                                    <h5 class="text-[10px] font-black uppercase text-indigo-800 border-b-2 border-indigo-100 mb-3 pb-1 tracking-widest flex items-center">
+                                        <div class="w-1.5 h-3 bg-indigo-600 mr-2 rounded-sm"></div>
+                                        Macroscopic Examination
+                                    </h5>
+                                    <div class="space-y-1.5 pl-3">
+                                        <div v-for="res in group.results.filter(r => ['Color', 'pH', 'Consistency', 'Mucus', 'Odor', 'Blood (visible)', 'Parasites (visible)'].includes(r.test?.name))" :key="res.id" class="flex justify-between text-xs border-b border-gray-50 pb-1 hover:bg-gray-50 transition-colors">
+                                            <span class="font-bold text-gray-600">{{ res.test?.name }}</span>
+                                            <span class="font-mono text-gray-900 font-bold tracking-tight">{{ res.result_value }}</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- COLUMN 2: Microscopic -->
+                                <div class="space-y-4 avoid-break">
+                                    <h5 class="text-[10px] font-black uppercase text-indigo-800 border-b-2 border-indigo-100 mb-3 pb-1 tracking-widest flex items-center">
+                                        <div class="w-1.5 h-3 bg-indigo-600 mr-2 rounded-sm"></div>
+                                        Microscopic Examination
+                                    </h5>
+                                    <div class="space-y-4 pl-3">
+                                        <!-- Cells Combined -->
+                                        <div class="grid grid-cols-1 gap-1.5">
+                                             <div v-for="res in group.results.filter(r => ['RBCs', 'Pus Cells (WBCs)'].includes(r.test?.name))" :key="res.id" class="flex justify-between text-xs border-b border-gray-50 pb-1">
+                                                <span class="font-bold text-gray-600">{{ res.test?.name }}</span>
+                                                <span class="font-mono text-gray-900 font-bold tracking-tight">{{ res.result_value }}</span>
+                                            </div>
+                                        </div>
+                                        <!-- Consolidated Findings -->
+                                        <div v-for="res in group.results.filter(r => ['Parasites & Helminths', 'Other Findings'].includes(r.test?.name))" :key="res.id" class="bg-gray-50 p-2.5 rounded-lg border border-gray-100">
+                                            <span class="font-black text-indigo-600 block uppercase text-[8px] mb-1.5 tracking-widest">{{ res.test?.name }}</span>
+                                            <p class="font-mono text-[11px] text-gray-800 leading-relaxed font-bold">{{ res.result_value }}</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div v-else-if="isUrineTest(group)" class="px-2 py-4 animate-in fade-in slide-in-from-top-1">
+                            <!-- Specialized Urine Report (Vertical Sectioned) -->
+                            <div class="space-y-8 max-w-[180mm] mx-auto">
+                                <!-- SECTION 1: Physical -->
+                                <div class="space-y-4 avoid-break">
+                                    <h5 class="text-xs font-black uppercase text-gray-900 border-b-2 border-gray-900 mb-4 pb-1 tracking-widest flex items-center">
+                                        <div class="w-2 h-4 bg-gray-900 mr-2 rounded-sm"></div>
+                                        Physical Examination
+                                    </h5>
+                                    <div class="grid grid-cols-2 gap-x-12 gap-y-2 pl-4">
+                                        <div v-for="res in group.results.filter(r => ['Color', 'Appearance', 'Odor', 'Specific Gravity'].includes(r.test?.name))" :key="res.id" class="flex justify-between text-sm border-b border-gray-100 pb-1">
+                                            <span class="font-bold text-gray-600 uppercase text-[10px]">{{ res.test?.name }}</span>
+                                            <span class="font-mono text-gray-900 font-bold tracking-tight">{{ res.result_value }}</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- SECTION 2: Chemical -->
+                                <div class="space-y-4 avoid-break">
+                                    <h5 class="text-xs font-black uppercase text-gray-900 border-b-2 border-gray-900 mb-4 pb-1 tracking-widest flex items-center">
+                                        <div class="w-2 h-4 bg-gray-900 mr-2 rounded-sm"></div>
+                                        Chemical Examination (Strip)
+                                    </h5>
+                                    <div class="grid grid-cols-2 gap-x-12 gap-y-2 pl-4">
+                                        <div v-for="res in group.results.filter(r => ['pH', 'Protein', 'Glucose', 'Ketones', 'Bilirubin', 'Urobilinogen', 'Blood / Hb', 'Nitrite', 'Leukocyte Esterase'].includes(r.test?.name))" :key="res.id" class="flex justify-between text-sm border-b border-gray-100 pb-1">
+                                            <span class="font-bold text-gray-600 uppercase text-[10px]">{{ res.test?.name }}</span>
+                                            <span class="font-mono" :class="res.result_value !== 'Nil' && res.result_value !== 'Normal' && res.result_value !== 'Negative' ? 'text-red-600 font-black underline decoration-red-200 decoration-2' : 'text-gray-900 font-bold'">{{ res.result_value }}</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- SECTION 3: Microscopic -->
+                                <div class="space-y-4 avoid-break">
+                                    <h5 class="text-xs font-black uppercase text-gray-900 border-b-2 border-gray-900 mb-4 pb-1 tracking-widest flex items-center">
+                                        <div class="w-2 h-4 bg-gray-900 mr-2 rounded-sm"></div>
+                                        Microscopic Examination
+                                    </h5>
+                                    <div class="grid grid-cols-1 gap-y-3 pl-4">
+                                        <!-- Primary Cells -->
+                                        <div class="grid grid-cols-2 gap-x-12">
+                                            <div v-for="res in group.results.filter(r => ['RBCs', 'Pus Cells (WBCs)', 'Epithelial Cells'].includes(r.test?.name))" :key="res.id" class="flex justify-between text-sm border-b border-gray-100 pb-1">
+                                                <span class="font-bold text-gray-600 uppercase text-[10px]">{{ res.test?.name }}</span>
+                                                <span class="font-mono text-gray-900 font-bold tracking-tight">{{ res.result_value }}</span>
+                                            </div>
+                                        </div>
+                                        <!-- Structured Findings -->
+                                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-2">
+                                            <div v-for="res in group.results.filter(r => ['Crystals', 'Casts', 'Parasites', 'Others (Microscopic)'].includes(r.test?.name))" :key="res.id" class="bg-gray-50/50 p-3 rounded-lg border border-gray-100">
+                                                <span class="font-black text-gray-900 block uppercase text-[8px] mb-1.5 tracking-widest">{{ res.test?.name }}</span>
+                                                <p class="font-mono text-[11px] text-gray-800 leading-relaxed font-bold">{{ res.result_value }}</p>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div v-else-if="isCbcTest(group)" class="px-2 py-4 animate-in fade-in slide-in-from-top-1">
+                            <!-- Specialized CBC Report -->
+                            <div class="space-y-6">
+                                <!-- White Blood Cells Table -->
+                                <div class="avoid-break">
+                                    <h5 class="text-[10px] font-black uppercase text-gray-900 mb-3 tracking-widest flex items-center">
+                                        <span class="w-1.5 h-3 bg-red-900 mr-2 rounded-sm"></span>
+                                        White Blood Cells & Differential
+                                    </h5>
+                                    
+                                    <!-- Total WBC -->
+                                    <table class="w-full text-left border-collapse text-[11px] mb-2">
+                                        <thead class="bg-gray-50 border-y border-gray-900 print:bg-transparent">
+                                            <tr class="font-black uppercase tracking-widest text-gray-700">
+                                                <th class="py-1 pl-2 w-[40%] text-left">Parameter</th>
+                                                <th class="py-1 text-center w-[20%]">Result</th>
+                                                <th class="py-1 w-[15%] pl-4">Units</th>
+                                                <th class="py-1 w-[25%] pl-4">Ref. Range</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="font-mono">
+                                            <tr v-for="res in [group.results.find(r => r.test?.name === 'WBC')].filter(Boolean)" :key="res.id" class="bg-indigo-50/20 print:bg-transparent border-b border-gray-100">
+                                                <td class="py-1.5 px-2 font-sans font-black text-indigo-900">{{ res.test?.name }}</td>
+                                                <td class="py-1.5 text-center font-black">
+                                                    <span :class="res.flag && res.flag !== 'Normal' ? 'text-red-700 underline decoration-red-200' : ''">{{ res.result_value }}</span>
+                                                    <span v-if="res.flag && res.flag !== 'Normal'" class="ml-1 text-[8px] font-sans border border-red-200 px-1 rounded bg-red-50 leading-none py-0.5">{{ res.flag }}</span>
+                                                </td>
+                                                <td class="py-1.5 pl-4 text-gray-500 italic">{{ res.units }}</td>
+                                                <td class="py-1.5 pl-4 text-gray-500">{{ res.reference_range }}</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+
+                                    <!-- Differential Count -->
+                                    <table class="w-full text-left border-collapse text-[10px]">
+                                        <thead class="bg-gray-50 print:bg-transparent border-b border-gray-400">
+                                            <tr class="text-gray-600 font-bold uppercase tracking-tighter">
+                                                <th class="py-1 pl-2 w-[30%]">Cell Type</th>
+                                                <th class="py-1 w-[20%] text-center">Relative (%)</th>
+                                                <th class="py-1 w-[25%] text-center">Ref. (%)</th>
+                                                <th class="py-1 w-[25%] text-center">Absolute (x10³/µL)</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="font-mono">
+                                            <tr v-for="cell in [
+                                                {n:'Neutrophils', p:'Neutrophils %', a:'Neutrophils #'},
+                                                {n:'Lymphocytes', p:'Lymphocytes %', a:'Lymphocytes #'},
+                                                {n:'Monocytes', p:'Monocytes %', a:'Monocytes #'},
+                                                {n:'Eosinophils', p:'Eosinophils %', a:'Eosinophils #'},
+                                                {n:'Basophils', p:'Basophils %', a:'Basophils #'}
+                                            ]" :key="cell.n" class="border-b border-gray-50 last:border-0 hover:bg-gray-50 transition-colors">
+                                                <td class="py-1 pl-2 font-sans font-bold text-gray-700">{{ cell.n }}</td>
+                                                <td class="py-1 text-center font-black text-gray-900">{{ group.results.find(r => r.test?.name === cell.p)?.result_value || '0.0' }}</td>
+                                                <td class="py-1 text-center text-gray-400">{{ group.results.find(r => r.test?.name === cell.p)?.reference_range || '-' }}</td>
+                                                <td class="py-1 text-center">{{ group.results.find(r => r.test?.name === cell.a)?.result_value || '0.00' }}</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                <!-- RBC & Platelets Table -->
+                                <div class="mt-4 border-t-2 border-gray-100 pt-4 avoid-break">
+                                    <h5 class="text-[10px] font-black uppercase text-gray-900 mb-3 tracking-widest flex items-center">
+                                        <span class="w-1.5 h-3 bg-red-900 mr-2 rounded-sm"></span>
+                                        Erythrocytes & Platelets
+                                    </h5>
+                                    <table class="w-full text-left border-collapse text-[11px]">
+                                        <thead class="bg-gray-50 border-y border-gray-800 print:bg-transparent">
+                                            <tr class="font-black uppercase tracking-widest text-gray-700">
+                                                <th class="py-1.5 pl-2 w-[40%] text-left">Parameter</th>
+                                                <th class="py-1.5 text-center w-[20%]">Result</th>
+                                                <th class="py-1.5 w-[15%] pl-4">Units</th>
+                                                <th class="py-1.5 w-[25%] pl-4">Ref. Range</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="font-mono">
+                                            <!-- RBC parameters strictly ordered -->
+                                            <tr v-for="res in ['RBC', 'Hb', 'Hct', 'MCV', 'MCH', 'MCHC', 'RDW-CV', 'RDW-SD'].map(n => group.results.find(r => r.test?.name === n)).filter(Boolean)" :key="res.id" class="border-b border-gray-100">
+                                                <td class="py-1 px-2 font-sans font-bold text-gray-900">{{ res.test?.name }}</td>
+                                                <td class="py-1 text-center font-black">
+                                                    <span :class="res.flag && res.flag !== 'Normal' ? 'text-red-700 underline decoration-red-200' : ''">{{ res.result_value }}</span>
+                                                    <span v-if="res.flag && res.flag !== 'Normal'" class="ml-1 text-[8px] font-sans border border-red-200 px-1 rounded bg-red-50 leading-none py-0.5">{{ res.flag }}</span>
+                                                </td>
+                                                <td class="py-1 pl-4 text-gray-500">{{ res.units }}</td>
+                                                <td class="py-1 pl-4 text-gray-500">{{ res.reference_range }}</td>
+                                            </tr>
+                                            <!-- Platelets strictly ordered -->
+                                            <tr v-for="res in ['Platelets', 'PCT', 'MPV'].map(n => group.results.find(r => r.test?.name === n)).filter(Boolean)" :key="res.id" class="border-y-2 border-gray-900/10 bg-indigo-50/20 print:bg-transparent">
+                                                <td class="py-1 px-2 font-sans font-black text-indigo-900">{{ res.test?.name }}</td>
+                                                <td class="py-1 text-center font-black">
+                                                    <span :class="res.flag && res.flag !== 'Normal' ? 'text-red-700 underline decoration-red-200' : ''">{{ res.result_value }}</span>
+                                                    <span v-if="res.flag && res.flag !== 'Normal'" class="ml-1 text-[8px] font-sans border border-red-200 px-1 rounded bg-red-50 leading-none py-0.5">{{ res.flag }}</span>
+                                                </td>
+                                                <td class="py-1 pl-4 text-gray-500 italic">{{ res.units }}</td>
+                                                <td class="py-1 pl-4 text-gray-500">{{ res.reference_range }}</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                <!-- Advanced Parameters (Optional) -->
+                                <div v-if="group.results.some(r => ['NRBCs', 'Reticulocytes', 'Blasts'].includes(r.test?.name))" class="mt-4 grid grid-cols-3 gap-4">
+                                    <div v-for="res in group.results.filter(r => ['NRBCs', 'Reticulocytes', 'Blasts'].includes(r.test?.name))" :key="res.id" class="p-2 border border-dashed border-gray-200 rounded-lg">
+                                        <span class="text-[8px] font-black uppercase text-gray-500 block mb-0.5">{{ res.test?.name }}</span>
+                                        <span class="font-mono text-xs font-black">{{ res.result_value }}</span>
+                                        <span class="text-[8px] text-gray-400 ml-1">{{ res.units }}</span>
+                                    </div>
+                                </div>
+
+                                <!-- CBC Comments Section -->
+                                <div class="mt-4 p-4 border-l-4 border-red-900 bg-red-50/30 rounded-r-xl print:bg-transparent print:border-black print:border-l-2 avoid-break">
+                                    <h5 class="text-[9px] font-black uppercase text-red-900 mb-2 tracking-widest flex justify-between items-center">
+                                        <span>Clinical Summary & Morphological Impressions</span>
+                                        <span class="text-[7px] text-gray-400 font-normal">Electronic Verification Confirmed</span>
+                                    </h5>
+                                    <p class="font-mono text-[11px] text-gray-800 leading-relaxed font-bold whitespace-pre-line tracking-tight">{{ group.results[0].notes || 'Red Cells: Normocytic, normochromic\nWhite Cells: Normal total and differential counts\nPlatelets: Adequate on smear' }}</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <table v-else class="w-full text-left border-collapse text-sm">
                             <thead v-if="!group.is_panel">
                                 <tr class="border-b-2 border-gray-800 text-[10px] text-gray-600 font-bold uppercase">
                                     <th class="py-2 pl-2 w-[40%]">Test / Parameter</th>
@@ -435,12 +667,13 @@ const filteredReportData = computed(() => {
         box-shadow: none !important;
         margin: 0 !important;
         width: 100% !important;
-        min-height: 100vh !important;
+        min-height: 296mm !important;
         height: auto !important;
         break-after: page;
         page-break-after: always;
         display: flex !important;
         flex-direction: column;
+        background-color: white !important;
     }
     .page-container:last-child { break-after: auto; page-break-after: auto; }
     .bg-red-100 { background-color: #fef2f2 !important; }

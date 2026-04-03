@@ -13,3 +13,75 @@
         @apply bg-gradient-to-tl from-purple-700 to-pink-500;
     }
 }
+
+/* --- GLOBAL DARK MODE OVERRIDES --- */
+.dark body {
+    background-color: #030712 !important; /* Deepest black/slate 950 */
+    color: #f8fafc !important;
+}
+
+.dark .bg-white {
+    background-color: #0b1120 !important; /* Deep Dark Card */
+    color: #f1f5f9 !important;
+    border-color: #1e293b !important;
+}
+
+.dark .bg-slate-50, .dark .bg-gray-50, .dark .bg-gray-100 {
+    background-color: #030712 !important;
+    color: #f1f5f9 !important;
+}
+
+.dark .bg-indigo-50, .dark .bg-blue-50, .dark .bg-rose-50, .dark .bg-amber-50, .dark .bg-sky-50, .dark .bg-purple-50, .dark .bg-emerald-50 {
+    background-color: #1e293b !important; /* card background dark */
+    color: #f1f5f9 !important;
+    border-color: #334155 !important;
+}
+
+.dark .text-gray-800, .dark .text-gray-900, .dark .text-slate-800, .dark .text-slate-900 {
+    color: #f8fafc !important;
+}
+
+.dark .text-gray-500, .dark .text-gray-600, .dark .text-slate-500 {
+    color: #94a3b8 !important; /* Lighter slate text */
+}
+
+.dark .border-gray-200, .dark .border-slate-100, .dark .border-slate-50 {
+    border-color: #1e293b !important;
+}
+
+/* Sidebar and Header Overrides */
+.dark aside, .dark .bg-slate-900 {
+    background-color: #020617 !important; /* solid blackish sidebar */
+}
+
+.dark header, .dark .bg-white\/80 {
+    background-color: #0b1120 !important;
+    border-color: #1e293b !important;
+}
+
+.dark input, .dark select, .dark textarea {
+    background-color: #1e293b !important;
+    color: #f1f5f9 !important;
+    border-color: #334155 !important;
+}
+
+.dark .hover\:bg-slate-50:hover, .dark .hover\:bg-gray-50:hover {
+    background-color: #1e293b !important;
+}
+
+/* --- AGGRESSIVE TEXT SELECTION HIGHLIGHT --- */
+::selection {
+    background-color: #38bdf8 !important; /* sky-400 */
+    color: #020617 !important; /* contrast font */
+}
+
+::-moz-selection {
+    background-color: #38bdf8 !important;
+    color: #020617 !important;
+}
+
+/* Ensure highlights universal coverage inside Tables or Scoped Elements */
+.dark *::selection {
+    background-color: #38bdf8 !important;
+    color: #020617 !important;
+}

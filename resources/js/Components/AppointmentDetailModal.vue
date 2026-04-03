@@ -10,7 +10,7 @@ const props = defineProps({
   show: { type: Boolean, default: false },
   appointment: { type: Object, default: () => ({}) },
 });
-const emit = defineEmits(['close']);
+const emit = defineEmits(['close', 'edit']);
 
 const showCancelConfirmation = ref(false);
 
@@ -193,6 +193,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeyDown));
         <button @click="emit('close')" class="w-full sm:w-auto px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium hover:bg-gray-50 transition text-gray-700">Close</button>
         
         <div class="flex gap-2 w-full sm:w-auto" v-if="!showCancelConfirmation">
+            <button v-if="appointment.status === 'Scheduled' || appointment.status === 'In Progress'" @click="emit('edit')" class="flex-1 sm:flex-none px-4 py-2 bg-white border border-gray-300 text-gray-700 rounded-lg text-sm font-bold hover:bg-gray-50 transition">Edit</button>
             <button v-if="appointment.status === 'Scheduled' || appointment.status === 'In Progress'" @click="confirmCancel" class="flex-1 sm:flex-none px-4 py-2 bg-white border border-red-200 text-red-600 rounded-lg text-sm font-bold hover:bg-red-50 transition">Cancel</button>
             
             <Link v-if="appointment.status === 'Scheduled' || appointment.status === 'In Progress'" :href="safeRoute('consultation.create', appointment.id)" class="flex-1 sm:flex-none px-5 py-2 bg-indigo-600 text-white rounded-lg text-sm font-bold hover:bg-indigo-700 shadow-md transition flex justify-center items-center">

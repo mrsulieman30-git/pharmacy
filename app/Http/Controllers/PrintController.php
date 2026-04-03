@@ -50,6 +50,39 @@ class PrintController extends Controller
         return $pdf->stream('invoice-' . $bill->id . '.pdf');
     }
 
+    /**
+     * Generate a printable PDF for a patient discharge summary.
+     */
+    public function dischargeSummary(\App\Models\Admission $admission)
+    {
+        // Eager load everything needed
+        $admission->load(['patient', 'bed', 'admittingDoctor', 'nursingNotes.user']);
+
+        // Fetch vitals recorded during this admission
+        $vitals = \App\Models\Vital::where('patient_id', $admission->patient_id)
+            ->where('created_at', '>=', $admission->admission_time)
+            ->when($admission->discharge_time, function($q) use ($admission) {
+                $q->where('created_at', '<=', $admission->discharge_time);
+            })
+            ->with('user')
+            ->orderBy('created_at', 'desc')
+            ->get();
+
+        // Fetch medications administered
+        $medicationAdministrations = $admission->medicationAdministrations()
+            ->with(['orderItem.service', 'administrator'])
+            ->get();
+
+        $pdf = Pdf::loadView('print.discharge_summary', [
+            'admission' => $admission,
+            'title' => 'Discharge Summary',
+            'vitals' => $vitals,
+            'medications' => $medicationAdministrations,
+        ]);
+
+        return $pdf->stream('discharge-' . $admission->id . '.pdf');
+    }
+
     public function printInvoices($ids)
     {
         $billIds = explode(',', $ids);

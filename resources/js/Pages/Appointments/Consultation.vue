@@ -4,7 +4,7 @@ import PrimaryButton from '@/Components/PrimaryButton.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import TextInput from '@/Components/TextInput.vue';
 import Modal from '@/Components/Modal.vue';
-import { Head, useForm, router, usePage } from '@inertiajs/vue3';
+import { Head, useForm, router, usePage, Link } from '@inertiajs/vue3';
 import { ref, computed, watch, nextTick, onMounted } from 'vue';
 import axios from 'axios';
 import debounce from 'lodash/debounce';
@@ -120,13 +120,17 @@ const saveNote = (complete = false) => {
 // ----------------------------------------------------------------------
 // 3. NEW 3D GRID ORDERING & SEARCH LOGIC
 // ----------------------------------------------------------------------
+// -- MODAL & EXTERNAL ORDERS STATE --
 const activeModal = ref(null); // 'lab', 'pharmacy', 'general'
 const searchQuery = ref('');
 const searchResults = ref([]);
 const isSearching = ref(false);
 const searchInput = ref(null);
-
+const isExternalOrder = ref(false);
+const customItemName = ref('');
+// ------------------------------------
 // -- PHARMACY DOSAGE STATE --
+// ------------------------------------
 const selectedDrug = ref(null);
 const dosageForm = ref({
     dose: '',        // e.g. "500mg"
@@ -193,25 +197,74 @@ const performSearch = debounce(async () => {
 }, 300);
 
 // -- ITEM SELECTION --
+const isServiceAvailable = (item) => {
+    const category = (item.category || '').toLowerCase();
+    const dept = (item.department || '').toLowerCase();
+    const isPharmacy = category === 'pharmacy' || category === 'drug' || category === 'medicine' || dept === 'pharmacy';
+
+    if (isPharmacy) {
+        return (item.inventory_items_sum_quantity_in_stock || 0) > 0;
+    }
+    return String(item.status || '').toLowerCase() === 'active';
+};
+
 const selectItem = (item) => {
+    const isAvail = isServiceAvailable(item);
+    if (!isAvail && !isExternalOrder.value) return;
+
+    const finalItem = { ...item };
+    if (isExternalOrder.value) finalItem.is_external = true;
+
     if (activeModal.value === 'pharmacy') {
-        // For Pharmacy, we go to the Dosage Wizard inside the modal
-        selectedDrug.value = item;
-        // Pre-fill defaults
+        // --- Smart Allergy Checker ---
+        const Allergies = props.appointment.patient?.allergies || [];
+        const match = Allergies.find(all => String(all || '').toLowerCase().includes(item.name.toLowerCase()) || item.name.toLowerCase().includes(String(all || '').toLowerCase()));
+        if (match && !confirm(`⚠️ ALLERGY ALERT: This patient is allergic to "${match}". Are you sure you want to prescribe "${item.name}"?`)) {
+            return;
+        }
+
+        selectedDrug.value = finalItem;
         dosageForm.value = {
-            dose: item.description || '',
+            dose: finalItem.description || '',
             frequency: 3,
             duration: 3,
             instruction: 'Take orally'
         };
     } else {
-        // For Lab/General, add immediately to basket
-        addItemToBasket(activeModal.value, item);
+        addItemToBasket(activeModal.value, finalItem);
         searchQuery.value = '';
         searchResults.value = [];
-        // Keep modal open for rapid entry
-        // To close automatically: closeModal();
     }
+};
+
+const addCustomItem = () => {
+    if (!customItemName.value.trim()) return;
+
+    const dummyItem = {
+        id: 'cust_' + Date.now(),
+        name: customItemName.value,
+        code: 'CUSTOM',
+        is_external: true,
+        status: 'Active',
+        department: activeModal.value === 'lab' ? 'Laboratory' : (activeModal.value === 'pharmacy' ? 'Pharmacy' : 'General')
+    };
+
+    if (activeModal.value === 'pharmacy') {
+        // --- Smart Allergy Checker ---
+        const Allergies = props.appointment.patient?.allergies || [];
+        const match = Allergies.find(all => String(all || '').toLowerCase().includes(dummyItem.name.toLowerCase()) || dummyItem.name.toLowerCase().includes(String(all || '').toLowerCase()));
+        if (match && !confirm(`⚠️ ALLERGY ALERT: Patient is allergic to "${match}". Proceed?`)) {
+            return;
+        }
+
+        selectedDrug.value = dummyItem;
+        dosageForm.value = { dose: '', frequency: 3, duration: 3, instruction: 'Take orally' };
+    } else {
+        addItemToBasket(activeModal.value, dummyItem);
+    }
+    customItemName.value = '';
+    isExternalOrder.value = false;
+    closeModal();
 };
 
 const confirmPharmacyItem = () => {
@@ -414,8 +467,8 @@ const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currenc
 
             <div class="bg-white border-b px-6 py-3 flex justify-between items-center shadow-sm z-20">
                 <div class="flex items-center">
-                    <div class="bg-indigo-50 p-2.5 rounded-xl mr-4 text-indigo-600">
-                        <UserIcon class="w-6 h-6"/>
+                    <div class="flex-shrink-0 h-12 w-12 rounded-xl mr-4 overflow-hidden border border-slate-200">
+                        <img class="h-full w-full object-cover" :src="patient.photo_url" alt="" />
                     </div>
                     <div>
                         <div class="flex items-center gap-3">
@@ -702,7 +755,13 @@ const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currenc
 
                     <div class="p-6 border-b border-slate-100 flex items-center gap-4 bg-white sticky top-0 z-20 shadow-sm">
                         <MagnifyingGlassIcon class="w-6 h-6 text-slate-400"/>
-                        <input ref="searchInput" v-model="searchQuery" @input="performSearch" type="text" class="flex-1 text-xl font-bold text-slate-800 placeholder:text-slate-300 border-none focus:ring-0 p-0 bg-transparent" :placeholder="`Search ${activeModal} database...`" autocomplete="off">
+                        <div class="flex-1 flex flex-col">
+                            <input ref="searchInput" v-model="searchQuery" @input="performSearch" type="text" class="w-full text-xl font-bold text-slate-800 placeholder:text-slate-300 border-none focus:ring-0 p-0 bg-transparent" :placeholder="`Search ${activeModal} database...`" autocomplete="off">
+                            <label class="flex items-center space-x-2 text-xs text-slate-500 mt-1 cursor-pointer">
+                                <input type="checkbox" v-model="isExternalOrder" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5">
+                                <span>Item not available / provided in hospital</span>
+                            </label>
+                        </div>
                         <button @click="closeModal" class="p-2 bg-slate-100 rounded-full text-slate-500 hover:bg-slate-200 transition"><XMarkIcon class="w-6 h-6"/></button>
                     </div>
 
@@ -752,16 +811,37 @@ const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currenc
                          </div>
 
                          <div v-else class="space-y-3">
+                             <!-- Custom Item Formulation for External Ordering -->
+                             <div v-if="isExternalOrder" class="bg-indigo-50/50 p-4 rounded-2xl border border-indigo-100 mb-4 animate-in slide-in-from-top-2">
+                                 <p class="text-[10px] font-black uppercase text-indigo-800 tracking-wider mb-2">Order Custom / External Item</p>
+                                 <div class="flex gap-2">
+                                     <input v-model="customItemName" type="text" class="flex-1 rounded-xl border-indigo-200 text-sm font-bold focus:ring-indigo-500 focus:border-indigo-500 bg-white" :placeholder="`Type custom ${activeModal} item...`">
+                                     <button @click="addCustomItem" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold p-3 rounded-xl shadow-md transition">
+                                         <PlusIcon class="w-5 h-5"/>
+                                     </button>
+                                 </div>
+                             </div>
+
                              <div v-if="isSearching" class="text-center py-16">
                                  <div class="animate-spin rounded-full h-10 w-10 border-b-2 border-slate-300 mx-auto"></div>
                              </div>
 
-                             <div v-else-if="searchResults.length" v-for="item in searchResults" :key="item.id" @click="selectItem(item)" class="flex justify-between items-center p-4 bg-white rounded-2xl border border-slate-100 hover:border-blue-300 cursor-pointer shadow-sm hover:shadow-md transition group">
+                             <div v-else-if="searchResults.length" v-for="item in searchResults" :key="item.id" 
+                                  @click="isServiceAvailable(item) || isExternalOrder ? selectItem(item) : null" 
+                                  class="flex justify-between items-center p-4 bg-white rounded-2xl border transition group shadow-sm"
+                                  :class="isServiceAvailable(item) ? 'hover:border-blue-300 cursor-pointer hover:shadow-md' : (isExternalOrder ? 'hover:border-indigo-300 cursor-pointer hover:shadow-md bg-indigo-50/20' : 'opacity-40 grayscale pointer-events-none border-slate-100 bg-slate-50')">
                                 <div>
-                                    <div class="font-bold text-slate-700 text-lg">{{ item.name }}</div>
+                                    <div class="font-bold text-slate-700 text-lg flex items-center">
+                                        {{ item.name }}
+                                        <span v-if="String(item.status || '').toLowerCase() !== 'active'" class="ml-3 bg-red-100 text-red-600 text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-widest">Inactive</span>
+                                        <span v-else-if="!isServiceAvailable(item)" class="ml-3 bg-amber-100 text-amber-700 text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-widest border border-amber-200 flex items-center"><ExclamationTriangleIcon class="w-3 h-3 mr-1"/> Out of Stock</span>
+                                    </div>
                                     <div class="text-xs text-slate-400 mt-1 font-mono uppercase bg-slate-50 inline-block px-2 py-0.5 rounded">{{ item.code }}</div>
                                 </div>
-                                <button class="w-10 h-10 rounded-full bg-slate-50 text-slate-300 flex items-center justify-center group-hover:bg-blue-500 group-hover:text-white transition"><PlusIcon class="w-6 h-6"/></button>
+                                <button class="w-10 h-10 rounded-full bg-slate-50 text-slate-300 flex items-center justify-center transition"
+                                        :class="isServiceAvailable(item) ? 'group-hover:bg-blue-500 group-hover:text-white' : ''">
+                                    <PlusIcon class="w-6 h-6"/>
+                                </button>
                              </div>
 
                              <div v-else-if="searchQuery.length > 2" class="text-center py-20 text-slate-400">

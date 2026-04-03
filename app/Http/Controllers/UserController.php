@@ -54,7 +54,13 @@ class UserController extends Controller
      */
     public function create(): Response
     {
-        return Inertia::render('Users/Create'); // CORRECTED PATH
+        $labDepartments = \App\Models\LabDepartment::where('is_active', true)->orderBy('name')->pluck('name');
+        $hospitalLabMode = \App\Models\Setting::where('key', 'hospital_lab_mode')->value('value') === 'true';
+
+        return Inertia::render('Users/Create', [
+            'labDepartments' => $labDepartments,
+            'hospitalLabMode' => $hospitalLabMode
+        ]); 
     }
 
     /**
@@ -70,6 +76,9 @@ class UserController extends Controller
             // Medical Details
             'speciality' => 'nullable|string|max:255',
             'consultation_fee' => 'nullable|numeric|min:0',
+            'bio' => 'nullable|string',
+            'qualifications' => 'nullable|string',
+            'experience_years' => 'nullable|numeric|min:0',
 
             // Security
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
@@ -96,6 +105,9 @@ class UserController extends Controller
             'role' => $validated['role'],
             'speciality' => $validated['speciality'] ?? null,
             'consultation_fee' => $validated['consultation_fee'] ?? 0,
+            'bio' => $validated['bio'] ?? null,
+            'qualifications' => $validated['qualifications'] ?? null,
+            'experience_years' => $validated['experience_years'] ?? null,
             'password' => Hash::make($validated['password']),
             'photo_path' => $photoPath,
 
@@ -118,9 +130,14 @@ class UserController extends Controller
     {
         $user->load('clinics');
 
+        $labDepartments = \App\Models\LabDepartment::where('is_active', true)->orderBy('name')->pluck('name');
+        $hospitalLabMode = \App\Models\Setting::where('key', 'hospital_lab_mode')->value('value') === 'true';
+
         return Inertia::render('Users/Edit', [ // CORRECTED PATH
             'user' => $user,
-            'clinics' => Clinic::all() // Fetch all clinics for assignment
+            'clinics' => Clinic::all(), // Fetch all clinics for assignment
+            'labDepartments' => $labDepartments,
+            'hospitalLabMode' => $hospitalLabMode
         ]);
     }
 
@@ -136,6 +153,10 @@ class UserController extends Controller
 
             'speciality' => 'nullable|string|max:255',
             'consultation_fee' => 'nullable|numeric|min:0',
+            'bio' => 'nullable|string',
+            'qualifications' => 'nullable|string',
+            'experience_years' => 'nullable|numeric|min:0',
+            'ai_summary' => 'nullable|string',
 
             // Password is optional on update
             'password' => ['nullable', 'confirmed', Rules\Password::defaults()],
@@ -166,6 +187,12 @@ class UserController extends Controller
         $user->role = $validated['role'];
         $user->speciality = $validated['speciality'] ?? null;
         $user->consultation_fee = $validated['consultation_fee'] ?? 0;
+        $user->bio = $validated['bio'] ?? null;
+        $user->qualifications = $validated['qualifications'] ?? null;
+        $user->experience_years = $validated['experience_years'] ?? null;
+        if (array_key_exists('ai_summary', $validated)) {
+            $user->ai_summary = $validated['ai_summary'];
+        }
 
         $user->employment_type = $validated['employment_type'] ?? 'Full-time';
         $user->compensation_type = $validated['compensation_type'] ?? 'Salary';
@@ -227,5 +254,19 @@ class UserController extends Controller
         return Inertia::render('Users/Show', [ // CORRECTED PATH
             'user' => $user
         ]);
+    }
+
+    /**
+     * Auto-generate an AI profile summary for the assigned doctor.
+     */
+    public function generateAiSummary(User $user, \App\Services\AiAssistant $ai)
+    {
+        try {
+            $summary = $ai->generateDoctorSummary($user);
+            $user->update(['ai_summary' => $summary]);
+            return response()->json(['ai_summary' => $summary, 'success' => true]);
+        } catch (\Exception $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 500);
+        }
     }
 }

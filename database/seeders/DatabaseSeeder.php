@@ -33,6 +33,7 @@ class DatabaseSeeder extends Seeder
             SettingsSeeder::class,
             LabTestsSeeder::class,
             ServicesSeeder::class,
+            StoolAnalysisSeeder::class,
         ]);
     }
 }

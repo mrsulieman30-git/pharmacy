@@ -17,8 +17,9 @@ class SettingsController extends Controller
 
     public function update(Request $request)
     {
-        foreach ($request->all() as $key => $value) {
-            Setting::updateOrCreate(['key' => $key], ['value' => $value]);
+        foreach ($request->except('hospital_logo') as $key => $value) {
+            $val = is_array($value) ? json_encode($value) : $value;
+            Setting::updateOrCreate(['key' => $key], ['value' => $val]);
         }
 
         if ($request->hasFile('hospital_logo')) {

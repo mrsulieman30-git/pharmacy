@@ -42,9 +42,7 @@ const getWaitTime = (arrival) => {
                         <span class="bg-yellow-100 text-yellow-700 px-2 py-1 rounded">Waiting: {{ stats.waiting }}</span>
                     </div>
                 </div>
-                <Link :href="route('emergency.create')" class="bg-red-600 hover:bg-red-700 text-white px-6 py-3 rounded-lg shadow-lg font-bold flex items-center gap-2 transform active:scale-95 transition">
-                    <UserIcon class="w-5 h-5"/> Triage New Patient
-                </Link>
+
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -57,9 +55,12 @@ const getWaitTime = (arrival) => {
                             ESI-{{ visit.triage_level }}
                         </div>
 
-                        <div class="mb-3">
-                            <h3 class="text-xl font-bold text-gray-900 truncate">{{ visit.patient.first_name }} {{ visit.patient.last_name }}</h3>
-                            <p class="text-xs text-gray-500">{{ visit.patient.gender }} • Age {{ new Date().getFullYear() - new Date(visit.patient.date_of_birth).getFullYear() }}</p>
+                        <div class="mb-3 flex items-center gap-3">
+                            <img class="h-10 w-10 rounded-full object-cover border border-gray-200 shadow-sm flex-shrink-0" :src="visit.patient.photo_url" alt="" />
+                            <div class="overflow-hidden">
+                                <h3 class="text-xl font-bold text-gray-900 truncate">{{ visit.patient.first_name }} {{ visit.patient.last_name }}</h3>
+                                <p class="text-xs text-gray-500">{{ visit.patient.gender }} • Age {{ new Date().getFullYear() - new Date(visit.patient.date_of_birth).getFullYear() }}</p>
+                            </div>
                         </div>
 
                         <div class="flex gap-3 text-xs font-mono text-gray-600 bg-gray-50 p-2 rounded mb-3">

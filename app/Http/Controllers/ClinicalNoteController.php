@@ -147,11 +147,25 @@ class ClinicalNoteController extends Controller
             ]);
 
             $bill = Bill::firstOrCreate(
-                ['patient_id' => $appointment->patient_id, 'status' => 'Unpaid'],
+                ['patient_id' => $appointment->patient_id, 'status' => 'Unpaid', 'department' => 'Pharmacy'],
                 ['created_by_user_id' => $user->id, 'appointment_id' => $appointment->id]
             );
 
             foreach ($orders['pharmacy'] as $item) {
+                if (!empty($item['is_external'])) {
+                    OrderItem::create([
+                        'order_id' => $rxOrder->id,
+                        'service_id' => null,
+                        'item_name' => $item['name'] ?? 'External Drug',
+                        'status' => 'Pending',
+                        'quantity' => $item['quantity'] ?? 1,
+                        'cost' => 0,
+                        'is_external' => true,
+                        'notes' => $item['dose_instruction'] ?? null
+                    ]);
+                    continue; // Do not bill
+                }
+
                 $service = Service::find($item['id']);
                 if (!$service) continue;
 
@@ -196,6 +210,20 @@ class ClinicalNoteController extends Controller
             );
 
             foreach ($orders['lab'] as $item) {
+                if (!empty($item['is_external'])) {
+                    OrderItem::create([
+                        'order_id' => $labOrder->id,
+                        'service_id' => null,
+                        'item_name' => $item['name'] ?? 'External Lab Test',
+                        'status' => 'Pending',
+                        'quantity' => 1,
+                        'cost' => 0,
+                        'is_external' => true,
+                        'notes' => $item['notes'] ?? null
+                    ]);
+                    continue; // Do not bill
+                }
+
                 $service = Service::find($item['id']);
                 if (!$service) continue;
 
@@ -233,6 +261,20 @@ class ClinicalNoteController extends Controller
             );
 
             foreach ($orders['general'] as $item) {
+                if (!empty($item['is_external'])) {
+                    OrderItem::create([
+                        'order_id' => $genOrder->id,
+                        'service_id' => null,
+                        'item_name' => $item['name'] ?? 'External Service',
+                        'status' => 'Pending',
+                        'quantity' => 1,
+                        'cost' => 0,
+                        'is_external' => true,
+                        'notes' => $item['notes'] ?? null
+                    ]);
+                    continue; // Do not bill
+                }
+
                 $service = Service::find($item['id']);
                 if (!$service) continue;
 

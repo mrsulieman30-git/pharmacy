@@ -1,7 +1,7 @@
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import Modal from '@/Components/Modal.vue';
-import { Head, useForm, usePage } from '@inertiajs/vue3';
+import { Head, useForm, usePage, router, Link } from '@inertiajs/vue3';
 import { ref, computed } from 'vue';
 import axios from 'axios';
 import ReviewReport from '@/Pages/Lab/Review.vue'; // IMPORT LAB PRINT LOGIC
@@ -18,7 +18,10 @@ import {
 const props = defineProps({
     visit: Object,
     doctors: Array,
-    services: Array
+    services: Array,
+    clinics: { type: Array, default: () => [] },
+    checklist: { type: Object, default: () => ({ unpaid_bills: 0, pending_orders: 0 }) },
+    news2: { type: Object, default: null }
 });
 
 // --- PERMISSIONS ---
@@ -43,10 +46,8 @@ const showReportModal = ref(false);
 const activeReport = ref(null);
 
 // --- FORMS ---
-// 1. Clinical Notes Form
 const noteForm = useForm({
     doctor_notes: props.visit.doctor_notes || '',
-    assigned_doctor_id: props.visit.assigned_doctor_id || ''
 });
 
 // 2. Vitals Form
@@ -125,6 +126,9 @@ const saveVitals = () => {
 
 // Add Item to Cart
 const addToCart = (service) => {
+    // Prevent inactive or out-of-stock services
+    if (!isServiceAvailable(service)) return;
+
     // Prevent duplicates
     if (cart.value.find(i => i.service_id === service.id)) return;
 
@@ -216,29 +220,81 @@ const getStatusColor = (status) => {
     }
 };
 
+const isServiceEnabled = (service) => {
+    const status = (service.status || 'active').toLowerCase();
+    return status === 'active' || status === '1' || status === 'enabled';
+};
+
+const isServiceAvailable = (service) => {
+    if (!isServiceEnabled(service)) return false;
+    
+    if (service.department === 'Pharmacy') {
+        return (service.inventory_items_sum_quantity_in_stock || 0) > 0;
+    }
+    return true;
+};
+
 // Disposition actions
+const showAdmitModal = ref(false);
+const availableWards = ref([]);
+const admitForm = useForm({
+    ward_name: ''
+});
+
+const openAdmitModal = async () => {
+    showAdmitModal.value = true;
+    try {
+        const { data } = await axios.get(route('emergency.beds.available'));
+        availableWards.value = data;
+    } catch (e) {
+        console.error("Failed to load wards", e);
+    }
+};
+
 const admitPatient = () => {
-    if (confirm("Are you sure you want to admit this patient?")) {
-        // Mock default bed id for simplicity or open a modal to select bed
-        // For now, redirect or just hit the endpoint with a dummy bed (assuming IPD is set up)
-        alert('Please assign a bed in the IPD module or implement the Bed Selection Modal.');
-    }
+    admitForm.post(route('emergency.admit', props.visit.id), {
+        onSuccess: () => {
+            showAdmitModal.value = false;
+            admitForm.reset();
+        }
+    });
 };
 
-const dischargePatient = () => {
-    if (confirm("Are you sure you want to discharge this patient?")) {
-        router.post(route('emergency.discharge', props.visit.id), {}, {
-            preserveScroll: true
-        });
-    }
+const showDischargeModal = ref(false);
+const dischargeForm = useForm({ instructions: '' });
+
+const confirmDischarge = () => {
+    dischargeForm.post(route('emergency.discharge', props.visit.id), {
+        preserveScroll: true,
+        onSuccess: () => {
+            showDischargeModal.value = false;
+            dischargeForm.reset();
+        }
+    });
 };
 
-const transferPatient = () => {
-    if (confirm("Are you sure you want to transfer this patient?")) {
-        router.post(route('emergency.transfer', props.visit.id), {}, {
-            preserveScroll: true
-        });
-    }
+const showTransferModal = ref(false);
+const transferForm = useForm({
+    transfer_type: 'external',
+    destination: '',
+    internal_clinic_id: '',
+    internal_clinician_id: ''
+});
+
+const availableTransferDoctors = computed(() => {
+    if (!transferForm.internal_clinic_id) return [];
+    const clinic = props.clinics.find(c => c.id === transferForm.internal_clinic_id);
+    return clinic ? clinic.users : [];
+});
+
+const confirmTransfer = () => {
+    transferForm.post(route('emergency.transfer', props.visit.id), {
+        preserveScroll: true,
+        onSuccess: () => {
+            showTransferModal.value = false;
+            transferForm.reset();
+        }
+    });
 };
 </script>
 
@@ -257,6 +313,8 @@ const transferPatient = () => {
                         </div>
                         <div class="absolute -top-2 -right-2 bg-red-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-md uppercase tracking-wider shadow-sm">ESI</div>
                     </div>
+
+                    <img class="h-14 w-14 rounded-[11px] object-cover border border-slate-700 shadow-md flex-shrink-0" :src="visit.patient.photo_url" alt="" />
 
                     <div>
                         <div class="flex items-center gap-3">
@@ -285,6 +343,17 @@ const transferPatient = () => {
                     <div class="text-center px-4 last:border-0">
                         <div class="text-[9px] text-slate-500 font-black uppercase tracking-widest">SpO2</div>
                         <div class="text-2xl font-black font-mono text-cyan-400">{{ visit.spo2 || '--' }}%</div>
+                    </div>
+                    <div v-if="news2" class="text-center px-6 border-l border-slate-700 bg-black/20 py-1 rounded-r-[11px] group cursor-help relative">
+                        <div class="text-[9px] text-slate-500 font-black uppercase tracking-widest">NEWS2</div>
+                        <div class="text-2xl font-black font-mono" :style="{ color: news2.level_color || '#fff' }">{{ news2.score }}</div>
+                        
+                        <!-- Tooltip -->
+                        <div class="absolute top-full right-0 mt-2 w-48 bg-slate-800 border border-slate-700 rounded-lg p-3 shadow-2xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-50">
+                            <div class="text-[10px] font-black uppercase text-slate-400 mb-1">Clinical Risk</div>
+                            <div class="text-sm font-bold text-white mb-2">{{ news2.level }} Risk</div>
+                            <div class="text-[10px] text-slate-300 leading-tight italic">{{ news2.action }}</div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -316,10 +385,7 @@ const transferPatient = () => {
                             </button>
                         </div>
                         <div class="p-4">
-                            <select v-model="noteForm.assigned_doctor_id" class="w-full mb-3 border-gray-200 rounded-[8px] text-sm bg-gray-50 focus:ring-slate-500 focus:border-slate-500">
-                                <option value="" disabled>Select Attending Doctor...</option>
-                                <option v-for="doc in doctors" :key="doc.id" :value="doc.id">Dr. {{ doc.name }}</option>
-                            </select>
+
                             <textarea v-model="noteForm.doctor_notes" rows="8"
                                 class="w-full border-gray-200 rounded-[8px] focus:ring-slate-500 focus:border-slate-500 text-sm leading-relaxed p-4 resize-none"
                                 placeholder="Patient history, examination, diagnosis, plan..."></textarea>
@@ -352,12 +418,12 @@ const transferPatient = () => {
                 <div class="space-y-6">
                     <div class="bg-white border border-gray-200 rounded-[11px] shadow-sm p-6">
                         <h3 class="font-bold text-slate-800 mb-4 uppercase text-xs tracking-wider border-b border-gray-100 pb-2">Disposition</h3>
-                        <button @click="admitPatient" class="w-full py-4 bg-red-600 hover:bg-red-700 text-white font-bold rounded-[8px] shadow-lg mb-3 flex items-center justify-center transition transform active:scale-[0.98] group">
-                            <ArrowRightOnRectangleIcon class="w-5 h-5 mr-2 group-hover:translate-x-1 transition"/> Admit Patient
+                        <button @click="openAdmitModal" class="w-full py-4 bg-red-600 hover:bg-red-700 text-white font-bold rounded-[8px] shadow-lg mb-3 flex items-center justify-center transition transform active:scale-[0.98] group">
+                            <ArrowRightOnRectangleIcon class="w-5 h-5 mr-2 group-hover:translate-x-1 transition"/> Send IPD Request
                         </button>
                         <div class="grid grid-cols-2 gap-3">
-                            <button @click="dischargePatient" class="py-3 border border-gray-300 rounded-[8px] font-bold text-gray-600 text-xs uppercase hover:bg-gray-50 transition">Discharge</button>
-                            <button @click="transferPatient" class="py-3 border border-gray-300 rounded-[8px] font-bold text-gray-600 text-xs uppercase hover:bg-gray-50 transition">Transfer</button>
+                            <button @click="showDischargeModal = true" class="py-3 border border-gray-300 rounded-[8px] font-bold text-gray-600 text-xs uppercase hover:bg-gray-50 transition">Discharge</button>
+                            <button @click="showTransferModal = true" class="py-3 border border-gray-300 rounded-[8px] font-bold text-gray-600 text-xs uppercase hover:bg-gray-50 transition">Transfer</button>
                         </div>
                     </div>
 
@@ -407,15 +473,21 @@ const transferPatient = () => {
 
                     <div class="flex-1 overflow-y-auto p-2 bg-white space-y-1">
                         <div v-for="service in filteredServices" :key="service.id"
-                             class="flex justify-between items-center p-3 rounded-[8px] hover:bg-slate-50 cursor-pointer border border-transparent hover:border-slate-200 transition group"
-                             @click="addToCart(service)">
+                             class="flex justify-between items-center p-3 rounded-[8px] border border-transparent transition group"
+                             :class="isServiceAvailable(service) ? 'hover:bg-slate-50 hover:border-slate-200 cursor-pointer' : 'opacity-40 grayscale pointer-events-none bg-gray-50/50'"
+                             @click="isServiceAvailable(service) ? addToCart(service) : null">
                             <div>
-                                <div class="font-bold text-slate-800 text-sm">{{ service.name }}</div>
+                                <div class="font-bold text-slate-800 text-sm flex items-center">
+                                    {{ service.name }}
+                                    <span v-if="!isServiceEnabled(service)" class="ml-2 bg-red-100 text-red-600 text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-widest">Inactive</span>
+                                    <span v-else-if="service.department === 'Pharmacy' && (service.inventory_items_sum_quantity_in_stock || 0) <= 0" class="ml-2 bg-amber-100 text-amber-700 text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-widest border border-amber-200 flex items-center"><ExclamationTriangleIcon class="w-3 h-3 mr-1"/> Out of Stock</span>
+                                </div>
                                 <div class="text-[10px] text-slate-400 font-mono">{{ service.code }}</div>
                             </div>
                             <div class="flex items-center gap-3">
                                 <span v-if="canSeePrices" class="text-xs font-mono font-bold text-slate-600">${{ service.price }}</span>
-                                <div class="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center group-hover:bg-slate-900 group-hover:text-white transition">
+                                <div class="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center transition"
+                                     :class="isServiceAvailable(service) ? 'group-hover:bg-slate-900 group-hover:text-white' : 'text-gray-300'">
                                     <PlusIcon class="w-5 h-5"/>
                                 </div>
                             </div>
@@ -649,6 +721,156 @@ const transferPatient = () => {
                             :reportData="reportDataMap"
                             printMode="new"
                         />
+                    </div>
+                </div>
+            </div>
+        </Modal>
+        <!-- ADMIT MODAL (Ward Selection) -->
+        <Modal :show="showAdmitModal" @close="showAdmitModal=false" maxWidth="md">
+            <div class="bg-white rounded-[11px] overflow-hidden">
+                <div class="p-6 bg-red-600 text-white flex justify-between items-center">
+                    <h3 class="font-black text-xl uppercase tracking-wider flex items-center">
+                        <ArrowRightOnRectangleIcon class="w-6 h-6 mr-3"/> Admit Patient
+                    </h3>
+                    <button @click="showAdmitModal = false"><XMarkIcon class="w-6 h-6 text-red-200 hover:text-white"/></button>
+                </div>
+                <div class="p-8">
+                    <p class="text-sm text-slate-600 mb-6 leading-relaxed">
+                        Send an IPD request for <span class="font-bold text-slate-900">{{ visit.patient.first_name }} {{ visit.patient.last_name }}</span>. Select the appropriate ward destination. IPD nursing staff will assign the actual bed.
+                    </p>
+                    
+                    <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Target Ward <span class="text-red-500">*</span></label>
+                    <select v-model="admitForm.ward_name" class="w-full border-gray-300 rounded-[8px] font-bold text-slate-800 focus:ring-red-500 focus:border-red-500 shadow-sm transition h-12" required>
+                        <option value="" disabled>Select Ward...</option>
+                        <option v-for="ward in availableWards" :key="ward" :value="ward">{{ ward }}</option>
+                    </select>
+
+                    <div class="mt-8 flex justify-end gap-3">
+                        <button @click="showAdmitModal = false" type="button" class="px-6 py-3 font-bold text-sm text-slate-500 hover:bg-slate-50 rounded-[8px] transition">Cancel</button>
+                        <button @click="admitPatient" :disabled="!admitForm.ward_name || admitForm.processing" class="px-8 py-3 bg-red-600 text-white font-black text-sm uppercase rounded-[8px] shadow-lg hover:bg-red-700 transition disabled:opacity-50 disabled:cursor-not-allowed">
+                            {{ admitForm.processing ? 'Sending...' : 'Send Request' }}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </Modal>
+
+        <!-- DISCHARGE MODAL -->
+        <Modal :show="showDischargeModal" @close="showDischargeModal=false" maxWidth="md">
+            <div class="bg-white rounded-[11px] overflow-hidden">
+                <div class="p-6 bg-slate-800 text-white flex justify-between items-center">
+                    <h3 class="font-black text-xl uppercase tracking-wider flex items-center">
+                        <ArrowRightOnRectangleIcon class="w-6 h-6 mr-3"/> Discharge Patient
+                    </h3>
+                    <button @click="showDischargeModal = false"><XMarkIcon class="w-6 h-6 text-slate-400 hover:text-white"/></button>
+                </div>
+                <div class="p-8">
+                    <p class="text-sm text-slate-600 mb-6 leading-relaxed border-b border-gray-100 pb-4">
+                        You are about to discharge <span class="font-bold text-slate-900">{{ visit.patient.first_name }} {{ visit.patient.last_name }}</span>.
+                    </p>
+
+                    <!-- Safety Checklist -->
+                    <div class="space-y-3 mb-6">
+                        <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Safety & Finance Checklist</label>
+                        
+                        <!-- Bills -->
+                        <div class="flex items-center justify-between p-3 rounded-xl border" :class="(checklist?.unpaid_bills || 0) > 0 ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200'">
+                            <div class="flex items-center gap-2">
+                                <CheckBadgeIcon class="w-4 h-4" :class="(checklist?.unpaid_bills || 0) > 0 ? 'text-amber-600' : 'text-emerald-600'"/>
+                                <div>
+                                    <div class="text-xs font-bold text-slate-800">Financial Settlement</div>
+                                    <div class="text-[10px] text-slate-500">{{ (checklist?.unpaid_bills || 0) > 0 ? 'ER Bill remains unpaid' : 'All ER fees cleared' }}</div>
+                                </div>
+                            </div>
+                            <span v-if="(checklist?.unpaid_bills || 0) === 0" class="text-emerald-600"><CheckBadgeIcon class="w-5 h-5" /></span>
+                            <span v-else class="text-amber-600"><ExclamationTriangleIcon class="w-5 h-5" /></span>
+                        </div>
+
+                        <!-- Orders -->
+                        <div class="flex items-center justify-between p-3 rounded-xl border" :class="(checklist?.pending_orders || 0) > 0 ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200'">
+                            <div class="flex items-center gap-2">
+                                <BeakerIcon class="w-4 h-4" :class="(checklist?.pending_orders || 0) > 0 ? 'text-amber-600' : 'text-emerald-600'"/>
+                                <div>
+                                    <div class="text-xs font-bold text-slate-800">Clinical Clearance</div>
+                                    <div class="text-[10px] text-slate-500">{{ (checklist?.pending_orders || 0) > 0 ? `${checklist.pending_orders} active orders remaining` : 'No active orders' }}</div>
+                                </div>
+                            </div>
+                            <span v-if="(checklist?.pending_orders || 0) === 0" class="text-emerald-600"><CheckBadgeIcon class="w-5 h-5" /></span>
+                            <span v-else class="text-amber-600"><ExclamationTriangleIcon class="w-5 h-5" /></span>
+                        </div>
+                    </div>
+
+                    <div v-if="page.props.errors.discharge" class="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs font-bold mb-4">
+                        {{ page.props.errors.discharge }}
+                    </div>
+
+                    <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Discharge Instructions</label>
+                    <textarea v-model="dischargeForm.instructions" rows="4" class="w-full border-gray-300 rounded-[8px] font-bold text-slate-800 focus:ring-slate-500 focus:border-slate-500 shadow-sm transition" placeholder="e.g. Rest for 3 days, drink lots of fluids..."></textarea>
+                    
+                    <div class="mt-8 flex justify-end gap-3">
+                        <button @click="showDischargeModal = false" type="button" class="px-6 py-3 font-bold text-sm text-slate-500 hover:bg-slate-50 rounded-[8px] transition">Cancel</button>
+                        <button @click="confirmDischarge" :disabled="dischargeForm.processing || (checklist?.unpaid_bills || 0) > 0 || (checklist?.pending_orders || 0) > 0" class="px-8 py-3 bg-slate-800 text-white font-black text-sm uppercase rounded-[8px] shadow-lg hover:bg-slate-900 transition disabled:opacity-50 disabled:cursor-not-allowed">
+                            {{ dischargeForm.processing ? 'Discharging...' : 'Confirm Discharge' }}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </Modal>
+
+        <!-- TRANSFER MODAL -->
+        <Modal :show="showTransferModal" @close="showTransferModal=false" maxWidth="md">
+            <div class="bg-white rounded-[11px] overflow-hidden">
+                <div class="p-6 bg-blue-600 text-white flex justify-between items-center">
+                    <h3 class="font-black text-xl uppercase tracking-wider flex items-center">
+                        <ArrowRightOnRectangleIcon class="w-6 h-6 mr-3"/> Transfer Patient
+                    </h3>
+                    <button @click="showTransferModal = false"><XMarkIcon class="w-6 h-6 text-blue-200 hover:text-white"/></button>
+                </div>
+                <div class="p-8">
+                    <p class="text-sm text-slate-600 mb-6 leading-relaxed">
+                        Specify how <span class="font-bold text-slate-900">{{ visit.patient.first_name }} {{ visit.patient.last_name }}</span> will be transferred. Internal transfers automatically create a calendar appointment.
+                    </p>
+                    
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Transfer Type <span class="text-blue-500">*</span></label>
+                            <select v-model="transferForm.transfer_type" class="w-full border-gray-300 rounded-[8px] font-bold text-slate-800 focus:ring-blue-500 focus:border-blue-500 shadow-sm transition h-12">
+                                <option value="external">Outside the Hospital (External)</option>
+                                <option value="internal">Clinic within the Hospital (Internal)</option>
+                            </select>
+                        </div>
+
+                        <!-- External UI -->
+                        <div v-if="transferForm.transfer_type === 'external'">
+                            <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Destination Facility <span class="text-blue-500">*</span></label>
+                            <input type="text" v-model="transferForm.destination" class="w-full border-gray-300 rounded-[8px] font-bold text-slate-800 focus:ring-blue-500 focus:border-blue-500 shadow-sm transition h-12" placeholder="e.g. City General Hospital, Cardiology Dept." :required="transferForm.transfer_type === 'external'" />
+                        </div>
+
+                        <!-- Internal UI -->
+                        <div v-if="transferForm.transfer_type === 'internal'" class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Destination Clinic / Department <span class="text-blue-500">*</span></label>
+                                <select v-model="transferForm.internal_clinic_id" class="w-full border-gray-300 rounded-[8px] font-bold text-slate-800 focus:ring-blue-500 focus:border-blue-500 shadow-sm transition h-12" @change="transferForm.internal_clinician_id = ''">
+                                    <option value="" disabled>Select a clinic...</option>
+                                    <option v-for="clinic in clinics" :key="clinic.id" :value="clinic.id">{{ clinic.name }}</option>
+                                </select>
+                            </div>
+
+                            <div v-if="transferForm.internal_clinic_id">
+                                <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Receiving Doctor <span class="text-blue-500">*</span></label>
+                                <select v-model="transferForm.internal_clinician_id" class="w-full border-gray-300 rounded-[8px] font-bold text-slate-800 focus:ring-blue-500 focus:border-blue-500 shadow-sm transition h-12">
+                                    <option value="" disabled>Select a doctor...</option>
+                                    <option v-for="doc in availableTransferDoctors" :key="doc.id" :value="doc.id">Dr. {{ doc.name }}</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="mt-8 flex justify-end gap-3 z-10 relative">
+                        <button @click="showTransferModal = false" type="button" class="px-6 py-3 font-bold text-sm text-slate-500 hover:bg-slate-50 rounded-[8px] transition">Cancel</button>
+                        <button @click="confirmTransfer" :disabled="transferForm.processing || (transferForm.transfer_type === 'external' && !transferForm.destination) || (transferForm.transfer_type === 'internal' && (!transferForm.internal_clinic_id || !transferForm.internal_clinician_id))" class="px-8 py-3 bg-blue-600 text-white font-black text-sm uppercase rounded-[8px] shadow-lg hover:bg-blue-700 transition disabled:opacity-50">
+                            {{ transferForm.processing ? 'Transferring...' : 'Confirm Transfer' }}
+                        </button>
                     </div>
                 </div>
             </div>

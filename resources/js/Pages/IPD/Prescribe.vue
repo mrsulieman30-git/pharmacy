@@ -1,18 +1,20 @@
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import { Head, useForm, Link } from '@inertiajs/vue3';
-import { ref, watch } from 'vue';
+import { ref, watch, computed } from 'vue';
 import { ArrowLeftIcon, SparklesIcon, MagnifyingGlassIcon } from '@heroicons/vue/24/solid';
 import debounce from 'lodash/debounce';
 import axios from 'axios';
+import AllergyAlert from '@/Components/AllergyAlert.vue';
+import DrugInteractionChecker from '@/Components/DrugInteractionChecker.vue';
 
 const props = defineProps({
-    admission: Object
+    admission: Object,
 });
 
 const form = useForm({
     drug_name: '',
-    service_id: null, // ID from inventory
+    service_id: null,
     dosage: '',
     frequency: 3,
     duration_days: 1,
@@ -21,7 +23,7 @@ const form = useForm({
 
 // Search Logic
 const searchResults = ref([]);
-const isSearching = ref(false);
+const isSearching   = ref(false);
 
 const performSearch = debounce(async (query) => {
     if (!query || query.length < 2) {
@@ -30,9 +32,8 @@ const performSearch = debounce(async (query) => {
     }
     isSearching.value = true;
     try {
-        // Calls the existing API route
         const response = await axios.get(route('api.services.search'), {
-            params: { q: query, category: 'Pharmacy' } // Filter by Pharmacy category
+            params: { q: query, category: 'Pharmacy' }
         });
         searchResults.value = response.data;
     } catch (error) {
@@ -44,11 +45,20 @@ const performSearch = debounce(async (query) => {
 
 // Select a drug from the dropdown
 const selectDrug = (drug) => {
-    form.drug_name = drug.name;
+    form.drug_name  = drug.name;
     form.service_id = drug.id;
-    form.dosage = drug.description || ''; // Pre-fill dosage if available in description
-    searchResults.value = []; // Hide dropdown
+    form.dosage     = drug.description || '';
+    searchResults.value = [];
 };
+
+// Existing MAR drug names for interaction checking
+const existingMedications = computed(() => {
+    const meds = props.admission?.medication_administrations ?? [];
+    return [...new Set(meds.map(m => m.drug_name).filter(Boolean))];
+});
+
+// Allergies from the patient record
+const patientAllergies = computed(() => props.admission?.patient?.allergies ?? []);
 
 const submit = () => {
     form.post(route('ipd.prescriptions.store', props.admission.id));
@@ -116,6 +126,18 @@ const submit = () => {
                                 </div>
                             </div>
                         </div>
+
+                        <!-- Allergy Alert -->
+                        <AllergyAlert
+                            :allergies="patientAllergies"
+                            :drug-name="form.drug_name"
+                        />
+
+                        <!-- Drug Interaction Checker -->
+                        <DrugInteractionChecker
+                            :new-drug="form.drug_name"
+                            :existing-drugs="existingMedications"
+                        />
 
                         <div class="grid grid-cols-2 gap-6">
                             <div>

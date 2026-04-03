@@ -2,37 +2,36 @@
 
 namespace App\Notifications;
 
-use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
-class AppNotification extends Notification implements ShouldQueue
+class AppNotification extends Notification
 {
-    use Queueable;
+    // NOTE: No ShouldQueue — fires synchronously straight to the database.
+    // This guarantees delivery without needing a queue worker running.
 
-    public $title;
-    public $message;
-    public $actionUrl;
-    public $type; // 'info', 'success', 'warning', 'error'
+    public string $title;
+    public string $message;
+    public ?string $actionUrl;
+    public string $type; // 'info', 'success', 'warning', 'error', 'danger'
 
     /**
      * Create a new notification instance.
      */
-    public function __construct($title, $message, $actionUrl = null, $type = 'info')
+    public function __construct(string $title, string $message, ?string $actionUrl = null, string $type = 'info')
     {
-        $this->title = $title;
-        $this->message = $message;
+        $this->title     = $title;
+        $this->message   = $message;
         $this->actionUrl = $actionUrl;
-        $this->type = $type;
+        $this->type      = $type;
     }
 
     /**
      * Get the notification's delivery channels.
+     * 100% system-based — database only, no third-party services.
      */
     public function via(object $notifiable): array
     {
-        return ['database']; // Can add 'mail' or 'broadcast' later
+        return ['database'];
     }
 
     /**
@@ -41,21 +40,21 @@ class AppNotification extends Notification implements ShouldQueue
     public function toArray(object $notifiable): array
     {
         return [
-            'title' => $this->title,
-            'message' => $this->message,
+            'title'      => $this->title,
+            'message'    => $this->message,
             'action_url' => $this->actionUrl,
-            'type' => $this->type,
-            'icon' => $this->getIconForType($this->type),
+            'type'       => $this->type,
+            'icon'       => $this->getIconForType($this->type),
         ];
     }
 
-    private function getIconForType($type)
+    private function getIconForType(string $type): string
     {
         return match ($type) {
-            'success' => 'CheckCircleIcon',
-            'warning' => 'ExclamationTriangleIcon',
-            'error' => 'XCircleIcon',
-            default => 'InformationCircleIcon',
+            'success'          => 'CheckCircleIcon',
+            'warning'          => 'ExclamationTriangleIcon',
+            'error', 'danger'  => 'XCircleIcon',
+            default            => 'InformationCircleIcon',
         };
     }
 }

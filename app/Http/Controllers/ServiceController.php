@@ -27,8 +27,8 @@ class ServiceController extends Controller
         // OPTIMIZATION: Select only necessary columns.
         // Include new columns (drug_info, image_path, diseases_treated) to populate the profile modals.
         $query = Service::query()
-            ->select('id', 'name', 'code', 'price', 'department', 'category', 'is_controlled_substance', 'drug_info', 'image_path', 'diseases_treated')
-            ->where('status', 'Active');
+            ->select('id', 'name', 'code', 'price', 'department', 'category', 'status', 'is_controlled_substance', 'drug_info', 'image_path', 'diseases_treated')
+            ->withSum('inventoryItems', 'quantity_in_stock');
 
         // 1. Search Term (Name, Code, or Disease Treated)
         if ($request->filled('q')) {

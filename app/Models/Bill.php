@@ -17,6 +17,7 @@ class Bill extends Model
         'appointment_id',
         'insurance_provider_id',
         'lab_partner_id',
+        'lab_order_id',
         'total_amount',
         'insurance_amount',
         'patient_co_pay',
@@ -63,6 +64,12 @@ class Bill extends Model
     public function labPartner()
     {
         return $this->belongsTo(LabPartner::class);
+    }
+
+    /** Direct link to LabOrder (Fix #6: replaces time-window hack) */
+    public function labOrder()
+    {
+        return $this->belongsTo(LabOrder::class);
     }
 
     public function items()

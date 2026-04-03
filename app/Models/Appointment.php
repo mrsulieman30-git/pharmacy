@@ -14,7 +14,7 @@ class Appointment extends Model
 
     protected $fillable = [
         'patient_id', 'clinician_id', 'clinic_id', 'appointment_time', 'duration_minutes',
-        'status', 'reason_for_visit', 'notes', 'created_by_user_id',
+        'status', 'reason_for_visit', 'notes', 'created_by_user_id', 'requested_by',
     ];
 
     protected $casts = [ 'appointment_time' => 'datetime' ];

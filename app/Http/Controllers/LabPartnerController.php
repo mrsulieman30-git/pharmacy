@@ -1,5 +1,4 @@
 <?php
-// File purpose: Manages external lab partner portal and API integrations | Agent role: data_privacy_agent | Date: 2026-02-20 | Changelog: // changes: added strict PHI redaction try-catch block to storeOrder to prevent patient data leakage into system logs on failure
 
 namespace App\Http\Controllers;
 
@@ -9,6 +8,7 @@ use App\Models\Bill;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Patient;
+use App\Models\Payment;
 use App\Models\Service;
 use App\Models\LabOrder;
 use App\Models\LabResult;
@@ -18,13 +18,16 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class LabPartnerController extends Controller
 {
-    // --- ADMIN SECTION ---
+    // =========================================================================
+    //  ADMIN SECTION
+    // =========================================================================
 
     /**
      * Display a listing of Lab Partners (Admin).
@@ -38,6 +41,7 @@ class LabPartnerController extends Controller
 
     /**
      * Store a new Lab Partner (Admin).
+     * Fix #2: Generates a random password instead of hardcoded 'lab123456'.
      */
     public function store(Request $request)
     {
@@ -47,16 +51,19 @@ class LabPartnerController extends Controller
             'phone' => 'required|string|max:20',
             'email' => 'required|email|unique:users,email',
             'discount_percentage' => 'required|numeric|min:0|max:100',
-            'credit_limit' => 'required|numeric',
-            'billing_cycle' => 'required|string',
+            'credit_limit' => 'required|numeric|min:0',
+            'billing_cycle' => 'required|string|in:Daily,Weekly,Monthly',
         ]);
 
-        DB::transaction(function () use ($validated) {
+        // Generate a secure random password instead of hardcoded default
+        $generatedPassword = Str::random(10);
+
+        DB::transaction(function () use ($validated, $generatedPassword) {
             // Create User Account for Portal Access
             $user = User::create([
                 'name' => $validated['name'],
                 'email' => $validated['email'],
-                'password' => Hash::make('lab123456'), // Default password
+                'password' => Hash::make($generatedPassword),
                 'role' => 'external_lab',
                 'speciality' => 'External Lab'
             ]);
@@ -74,7 +81,9 @@ class LabPartnerController extends Controller
             ]);
         });
 
-        return redirect()->route('lab-partners.index')->with('success', 'Lab Partner created with Portal Access.');
+        return redirect()->route('lab-partners.index')->with('success',
+            "Lab Partner created. Portal Password: {$generatedPassword} — Please share this securely."
+        );
     }
 
     /**
@@ -88,9 +97,19 @@ class LabPartnerController extends Controller
             ->take(20)
             ->get();
 
+        // Fetch payment history for this partner's bills
+        $recentPayments = Payment::whereHas('bill', function ($q) use ($labPartner) {
+                $q->where('lab_partner_id', $labPartner->id);
+            })
+            ->with('bill.patient')
+            ->latest()
+            ->take(20)
+            ->get();
+
         return Inertia::render('Admin/LabPartners/Show', [
             'partner' => $labPartner,
             'recentBills' => $recentBills,
+            'recentPayments' => $recentPayments,
             'stats' => [
                 'total_due' => $labPartner->current_due,
                 'is_over_limit' => $labPartner->current_due >= $labPartner->credit_limit
@@ -99,14 +118,75 @@ class LabPartnerController extends Controller
     }
 
     /**
+     * Fix #7: Edit form for a Lab Partner (Admin).
+     */
+    public function edit(LabPartner $labPartner): Response
+    {
+        return Inertia::render('Admin/LabPartners/Edit', [
+            'partner' => $labPartner->load('user'),
+        ]);
+    }
+
+    /**
+     * Fix #7: Update a Lab Partner (Admin).
+     */
+    public function update(Request $request, LabPartner $labPartner)
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'contact_person' => 'nullable|string|max:255',
+            'phone' => 'required|string|max:20',
+            'email' => 'required|email|unique:users,email,' . ($labPartner->user_id ?? 'NULL'),
+            'discount_percentage' => 'required|numeric|min:0|max:100',
+            'credit_limit' => 'required|numeric|min:0',
+            'billing_cycle' => 'required|string|in:Daily,Weekly,Monthly',
+            'is_active' => 'boolean',
+        ]);
+
+        DB::transaction(function () use ($validated, $labPartner) {
+            $labPartner->update($validated);
+
+            // Sync email to the linked user account
+            if ($labPartner->user) {
+                $labPartner->user->update([
+                    'name' => $validated['name'],
+                    'email' => $validated['email'],
+                ]);
+            }
+        });
+
+        return redirect()->route('lab-partners.show', $labPartner)
+            ->with('success', 'Lab Partner updated successfully.');
+    }
+
+    /**
+     * Fix #7: Deactivate/Reactivate a Lab Partner (Admin).
+     */
+    public function destroy(LabPartner $labPartner)
+    {
+        // Soft-deactivate instead of hard delete to preserve billing history
+        $labPartner->update(['is_active' => !$labPartner->is_active]);
+
+        $status = $labPartner->is_active ? 'reactivated' : 'deactivated';
+
+        return redirect()->route('lab-partners.index')
+            ->with('success', "Lab Partner {$status} successfully.");
+    }
+
+    /**
      * Record Bulk Payment for a Lab Partner (Admin).
+     * Fix #8: Creates Payment records for audit trail.
      */
     public function recordPayment(Request $request, LabPartner $labPartner)
     {
-        $validated = $request->validate(['amount' => 'required|numeric|min:1']);
+        $validated = $request->validate([
+            'amount' => 'required|numeric|min:1',
+            'method' => 'nullable|string|max:50',
+            'reference' => 'nullable|string|max:255',
+        ]);
         $amount = $validated['amount'];
 
-        DB::transaction(function () use ($labPartner, $amount) {
+        DB::transaction(function () use ($labPartner, $amount, $validated) {
             // Find all unpaid or partial bills for this partner, oldest first
             $bills = Bill::where('lab_partner_id', $labPartner->id)
                 ->whereIn('status', ['Unpaid', 'Partial'])
@@ -121,8 +201,18 @@ class LabPartnerController extends Controller
                 $due = $bill->balance_due;
                 $pay = min($due, $remainingPayment);
 
+                // Fix #8: Create auditable Payment record
+                Payment::create([
+                    'bill_id' => $bill->id,
+                    'amount' => $pay,
+                    'method' => $validated['method'] ?? 'Cash',
+                    'department' => 'Laboratory',
+                    'transaction_ref' => $validated['reference'] ?? 'PARTNER-' . now()->format('YmdHis'),
+                    'recorded_by' => auth()->id(),
+                ]);
+
                 $bill->paid_amount += $pay;
-                $bill->recalculateTotals(); // Updates status to Paid/Partial
+                $bill->recalculateTotals();
 
                 $remainingPayment -= $pay;
             }
@@ -131,45 +221,49 @@ class LabPartnerController extends Controller
         return redirect()->back()->with('success', 'Payment recorded and distributed across outstanding bills.');
     }
 
-    // --- PORTAL SECTION (External Access) ---
+    // =========================================================================
+    //  PORTAL SECTION (External Lab Access)
+    // =========================================================================
+
+    /**
+     * Get the authenticated partner or abort.
+     * Fix #11: Enforces is_active check.
+     */
+    private function resolvePartner(): LabPartner
+    {
+        $user = Auth::user();
+        if ($user->role !== 'external_lab') abort(403, 'Unauthorized');
+
+        return LabPartner::where('user_id', $user->id)
+            ->where('is_active', true)
+            ->firstOrFail();
+    }
 
     /**
      * Lab Partner Portal Dashboard.
+     * Fix #6: Uses direct bill->lab_order relationship instead of time-window hack.
      */
     public function portalDashboard(): Response
     {
-        $user = Auth::user();
-        if ($user->role !== 'external_lab') abort(403);
-
-        $partner = LabPartner::where('user_id', $user->id)->firstOrFail();
+        $partner = $this->resolvePartner();
 
         $bills = Bill::where('lab_partner_id', $partner->id)
             ->with([
                 'patient',
                 'items.service',
+                'labOrder', // Fix #6: Direct relationship
             ])
             ->latest()
             ->paginate(15);
 
-        // Determine if results are ready by checking the Patient's latest Lab Order
+        // Determine if results are ready via the direct relationship
         $bills->getCollection()->transform(function($bill) {
             $bill->is_ready = false;
 
-            // Find the Lab Order associated with this patient created around the same time
-            $labOrder = LabOrder::where('patient_id', $bill->patient_id)
-                ->whereBetween('created_at', [$bill->created_at->subMinutes(5), $bill->created_at->addMinutes(5)])
-                ->latest()
-                ->first();
-
-            if ($labOrder) {
-                // Check if results exist and are verified
-                $hasVerifiedResults = LabResult::where('lab_order_id', $labOrder->id)
+            if ($bill->labOrder) {
+                $bill->is_ready = LabResult::where('lab_order_id', $bill->labOrder->id)
                     ->whereNotNull('verified_at')
                     ->exists();
-
-                if ($hasVerifiedResults) {
-                    $bill->is_ready = true;
-                }
             }
 
             return $bill;
@@ -189,10 +283,7 @@ class LabPartnerController extends Controller
      */
     public function createOrder(): Response
     {
-        $user = Auth::user();
-        if ($user->role !== 'external_lab') abort(403);
-
-        $partner = LabPartner::where('user_id', $user->id)->firstOrFail();
+        $partner = $this->resolvePartner();
 
         // Block access if credit limit exceeded
         if ($partner->current_due >= $partner->credit_limit) {
@@ -203,68 +294,113 @@ class LabPartnerController extends Controller
 
         return Inertia::render('Lab/Partner/CreateOrder', [
             'partner' => $partner,
-            'services' => Service::where('department', 'Laboratory')->where('status', 'active')->get()
+            'services' => Service::where('department', 'Laboratory')
+                ->where('status', 'active')
+                ->get(['id', 'name', 'price']) // Only send needed fields
         ]);
     }
 
     /**
      * Store Order from Portal.
+     * Fix #3: Credit check inside transaction with lock.
+     * Fix #5: Improved patient matching.
+     * Fix #6: Direct Bill-LabOrder FK.
+     * Fix #9: UHID with lock.
+     * Fix #17: Re-fetch prices at submission time.
      */
     public function storeOrder(Request $request)
     {
         $user = Auth::user();
-        $partner = LabPartner::where('user_id', $user->id)->firstOrFail();
+
+        // Validate role first
+        if ($user->role !== 'external_lab') abort(403, 'Unauthorized');
 
         $validated = $request->validate([
-            'first_name' => 'required|string',
-            'last_name' => 'required|string',
+            'first_name' => 'required|string|max:100',
+            'last_name' => 'required|string|max:100',
             'gender' => 'required|in:Male,Female',
             'date_of_birth' => 'required|date',
-            'phone' => 'nullable|string',
+            'phone' => 'nullable|string|max:20',
             'service_ids' => 'required|array|min:1',
             'service_ids.*' => 'exists:services,id'
         ]);
 
-        // 1. Calculate Estimated Cost to check Limit
-        $services = Service::find($validated['service_ids']);
-        $totalBasePrice = $services->sum('price');
-        $discountAmount = $totalBasePrice * ($partner->discount_percentage / 100);
-        $estimatedTotal = $totalBasePrice - $discountAmount;
-
-        if (($partner->current_due + $estimatedTotal) > $partner->credit_limit) {
-            throw ValidationException::withMessages([
-                'service_ids' => "Order value ($estimatedTotal) exceeds remaining credit limit."
-            ]);
-        }
-
-        // SECURITY FIX (Task 002): Wrap in try-catch to redact PHI from error logs
+        // SECURITY FIX: Wrap in try-catch to redact PHI from error logs
         try {
-            DB::transaction(function () use ($validated, $partner, $services, $user) {
+            $result = DB::transaction(function () use ($validated, $user) {
 
-                // 2. Find or Create Patient
-                $patient = Patient::firstOrCreate(
-                    [
+                // Fix #3: Lock the partner row to prevent race conditions on credit limit
+                $partner = LabPartner::where('user_id', $user->id)
+                    ->where('is_active', true)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                // Fix #17: Re-fetch current prices from DB (not from client-side cache)
+                $services = Service::whereIn('id', $validated['service_ids'])
+                    ->where('department', 'Laboratory')
+                    ->where('status', 'active')
+                    ->get();
+
+                if ($services->count() !== count($validated['service_ids'])) {
+                    throw ValidationException::withMessages([
+                        'service_ids' => 'One or more selected tests are no longer available.'
+                    ]);
+                }
+
+                // Calculate cost with fresh prices
+                $totalBasePrice = $services->sum('price');
+                $discountAmount = $totalBasePrice * ($partner->discount_percentage / 100);
+                $estimatedTotal = $totalBasePrice - $discountAmount;
+
+                // Fix #3: Credit check INSIDE transaction with locked row
+                $currentDue = (float) Bill::where('lab_partner_id', $partner->id)
+                    ->whereIn('status', ['Unpaid', 'Partial'])
+                    ->selectRaw('COALESCE(SUM(total_amount - insurance_amount - discount_amount - paid_amount), 0) as due')
+                    ->value('due');
+
+                if (($currentDue + $estimatedTotal) > $partner->credit_limit) {
+                    throw ValidationException::withMessages([
+                        'service_ids' => "Order value (\${$estimatedTotal}) exceeds remaining credit limit."
+                    ]);
+                }
+
+                // Fix #5: Better patient matching — try phone first, then name+DOB
+                $patient = null;
+
+                if (!empty($validated['phone'])) {
+                    $patient = Patient::where('primary_phone', $validated['phone'])->first();
+                }
+
+                if (!$patient) {
+                    $patient = Patient::where('first_name', $validated['first_name'])
+                        ->where('last_name', $validated['last_name'])
+                        ->where('date_of_birth', $validated['date_of_birth'])
+                        ->first();
+                }
+
+                if (!$patient) {
+                    // Fix #9: UHID generation with lock to prevent duplicates
+                    $setting = Setting::where('key', 'last_uhid_numeric')->lockForUpdate()->first();
+                    $nextUhid = ($setting?->value ?? 0) + 1;
+
+                    $patient = Patient::create([
                         'first_name' => $validated['first_name'],
                         'last_name' => $validated['last_name'],
-                        'date_of_birth' => $validated['date_of_birth']
-                    ],
-                    [
+                        'date_of_birth' => $validated['date_of_birth'],
                         'gender' => $validated['gender'],
                         'primary_phone' => $validated['phone'] ?? $partner->phone,
                         'primary_phone_country_code' => '+252',
-                        'uhid' => 'EXT-' . strtoupper(uniqid()),
+                        'uhid' => 'P' . str_pad($nextUhid, 5, '0', STR_PAD_LEFT),
                         'created_by_user_id' => $user->id
-                    ]
-                );
+                    ]);
 
-                // If new patient, update UHID properly
-                if ($patient->wasRecentlyCreated) {
-                     $lastUhIdNumeric = Setting::where('key', 'last_uhid_numeric')->value('value') ?? 0;
-                     $patient->update(['uhid' => 'P' . str_pad($lastUhIdNumeric + 1, 5, '0', STR_PAD_LEFT)]);
-                     Setting::updateOrCreate(['key' => 'last_uhid_numeric'], ['value' => $lastUhIdNumeric + 1]);
+                    Setting::updateOrCreate(
+                        ['key' => 'last_uhid_numeric'],
+                        ['value' => $nextUhid]
+                    );
                 }
 
-                // 3. Create Order
+                // Create Order
                 $order = Order::create([
                     'patient_id' => $patient->id,
                     'lab_partner_id' => $partner->id,
@@ -272,22 +408,23 @@ class LabPartnerController extends Controller
                     'notes' => 'Referral from ' . $partner->name
                 ]);
 
-                // 4. Create Lab Accession
+                // Create Lab Accession
                 $labOrder = LabOrder::create([
                     'patient_id' => $patient->id,
                     'order_id' => $order->id,
                     'lab_ref' => LabOrder::generateLabRef()
                 ]);
 
-                // 5. Create Bill
+                // Create Bill with direct lab_order_id link (Fix #6)
                 $bill = Bill::create([
                     'patient_id' => $patient->id,
                     'lab_partner_id' => $partner->id,
+                    'lab_order_id' => $labOrder->id, // Fix #6: Direct FK
                     'status' => 'Unpaid',
                     'created_by_user_id' => $user->id
                 ]);
 
-                // 6. Add Services (Triggers Bill logic)
+                // Add Services
                 foreach ($services as $service) {
                     OrderItem::create([
                         'order_id' => $order->id,
@@ -299,14 +436,17 @@ class LabPartnerController extends Controller
 
                     $bill->addService($service, 1);
                 }
+
+                return $partner;
             });
 
             return redirect()->route('lab-partner.portal')->with('success', 'Referral Order submitted successfully.');
 
+        } catch (ValidationException $e) {
+            throw $e; // Re-throw validation exceptions as-is
         } catch (\Exception $e) {
-            // REDACT PHI: We purposely exclude $validated['first_name'], ['last_name'], ['date_of_birth'], and ['phone']
+            // REDACT PHI: Exclude patient data from logs
             $safeLogData = [
-                'lab_partner_id' => $partner->id,
                 'user_id' => $user->id,
                 'requested_service_count' => count($validated['service_ids'] ?? []),
                 'error_message' => $e->getMessage(),

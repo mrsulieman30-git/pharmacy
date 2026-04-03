@@ -44,6 +44,7 @@ const props = defineProps({
 const showBookModal = ref(false);
 const showDayModal = ref(false);
 const showDetailModal = ref(false);
+const isEditing = ref(false);
 const selectedPatient = ref(null);
 const selectedDay = ref(null);
 const selectedAppointment = ref(null);
@@ -149,6 +150,7 @@ const closeDayModal = () => {
 
 // --- Booking Logic ---
 const openBookModal = (day = null) => {
+    isEditing.value = false;
     bookingForm.reset();
     selectedPatient.value = null;
 
@@ -197,10 +199,42 @@ const onPatientSelected = (patient) => {
     bookingForm.patient_id = patient.id;
 };
 
+const openEditModal = () => {
+    const apt = selectedAppointment.value;
+    if (!apt) return;
+    
+    isEditing.value = true;
+    
+    const targetDate = new Date(apt.appointment_time);
+    const year = targetDate.getFullYear();
+    const month = String(targetDate.getMonth() + 1).padStart(2, '0');
+    const d = String(targetDate.getDate()).padStart(2, '0');
+    const hours = String(targetDate.getHours()).padStart(2, '0');
+    const minutes = String(targetDate.getMinutes()).padStart(2, '0');
+
+    bookingForm.patient_id = apt.patient_id;
+    bookingForm.clinician_id = apt.clinician_id || '';
+    bookingForm.clinic_id = apt.clinic_id || '';
+    bookingForm.appointment_time = `${year}-${month}-${d}T${hours}:${minutes}`;
+    bookingForm.duration_minutes = apt.duration_minutes || 15;
+    bookingForm.reason_for_visit = apt.reason_for_visit || '';
+    
+    selectedPatient.value = apt.patient;
+
+    showDetailModal.value = false;
+    showBookModal.value = true;
+};
+
 const submitBooking = () => {
-    bookingForm.post(route('appointments.store'), {
-        onSuccess: () => closeBookModal(),
-    });
+    if (isEditing.value) {
+        bookingForm.put(route('appointments.update', selectedAppointment.value.id), {
+            onSuccess: () => closeBookModal(),
+        });
+    } else {
+        bookingForm.post(route('appointments.store'), {
+            onSuccess: () => closeBookModal(),
+        });
+    }
 };
 
 // --- Helpers ---
@@ -230,7 +264,13 @@ const isToday = (day) => {
 
     <AuthenticatedLayout>
         <template #header>
-            <h2 class="font-semibold text-xl text-gray-800 leading-tight">Appointment Scheduling</h2>
+            <div class="flex justify-between items-center">
+                <h2 class="font-semibold text-xl text-gray-800 leading-tight">Appointment Scheduling</h2>
+                <a :href="route('queue.display', 'clinic')" target="_blank" class="flex items-center gap-2 px-3 py-2 text-sm font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition shadow-sm">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 20.25h12m-7.5-3v3m3-3v3m-10.125-3h17.25c.621 0 1.125-.504 1.125-1.125V4.125c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v12c0 .621.504 1.125 1.125 1.125Z" /></svg>
+                    📺 Queue Display
+                </a>
+            </div>
         </template>
 
         <div class="py-6">
@@ -244,6 +284,8 @@ const isToday = (day) => {
                                 <MagnifyingGlassIcon class="h-5 w-5 text-gray-400" />
                             </div>
                             <input
+                                id="appointment-search"
+                                name="appointment-search"
                                 v-model="search"
                                 type="text"
                                 class="block w-full pl-10 border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-sm"
@@ -256,7 +298,7 @@ const isToday = (day) => {
                             <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                                 <BuildingOfficeIcon class="h-5 w-5 text-gray-400" />
                             </div>
-                            <select v-model="selectedClinicId" class="block w-full pl-10 border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-sm">
+                            <select id="clinic-filter" name="clinic-filter" v-model="selectedClinicId" class="block w-full pl-10 border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-sm">
                                 <option value="">All Clinics</option>
                                 <option v-for="clinic in clinics" :key="clinic.id" :value="clinic.id">{{ clinic.name }}</option>
                             </select>
@@ -321,10 +363,10 @@ const isToday = (day) => {
                         </div>
                         <div class="flex items-center space-x-2 mt-2 sm:mt-0">
                             <button @click="goToDate(new Date().getMonth() + 1, new Date().getFullYear())" class="px-3 py-1 text-blue-600 hover:bg-blue-50 rounded-md text-sm font-medium transition">Today</button>
-                            <select v-model="jumpMonth" @change="goToDate(jumpMonth, jumpYear)" class="text-sm border-gray-300 rounded-md py-1 focus:ring-blue-500 focus:border-blue-500">
+                            <select id="jump-month" name="jump-month" v-model="jumpMonth" @change="goToDate(jumpMonth, jumpYear)" class="text-sm border-gray-300 rounded-md py-1 focus:ring-blue-500 focus:border-blue-500">
                                 <option v-for="m in 12" :key="m" :value="m">{{ new Date(0, m-1).toLocaleString('default', { month: 'short' }) }}</option>
                             </select>
-                            <input v-model="jumpYear" @change="goToDate(jumpMonth, jumpYear)" type="number" class="text-sm border-gray-300 rounded-md py-1 w-20 focus:ring-blue-500 focus:border-blue-500" placeholder="Year" />
+                            <input id="jump-year" name="jump-year" v-model="jumpYear" @change="goToDate(jumpMonth, jumpYear)" type="number" class="text-sm border-gray-300 rounded-md py-1 w-20 focus:ring-blue-500 focus:border-blue-500" placeholder="Year" />
                         </div>
                     </div>
 
@@ -438,14 +480,14 @@ const isToday = (day) => {
         <Modal :show="showBookModal" @close="closeBookModal">
             <div class="p-6">
                 <div class="flex justify-between items-center mb-6">
-                    <h2 class="text-lg font-bold text-gray-900">Book Appointment</h2>
+                    <h2 class="text-lg font-bold text-gray-900">{{ isEditing ? 'Edit Appointment / Reschedule' : 'Book Appointment' }}</h2>
                     <button @click="closeBookModal" class="text-gray-400 hover:text-gray-600"><XMarkIcon class="w-5 h-5"/></button>
                 </div>
 
                 <form @submit.prevent="submitBooking" class="space-y-5">
                     <div>
                         <InputLabel value="Patient" class="mb-1" />
-                        <SearchPatient @selected="onPatientSelected" />
+                        <SearchPatient v-if="!isEditing" @selected="onPatientSelected" />
 
                         <div v-if="selectedPatient" class="mt-2 p-3 bg-green-50 border border-green-200 rounded-lg flex items-center">
                             <div class="flex-shrink-0 h-8 w-8 mr-3 bg-green-200 rounded-full flex items-center justify-center text-green-700 font-bold">
@@ -495,7 +537,7 @@ const isToday = (day) => {
                     <div class="flex justify-end pt-2">
                         <SecondaryButton @click="closeBookModal" class="mr-3">Cancel</SecondaryButton>
                         <PrimaryButton :class="{ 'opacity-50': bookingForm.processing }" :disabled="bookingForm.processing || !bookingForm.patient_id">
-                            Confirm Booking
+                            {{ isEditing ? 'Save Changes' : 'Confirm Booking' }}
                         </PrimaryButton>
                     </div>
                 </form>
@@ -506,6 +548,7 @@ const isToday = (day) => {
             :show="showDetailModal"
             :appointment="selectedAppointment"
             @close="closeDetailModal"
+            @edit="openEditModal"
         />
 
     </AuthenticatedLayout>

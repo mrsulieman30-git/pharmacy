@@ -10,6 +10,7 @@ use App\Models\Service;
 use App\Models\User;
 use App\Models\Clinic;
 use App\Notifications\AppNotification;
+use App\Services\NotificationService;
 use App\Traits\BelongsToClinic; // Use the trait
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -38,24 +39,20 @@ class AppointmentController extends Controller
             ->whereMonth('appointment_time', $month)
             ->orderBy('appointment_time');
 
-        // --- NEW: CLINIC FILTERING ---
-        // 1. Filter by User's Assigned Clinics (Security Scope)
-        // If user is Admin/Receptionist with access to multiple, they see all allowed.
-        // If user is Doctor, they likely see their own (via clinician_id) OR their clinic's.
-        $this->scopeForUserClinics($query);
-
-        // 2. Specific Clinic Filter from Dropdown (UI Filter)
-        if ($clinicId) {
-            $query->where('clinic_id', $clinicId);
-        }
-
-        // SECURITY: If Doctor, force only show their own appointments (Standard Practice)
-        // Unless we want doctors to see all appointments in their clinic?
-        // Prompt says: "each user can see and manage his registered clinic patients only"
-        // Doctors seeing their own schedule is safer. Clinic Managers see all.
-        // Let's stick to: Doctors see appointments where they are the clinician.
-        if ($user->role === 'doctor' || $user->role === 'clinician') {
+        // --- CLINIC FILTERING ---
+        // For Doctors: They see ONLY their own appointments (via clinician_id).
+        //   -> skipClinic scope since many appointments may have NULL or mismatched clinic_id.
+        // For Admin/Reception: They see appointments scoped to their assigned clinics.
+        if (in_array(strtolower($user->role), ['doctor', 'clinician'])) {
             $query->where('clinician_id', $user->id);
+        } else {
+            // Scope by user's assigned clinics (for admins/receptionists)
+            $this->scopeForUserClinics($query);
+
+            // Specific Clinic Filter from Dropdown (UI Filter)
+            if ($clinicId) {
+                $query->where('clinic_id', $clinicId);
+            }
         }
 
         $appointments = $query->get();
@@ -71,10 +68,10 @@ class AppointmentController extends Controller
                       ->orWhere('primary_phone', 'like', "%{$search}%");
                 });
 
-            $this->scopeForUserClinics($searchQuery); // Apply clinic scope
-
-            if ($user->role === 'doctor' || $user->role === 'clinician') {
+            if (in_array(strtolower($user->role), ['doctor', 'clinician'])) {
                 $searchQuery->where('clinician_id', $user->id);
+            } else {
+                $this->scopeForUserClinics($searchQuery);
             }
 
             $searchResults = $searchQuery->orderBy('appointment_time', 'desc')
@@ -92,7 +89,7 @@ class AppointmentController extends Controller
              });
         }
         // If Doctor, only show self
-        if ($user->role === 'doctor' || $user->role === 'clinician') {
+        if (in_array(strtolower($user->role), ['doctor', 'clinician'])) {
             $cliniciansQuery->where('id', $user->id);
         }
         $clinicians = $cliniciansQuery->orderBy('name')->get(['id', 'name', 'speciality']);
@@ -100,9 +97,9 @@ class AppointmentController extends Controller
         // Available Clinics for Dropdown (If user has multiple)
         $userClinics = [];
         if ($user->role === 'Admin' || $user->role === 'Super Admin') {
-            $userClinics = Clinic::all(['id', 'name']);
+            $userClinics = Clinic::active()->get(['id', 'name']);
         } else {
-            $userClinics = $user->clinics()->get(['clinics.id', 'name']);
+            $userClinics = $user->clinics()->active()->get(['clinics.id', 'name']);
         }
 
         return Inertia::render('Appointments/Index', [
@@ -213,6 +210,49 @@ class AppointmentController extends Controller
         return redirect()->back()->with('success', "Appointment confirmed.");
     }
 
+    public function update(Request $request, Appointment $appointment)
+    {
+        $validatedData = $request->validate([
+            'clinician_id' => 'required|exists:users,id',
+            'clinic_id' => 'nullable|exists:clinics,id',
+            'appointment_time' => 'required|date',
+            'reason_for_visit' => 'nullable|string|max:1000',
+            'duration_minutes' => 'nullable|integer|min:5|max:120'
+        ]);
+
+        try {
+            $appointmentTime = Carbon::createFromFormat('Y-m-d\TH:i', $validatedData['appointment_time'], config('app.timezone'));
+        } catch (\Throwable $e) {
+            $appointmentTime = Carbon::parse($validatedData['appointment_time'], config('app.timezone'));
+        }
+
+        $duration = $validatedData['duration_minutes'] ?? 15;
+        $endTime = $appointmentTime->copy()->addMinutes($duration);
+
+        $conflict = Appointment::where('clinician_id', $validatedData['clinician_id'])
+            ->where('id', '!=', $appointment->id) // Exclude current appointment
+            ->where('status', '!=', 'Cancelled')
+            ->where(function ($q) use ($appointmentTime, $endTime) {
+                $q->whereBetween('appointment_time', [$appointmentTime, $endTime])
+                  ->orWhereRaw('DATE_ADD(appointment_time, INTERVAL duration_minutes MINUTE) > ? AND appointment_time < ?', [$appointmentTime, $endTime]);
+            })
+            ->exists();
+
+        if ($conflict) {
+            throw ValidationException::withMessages(['appointment_time' => 'The selected clinician is already booked during this time slot.']);
+        }
+
+        $appointment->update([
+            'clinician_id' => $validatedData['clinician_id'],
+            'clinic_id' => $validatedData['clinic_id'] ?? null,
+            'appointment_time' => $appointmentTime,
+            'duration_minutes' => $duration,
+            'reason_for_visit' => $validatedData['reason_for_visit'] ?? null,
+        ]);
+
+        return redirect()->back()->with('success', "Appointment updated successfully.");
+    }
+
     public function updateStatus(Request $request, Appointment $appointment)
     {
         // Security Check for Doctors
@@ -258,16 +298,48 @@ class AppointmentController extends Controller
             throw ValidationException::withMessages(['appointment_time' => 'This time slot is not available.']);
         }
 
-        $patient = Patient::where('email', Auth::user()->email)->firstOrFail();
+        $user = Auth::user();
+        $patient = $user->linked_patient_id ? Patient::find($user->linked_patient_id) : Patient::where('email', $user->email)->firstOrFail();
 
         Appointment::create([
-            'patient_id' => $patient->id,
-            'clinician_id' => $validatedData['clinician_id'],
+            'patient_id'       => $patient->id,
+            'clinician_id'     => $validatedData['clinician_id'],
             'appointment_time' => $appointmentTime,
             'reason_for_visit' => $validatedData['reason_for_visit'],
-            'status' => 'Requested',
+            'status'           => 'Requested',
             'created_by_user_id' => Auth::id(),
         ]);
+
+        // Automated Reception Message
+        $receptionist = User::where('role', 'like', '%reception%')->first() ?? User::where('role', 'Admin')->first();
+        if ($receptionist) {
+            $conversation = \App\Models\Conversation::firstOrCreate([
+                'patient_id'   => $patient->id,
+                'clinician_id' => $receptionist->id,
+            ]);
+
+            $conversation->messages()->create([
+                'sender_id' => $receptionist->id,
+                'body'      => "Hello {$patient->first_name}, your appointment request for " . ($validatedData['reason_for_visit'] ?? 'consultation') . " on " . $appointmentTime->format('M d, Y H:i') . " has been received. Our team will review it and notify you shortly.",
+            ]);
+        }
+
+        // ── NOTIFICATION: Inform reception & admin that a patient has submitted a booking request ──
+        try {
+            $doctor      = User::find($validatedData['clinician_id']);
+            $doctorName  = $doctor ? $doctor->name : 'the selected doctor';
+            $patientName = $patient->first_name . ' ' . $patient->last_name;
+
+            NotificationService::notifyRole(
+                ['Reception', 'Receptionist', 'reception', 'Admin'],
+                '📅 New Appointment Request',
+                "{$patientName} has requested an appointment with {$doctorName} on " . $appointmentTime->format('d M Y, H:i') . '.',
+                route('appointment-requests.index'),
+                'info'
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Appointment request notification failed: ' . $e->getMessage());
+        }
 
         return redirect()->route('portal.appointments')->with('success', 'Appointment requested successfully.');
     }

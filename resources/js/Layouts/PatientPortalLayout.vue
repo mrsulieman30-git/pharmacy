@@ -13,13 +13,19 @@ import {
     XMarkIcon,
     CheckCircleIcon,
     ExclamationTriangleIcon,
-    BellIcon
+    BellIcon,
+    BeakerIcon,
+    ClipboardDocumentListIcon
 } from '@heroicons/vue/24/outline';
+import AiAssistantWidget from '@/Components/AiAssistantWidget.vue';
+import GlobalTemplateManager from '@/Components/GlobalTemplateManager.vue';
 
 // State
 const isMobileMenuOpen = ref(false);
 const page = usePage();
 const user = computed(() => page.props.auth.user);
+const locale = computed(() => page.props.locale);
+const isRtl = computed(() => locale.value === 'ar');
 
 // Flash Messages State
 const showFlash = ref(false);
@@ -55,6 +61,8 @@ watch(
 const navItems = [
     { name: 'Dashboard', route: 'portal.dashboard', icon: HomeIcon },
     { name: 'My Appointments', route: 'portal.appointments', icon: CalendarDaysIcon },
+    { name: 'My Lab Results', route: 'portal.lab-results', icon: BeakerIcon },
+    { name: 'My Prescriptions', route: 'portal.prescriptions', icon: ClipboardDocumentListIcon },
     { name: 'My Bills', route: 'portal.bills', icon: BanknotesIcon },
     { name: 'Messages', route: 'portal.messages.index', icon: ChatBubbleLeftRightIcon },
 ];
@@ -67,7 +75,7 @@ const logout = () => {
 </script>
 
 <template>
-    <div class="flex h-screen bg-[#F5F7FA] font-sans text-slate-800 overflow-hidden">
+    <div class="flex h-screen bg-[#F5F7FA] font-sans text-slate-800 overflow-hidden" :dir="isRtl ? 'rtl' : 'ltr'">
 
         <!-- BACKGROUND ACCENTS -->
         <div class="fixed top-0 left-0 w-full h-full overflow-hidden -z-10 pointer-events-none">
@@ -76,7 +84,7 @@ const logout = () => {
         </div>
 
         <!-- SIDEBAR (Desktop) -->
-        <aside class="hidden md:flex w-72 flex-col z-30 m-4 mb-4 rounded-3xl bg-white/80 backdrop-blur-xl border border-white/50 shadow-[8px_0_24px_rgba(149,157,165,0.1)] transition-all duration-500">
+        <aside class="flex w-72 flex-col z-30 m-4 mb-4 rounded-3xl bg-white/80 backdrop-blur-xl border border-white/50 shadow-[8px_0_24px_rgba(149,157,165,0.1)] transition-all duration-500 max-md:!hidden">
 
             <!-- Logo -->
             <div class="h-24 flex items-center justify-center border-b border-slate-100/50 relative">
@@ -107,7 +115,7 @@ const logout = () => {
                         class="mr-3 h-6 w-6 transition-transform duration-300 group-hover:scale-110"
                         :class="isActive(item.route) ? 'text-blue-600' : 'text-slate-400 group-hover:text-slate-600'"
                     />
-                    <span class="font-bold text-sm tracking-wide">{{ item.name }}</span>
+                    <span class="font-bold text-sm tracking-wide">{{ $t(item.name) }}</span>
                 </Link>
 
                 <!-- CTA Button -->
@@ -115,8 +123,8 @@ const logout = () => {
                     <!-- FIX: Corrected route name -->
                     <Link :href="route('portal.appointments.create')"
                         class="flex items-center justify-center w-full py-3.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-2xl shadow-lg shadow-blue-200 hover:shadow-xl hover:-translate-y-0.5 transition-all duration-300 group">
-                        <PlusIcon class="h-5 w-5 mr-2 group-hover:rotate-90 transition-transform duration-300"/>
-                        <span class="font-bold text-sm">New Appointment</span>
+                        <PlusCircleIcon class="h-5 w-5 mr-2 group-hover:rotate-90 transition-transform duration-300"/>
+                        <span class="font-bold text-sm">{{ $t('Book Appointment') }}</span>
                     </Link>
                 </div>
             </nav>
@@ -125,10 +133,10 @@ const logout = () => {
             <div class="p-4 border-t border-slate-100/50">
                 <div class="flex items-center gap-3 p-3 rounded-2xl bg-gradient-to-br from-slate-50 to-white border border-slate-100 shadow-sm">
                     <div class="h-10 w-10 rounded-full bg-slate-200 flex items-center justify-center text-slate-500 font-bold text-lg border-2 border-white shadow-sm">
-                        {{ user.name.charAt(0) }}
+                        {{ user?.name?.charAt(0) || 'P' }}
                     </div>
                     <div class="flex-1 min-w-0">
-                        <p class="text-sm font-bold text-slate-800 truncate">{{ user.name }}</p>
+                        <p class="text-sm font-bold text-slate-800 truncate">{{ user?.name || 'Patient' }}</p>
                         <p class="text-xs text-slate-400 truncate">Patient</p>
                     </div>
                     <button @click="logout" class="p-2 text-slate-400 hover:text-red-500 transition-colors rounded-full hover:bg-red-50" title="Logout">
@@ -166,12 +174,12 @@ const logout = () => {
                         class="flex items-center px-4 py-3 rounded-xl"
                         :class="isActive(item.route) ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-600 font-medium hover:bg-slate-50'">
                         <component :is="item.icon" class="mr-3 h-6 w-6"/>
-                        {{ item.name }}
+                        {{ $t(item.name) }}
                     </Link>
                     <!-- FIX: Corrected route name -->
                     <Link :href="route('portal.appointments.create')" @click="isMobileMenuOpen = false"
                         class="flex items-center justify-center w-full py-3 mt-4 bg-blue-600 text-white rounded-xl font-bold shadow-md">
-                        Book Appointment
+                        {{ $t('Book Appointment') }}
                     </Link>
                     <button @click="logout" class="flex items-center w-full px-4 py-3 mt-4 text-red-600 font-bold rounded-xl hover:bg-red-50">
                         <ArrowRightOnRectangleIcon class="mr-3 h-6 w-6"/> Logout
@@ -191,7 +199,20 @@ const logout = () => {
                         <slot name="header" />
                     </h2>
                 </div>
-                <div class="flex items-center gap-4">
+                <div class="flex items-center gap-6">
+                    <div class="flex items-center bg-white rounded-2xl shadow-sm border border-slate-100 p-1">
+                        <Link :href="route('language.switch', 'en')" 
+                            class="px-3 py-1.5 rounded-xl text-xs font-black transition-all"
+                            :class="locale === 'en' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:text-slate-600'">
+                            EN
+                        </Link>
+                        <Link :href="route('language.switch', 'ar')" 
+                            class="px-3 py-1.5 rounded-xl text-xs font-black transition-all"
+                            :class="locale === 'ar' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:text-slate-600'">
+                            AR
+                        </Link>
+                    </div>
+
                     <button class="p-2.5 bg-white rounded-full shadow-sm text-slate-400 hover:text-indigo-600 hover:shadow-md transition-all relative">
                         <BellIcon class="h-6 w-6"/>
                         <span class="absolute top-2 right-2.5 h-2 w-2 bg-red-500 rounded-full border border-white"></span>
@@ -248,6 +269,10 @@ const logout = () => {
                         <slot />
                     </div>
                 </Transition>
+
+                <!-- Floating AI Widget -->
+                <AiAssistantWidget />
+                <GlobalTemplateManager />
 
             </div>
         </main>

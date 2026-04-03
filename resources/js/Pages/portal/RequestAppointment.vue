@@ -18,7 +18,7 @@ const form = useForm({
 });
 
 const submit = () => {
-  form.post(route('portal.appointments.request.store'));
+  form.post(route('portal.appointments.store'));
 };
 
 // --- Date chooser & modal for viewing names on a selected date ---
@@ -226,7 +226,6 @@ watch(() => props.clinicians, (val) => {
               </div>
               <div class="flex items-center gap-2">
                 <button @click.prevent="chooseExistingAppointment(appt)" class="px-3 py-1 bg-blue-600 text-white rounded text-sm">Select</button>
-                <a :href="route('appointments.show', appt.id)" v-if="appt.id" class="px-3 py-1 bg-gray-100 rounded text-sm">View</a>
               </div>
             </li>
           </ul>

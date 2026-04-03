@@ -13,7 +13,7 @@ const props = defineProps({
     provider: Object,
     claims: Object,
     filters: Object,
-    total_due: Number
+    total_due: [Number, String]
 });
 
 const search = ref(props.filters.search || '');

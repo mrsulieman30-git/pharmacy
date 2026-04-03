@@ -17,6 +17,9 @@ Route::prefix('v1')->group(function () {
     Route::post('/hl7/ingest', Hl7IngestController::class);
     Route::post('/hl7/adt', Hl7AdtController::class);
 
+    // Lab Device Integration
+    Route::post('/lab-integration/results', [\App\Http\Controllers\LabIntegrationController::class, 'results'])->name('api.lab-integration.results');
+
     // FHIR Read Endpoints (require Sanctum auth)
     Route::middleware('auth:sanctum')->group(function() {
         Route::get('/fhir/Patient/{patient}', [FhirPatientController::class, 'show'])->name('fhir.patient.show');

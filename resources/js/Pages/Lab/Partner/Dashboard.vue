@@ -1,5 +1,5 @@
 <script setup>
-import { Head, Link } from '@inertiajs/vue3';
+import { Head, Link, router } from '@inertiajs/vue3';
 import { ref } from 'vue';
 import {
     BeakerIcon, BanknotesIcon, ExclamationTriangleIcon,
@@ -17,8 +17,18 @@ const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currenc
 const formatDate = (val) => new Date(val).toLocaleDateString();
 
 const printReport = (patientId) => {
-    // Use standard lab review print route
     window.open(route('lab.review', patientId), '_blank');
+};
+
+// Fix #15: Use Inertia router for logout
+const logout = () => {
+    router.post('/logout');
+};
+
+// Fix #10: Safe percentage calculation
+const creditUsedPercent = () => {
+    if (!props.partner.credit_limit || props.partner.credit_limit <= 0) return 0;
+    return ((props.partner.current_due / props.partner.credit_limit) * 100).toFixed(1);
 };
 </script>
 
@@ -40,12 +50,10 @@ const printReport = (patientId) => {
                     <PlusIcon class="w-4 h-4 mr-2"/> New Request
                 </Link>
                 <div class="h-6 w-px bg-gray-200"></div>
-                <a href="/logout" class="text-sm text-red-600 hover:text-red-800 flex items-center font-bold" onclick="event.preventDefault(); document.getElementById('logout-form').submit();">
+                <!-- Fix #15: Proper Inertia logout -->
+                <button @click="logout" class="text-sm text-red-600 hover:text-red-800 flex items-center font-bold">
                     <ArrowRightOnRectangleIcon class="w-5 h-5 mr-1"/> Logout
-                </a>
-                <form id="logout-form" action="/logout" method="POST" style="display: none;">
-                    <input type="hidden" name="_token" :value="$page.props.csrf_token">
-                </form>
+                </button>
             </div>
         </div>
 
@@ -66,8 +74,9 @@ const printReport = (patientId) => {
                 <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 relative overflow-hidden">
                     <div class="text-xs text-gray-500 uppercase font-bold tracking-wider">Credit Limit</div>
                     <div class="text-3xl font-black text-gray-400 mt-1">{{ formatCurrency(partner.credit_limit) }}</div>
+                    <!-- Fix #10: Safe division -->
                     <div class="text-xs mt-2 font-bold" :class="partner.current_due > partner.credit_limit ? 'text-red-600' : 'text-green-600'">
-                        {{ ((partner.current_due / partner.credit_limit) * 100).toFixed(1) }}% Used
+                        {{ creditUsedPercent() }}% Used
                     </div>
                 </div>
                 <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 relative overflow-hidden">
@@ -96,12 +105,12 @@ const printReport = (patientId) => {
                         <tr v-for="bill in bills.data" :key="bill.id" class="hover:bg-gray-50 transition">
                             <td class="px-6 py-4 text-gray-500">{{ formatDate(bill.created_at) }}</td>
                             <td class="px-6 py-4">
-                                <div class="font-bold text-gray-900">{{ bill.patient.first_name }} {{ bill.patient.last_name }}</div>
-                                <div class="text-xs text-gray-400 font-mono">{{ bill.patient.uhid }}</div>
+                                <div class="font-bold text-gray-900">{{ bill.patient?.first_name }} {{ bill.patient?.last_name }}</div>
+                                <div class="text-xs text-gray-400 font-mono">{{ bill.patient?.uhid }}</div>
                             </td>
                             <td class="px-6 py-4">
                                 <div v-for="item in bill.items" :key="item.id" class="text-xs text-gray-600 mb-1">
-                                    • {{ item.service.name }}
+                                    • {{ item.service?.name }}
                                 </div>
                             </td>
                             <td class="px-6 py-4 text-right font-mono font-medium text-gray-700">{{ formatCurrency(bill.balance_due) }}</td>
@@ -127,7 +136,7 @@ const printReport = (patientId) => {
                     </tbody>
                 </table>
 
-                 <!-- Pagination (Simplified) -->
+                 <!-- Pagination -->
                  <div class="p-4 border-t border-gray-100 flex justify-center" v-if="bills.links.length > 3">
                     <div class="flex gap-1">
                          <Link v-for="(link, i) in bills.links" :key="i" :href="link.url" v-html="link.label"

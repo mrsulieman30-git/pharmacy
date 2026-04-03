@@ -429,6 +429,10 @@ const deleteItem = (id) => {
                      </div>
                 </div>
                 <div class="flex items-center justify-end gap-2">
+                    <a :href="route('queue.display', 'pharmacy')" target="_blank" class="flex items-center gap-1.5 px-3 py-2 text-sm font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 transition shadow-sm">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 20.25h12m-7.5-3v3m3-3v3m-10.125-3h17.25c.621 0 1.125-.504 1.125-1.125V4.125c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v12c0 .621.504 1.125 1.125 1.125Z" /></svg>
+                        📺 Queue
+                    </a>
                     <button @click="showOTCModal = true" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-bold shadow flex items-center transition">
                         <ShoppingBagIcon class="w-4 h-4 mr-2"/> {{ $t ? $t('POS Sale') : 'POS Sale' }}
                     </button>

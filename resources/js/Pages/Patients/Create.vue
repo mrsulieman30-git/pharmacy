@@ -197,8 +197,39 @@ function clearPhotoPreview() {
     photoPreviewUrl.value = null;
 }
 
+import { router } from '@inertiajs/vue3';
+
 const submit = () => {
-    form.post(route('patients.store'), {
+    const formData = new FormData();
+    formData.append('full_name', form.full_name);
+    formData.append('date_of_birth', form.date_of_birth);
+    formData.append('gender', form.gender);
+    if (form.blood_group) formData.append('blood_group', form.blood_group);
+    formData.append('primary_phone_country_code', form.primary_phone_country_code);
+    formData.append('primary_phone', form.primary_phone);
+    if (form.email) formData.append('email', form.email);
+
+    // Append nested address properly
+    form.addresses.forEach((addr, i) => {
+        formData.append(`addresses[${i}][type]`, addr.type || 'Home');
+        formData.append(`addresses[${i}][street]`, addr.street || '');
+        formData.append(`addresses[${i}][city]`, addr.city || '');
+        formData.append(`addresses[${i}][state]`, addr.state || '');
+        formData.append(`addresses[${i}][country]`, addr.country || '');
+        formData.append(`addresses[${i}][country_iso]`, addr.country_iso || '');
+    });
+
+    if (form.insurance_provider_id) formData.append('insurance_provider_id', form.insurance_provider_id);
+    if (form.policy_number) formData.append('policy_number', form.policy_number);
+    if (form.start_date) formData.append('start_date', form.start_date);
+    if (form.end_date) formData.append('end_date', form.end_date);
+
+    if (form.photo) {
+        formData.append('photo', form.photo);
+    }
+
+    router.post(route('patients.store'), formData, {
+        forceFormData: true,
         onSuccess: () => {
             form.reset();
             clearPhotoPreview();
@@ -229,6 +260,17 @@ const submit = () => {
                     <Link :href="route('patients.index')" class="bg-white/20 hover:bg-white/30 backdrop-blur-md text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center transition">
                         <ArrowLeftIcon class="w-4 h-4 mr-2"/> Back to List
                     </Link>
+                </div>
+
+                <!-- Global Validation Error Alert -->
+                <div v-if="Object.keys(form.errors).length > 0" class="mx-8 mt-6 bg-red-50 border border-red-200 rounded-xl p-4 flex items-start gap-4 shadow-sm">
+                    <ExclamationTriangleIcon class="w-6 h-6 text-red-500 flex-shrink-0 mt-0.5" />
+                    <div>
+                        <h4 class="text-sm font-bold text-red-800">Please correct the following errors:</h4>
+                        <ul class="text-xs text-red-600 mt-2 space-y-1 list-disc list-inside">
+                            <li v-for="(error, field) in form.errors" :key="field">{{ error }}</li>
+                        </ul>
+                    </div>
                 </div>
 
                 <div class="p-8 space-y-8">

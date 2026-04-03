@@ -138,7 +138,8 @@ class PharmacyController extends Controller
             'split_payments.*.method' => 'required_with:split_payments|string',
             'split_payments.*.amount' => 'required_with:split_payments|numeric',
             'cart' => 'required|array|min:1',
-            'cart.*.service_id' => 'required|exists:services,id',
+            'cart.*.inventory_item_id' => 'required|exists:inventory_items,id',
+            'cart.*.service_id' => 'nullable|exists:services,id',
             'cart.*.price' => 'nullable|numeric',
             'cart.*.quantity' => 'required|integer|min:1',
             'cart.*.dosage' => 'nullable|string', // Instructions/Indications
@@ -149,17 +150,24 @@ class PharmacyController extends Controller
             'coupon_code' => 'nullable|string'
         ]);
 
-        // Pre-check aggregate availability for each service to avoid mid-transaction failures.
-        $byService = [];
+        // Pre-check aggregate availability for each item/service to avoid mid-transaction failures.
+        $aggregates = [];
         foreach ($validated['cart'] as $c) {
-            $sid = $c['service_id'];
-            $byService[$sid] = ($byService[$sid] ?? 0) + intval($c['quantity']);
+            $key = $c['service_id'] ? 's' . $c['service_id'] : 'i' . $c['inventory_item_id'];
+            $aggregates[$key] = ($aggregates[$key] ?? 0) + intval($c['quantity']);
         }
 
-        foreach ($byService as $serviceId => $requiredQty) {
-            $available = InventoryItem::where('service_id', $serviceId)->sum('quantity_in_stock');
+        foreach ($aggregates as $key => $requiredQty) {
+            if (str_starts_with($key, 's')) {
+                $serviceId = substr($key, 1);
+                $available = InventoryItem::where('service_id', $serviceId)->sum('quantity_in_stock');
+            } else {
+                $itemId = substr($key, 1);
+                $available = InventoryItem::where('id', $itemId)->sum('quantity_in_stock');
+            }
+
             if ($available < $requiredQty) {
-                return response()->json(["message" => "Insufficient stock for service id {$serviceId}"], 422);
+                return response()->json(["message" => "Insufficient stock for an item in cart"], 422);
             }
         }
 
@@ -195,16 +203,21 @@ class PharmacyController extends Controller
             // 3. Process Cart Items
             foreach ($validated['cart'] as $item) {
                 // Auto-pick Batch (FIFO)
-                $invItem = InventoryItem::with('service')
-                    ->where('service_id', $item['service_id'])
+                $invItemQuery = InventoryItem::with('service')
                     ->where('quantity_in_stock', '>', 0)
-                    ->orderBy('expiry_date', 'asc')
-                    ->lockForUpdate()
-                    ->first();
+                    ->lockForUpdate();
+
+                if (!empty($item['service_id'])) {
+                    $invItemQuery->where('service_id', $item['service_id'])
+                                ->orderBy('expiry_date', 'asc');
+                } else {
+                    $invItemQuery->where('id', $item['inventory_item_id']);
+                }
+
+                $invItem = $invItemQuery->first();
 
                 if (!$invItem || $invItem->quantity_in_stock < $item['quantity']) {
-                    // This should be rare because of the pre-check; return a graceful error
-                    return response()->json(["message" => "Insufficient stock for Service ID: {$item['service_id']}"], 422);
+                    return response()->json(["message" => "Insufficient stock for product in cart"], 422);
                 }
 
                 // Pricing Logic: Use Master Service Price, or calculate markup on the fly if needed
@@ -228,7 +241,8 @@ class PharmacyController extends Controller
 
                 $orderItem = OrderItem::create([
                     'order_id' => $order->id,
-                    'service_id' => $invItem->service_id,
+                    'service_id' => $invItem->service_id, // can be null
+                    'item_name' => $invItem->service_id ? null : $item['name'],
                     'quantity' => $item['quantity'],
                     'status' => 'Dispensed',
                     'price' => $unitPrice,

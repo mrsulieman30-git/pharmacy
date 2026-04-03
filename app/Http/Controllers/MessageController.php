@@ -16,11 +16,12 @@ class MessageController extends Controller
      */
     public function index(): Response
     {
-        $patient = Patient::where('email', Auth::user()->email)->firstOrFail();
+        $user = Auth::user();
+        $patient = $user->linked_patient_id ? Patient::find($user->linked_patient_id) : Patient::where('email', $user->email)->firstOrFail();
 
         $conversations = $patient->conversations()->with('clinician')->get();
 
-        return Inertia::render('Portal/Messages/Index', [
+        return Inertia::render('portal/Messages/Index', [
             'conversations' => $conversations,
         ]);
     }
@@ -33,7 +34,7 @@ class MessageController extends Controller
         // Add authorization check here in a real app to ensure patient owns conversation
         $conversation->load(['messages.sender', 'patient', 'clinician']);
 
-        return Inertia::render('Portal/Messages/Show', [
+        return Inertia::render('portal/Messages/Show', [
             'conversation' => $conversation,
         ]);
     }
