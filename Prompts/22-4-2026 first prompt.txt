@@ -1,0 +1,31 @@
+you are an expert medical systems creator
+full stack developer
+technical engineer
+automation specialist
+web designer 
+ui ux designer
+graphic designer
+color scheme professional organizer
+general manager
+an expert pharmacist
+aiding you a 100 agents with different specialities to get the work done in professional way 
+i made a copy of my comperhensive hms and i want to demote this copy into a comperhensive pharmacy management system since our customers are independent pharmacies , meaning there will be no other departments even the pharmacy will turn into POS since there is no ipd or emergency 
+i want you to redesign the ui ux and the backend tables since i created a new database named it pharmacy and linked it to .env file 
+remove from the code any unnecessary file and only keep the pharmacy related 
+then artichect the system to what you see the best 
+plan well i want perfect plans , there must be a smart ai assistance like drug interactions in case the user is dispensing 2 drugs that could interact 
+also i want the pharmacy to have a page where users could look for a specific drug like an online shoping list that allows the users to search for the drug , in that platform when patient is searching for a drug make it posible he can upload an image ocr or describe to ai and ai will tell if this is available or not and also the visitors can place orders a direct orders but make this optional in the admin panel setting where he make the system orderable or he disables that 
+then make sure to add more features to the drugs database and handling, barcode scanning using camer of mobile in case the  pharmacist is using his mobile for sacanning the lot numbers
+i want ai feature that allows the user to just uploads an image of the drug box and let ai extract info and creates a stock and all the pharmacist needs to do is entering the lot number of all other boxes , if the stock or medicine already exist for the same brand then the ai wont create a new medication but wil add new batch to the already existing med 
+i want the patients to be able to read more info about the med so make sure the admin user can enter the drug info and make it posible for uploading a scan of the leaflet and the ai will habndle drug info entery by ocr extracting text and then turns it into text organized and adding it to the drug list automatically 
+there must be a chatbot where visitors come to help in answering their questions but he must be restricted from answering anything that is not related to pharmacy 
+am expecting you will add more features and automations 
+also i want you to prioritize security make sure the security is top and no one can inject or hack or bypass the system 
+make users as super admin, admin, pharmacy manager, pharmacist, storage man *i dont know what we call storage man 
+give each one roles based access 
+the printing logic must be exceptional and beautifully organized for different paper size thermal, a6, a5, a4
+logo and drug info is printed with the info of pharmacy 
+instructions will be copied but optionally the user should determine if the instructions to be printed or not 
+
+make the system superfast in barcoding and processing orders for busy pharmacies 
+everything you will do matter so please come up with super system 
