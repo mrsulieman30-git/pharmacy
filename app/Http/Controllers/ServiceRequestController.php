@@ -123,15 +123,33 @@ class ServiceRequestController extends Controller
                 $service = Service::find($itemData['service_id']);
                 if (!$service || $service->department === 'Pharmacy') continue;
 
-                // Duplicate check: skip if this patient already has a pending order for this service
-                $isDuplicate = OrderItem::where('service_id', $service->id)
-                    ->whereIn('status', ['Pending', 'Sample Collected', 'In Progress'])
+                // Duplicate check / Update Logic: update if this patient already has a pending order for this service
+                $existingItem = OrderItem::where('service_id', $service->id)
+                    ->whereIn('status', ['Pending', 'Pending Payment', 'Sample Collected', 'In Progress', 'Radiology Scheduled', 'OT Scheduled'])
                     ->whereHas('order', fn($q) => $q->where('patient_id', $patient->id))
-                    ->exists();
+                    ->latest()
+                    ->first();
 
-                if ($isDuplicate) {
-                    $duplicates[] = $service->name;
-                    continue;
+                if ($existingItem) {
+                    if (in_array($existingItem->status, ['Pending', 'Pending Payment'])) {
+                        $existingItem->update([
+                            'quantity' => 1, // Reception orders usually 1, but we update to be safe
+                            'cost' => $service->price,
+                        ]);
+                        
+                        // Update the bill item if it exists in the current bill
+                        $billItem = $bill->items()->where('service_id', $service->id)->first();
+                        if ($billItem) {
+                            $billItem->update(['amount' => $service->price]);
+                        } else {
+                             $bill->addService($service, 1);
+                        }
+                        $addedCount++;
+                        continue;
+                    } else {
+                        $duplicates[] = $service->name;
+                        continue;
+                    }
                 }
 
                 OrderItem::create([

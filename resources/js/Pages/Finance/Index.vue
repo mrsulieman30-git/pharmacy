@@ -1,7 +1,7 @@
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import { Head, router, Link } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { ref, computed } from 'vue';
 import {
     BanknotesIcon,
     ArrowTrendingUpIcon,
@@ -28,7 +28,14 @@ const applyFilter = () => {
     router.get(route('finance.index'), { start: startDate.value, end: endDate.value }, { preserveState: true });
 };
 
-const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(val);
+import { usePage } from '@inertiajs/vue3';
+const page = usePage();
+const currencySymbol = computed(() => page.props.settings?.currency_symbol || '$');
+
+const formatCurrency = (val) => {
+    const formatted = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(val || 0);
+    return `${currencySymbol.value}${formatted}`;
+};
 
 // Simple CSS-based Bar Chart for Departments
 // Safety check: charts.departments might be undefined on first load or error
@@ -147,13 +154,28 @@ const maxDeptVal = props.charts?.departments?.length
                 <!-- Insurance Pending -->
                 <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-200">
                     <h3 class="text-lg font-bold text-gray-800 mb-4">Outstanding Claims</h3>
-                    <div class="p-6 bg-orange-50 border border-orange-100 rounded-xl text-center">
-                        <div class="text-sm text-orange-600 font-bold uppercase mb-2">Pending Insurance Payments</div>
+                    <div class="p-6 bg-orange-50 border border-orange-100 rounded-xl text-center mb-6">
+                        <div class="text-sm text-orange-600 font-bold uppercase mb-1">Pending Insurance Payments</div>
                         <div class="text-4xl font-black text-orange-700">{{ formatCurrency(stats.insurance_pending) }}</div>
                     </div>
-                    <div class="mt-6 text-sm text-gray-500">
+                    <div class="text-sm text-gray-500 mb-6">
                         <p>This represents the total amount billed to insurance providers but not yet reconciled as 'Paid'.</p>
                         <Link :href="route('insurance-providers.index')" class="text-indigo-600 font-bold hover:underline mt-2 block">Manage Providers & Claims →</Link>
+                    </div>
+
+                    <div class="border-t pt-6">
+                        <h4 class="font-bold text-gray-800 mb-4 flex items-center">
+                            <ScaleIcon class="w-4 h-4 mr-2 text-indigo-500"/> Collections by Method
+                        </h4>
+                        <div class="space-y-3">
+                            <div v-for="method in charts.methods" :key="method.method" class="flex justify-between items-center bg-gray-50 p-3 rounded-xl border border-gray-100">
+                                <span class="text-sm font-bold text-gray-600">{{ method.method }}</span>
+                                <span class="text-sm font-black text-indigo-700">{{ formatCurrency(method.total) }}</span>
+                            </div>
+                            <div v-if="!charts.methods || charts.methods.length === 0" class="text-center py-4 text-gray-400 text-sm">
+                                No collection data for this period.
+                            </div>
+                        </div>
                     </div>
                 </div>
 

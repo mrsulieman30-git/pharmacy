@@ -115,34 +115,38 @@ class AiController extends Controller
             Log::channel('daily')->info("AI_AUDIT: User #{$user->id} ({$user->name}, {$role}) → {$type} for patient #{$patientId}");
         }
 
+        // ==== ANONYMIZATION LAYER ====
+        $patientModel = $patientId ? \App\Models\Patient::find($patientId) : null;
+        $safeInput = $this->ai->sanitize($input, $patientModel);
+
         try {
             $response = match ($type) {
                 // General
-                'explain' => $this->ai->explainMedicalTerm($input),
-                'interaction' => $this->ai->checkDrugInteractions(array_map('trim', explode(',', $input))),
+                'explain' => $this->ai->explainMedicalTerm($safeInput),
+                'interaction' => $this->ai->checkDrugInteractions(array_map('trim', explode(',', $safeInput))),
 
                 // Patient tools
-                'patient_context' => $this->ai->answerWithPatientContext($input, $patientId, $user, $model),
+                'patient_context' => $this->ai->answerWithPatientContext($safeInput, $patientId, $user, $model),
                 'appointments' => $this->ai->getPatientAppointments($patientId),
                 'lab_summary' => $this->ai->getPatientLabSummary($patientId),
                 'summary' => $this->ai->generateNarrativeConclusion($patientId),
-                'drug_suggest' => $this->ai->getDrugSuggestions($patientId, $input),
+                'drug_suggest' => $this->ai->getDrugSuggestions($patientId, $safeInput),
 
                 // System tools
-                'inventory' => $this->ai->getInventoryStatus($input ?: 'all'),
-                'services' => $this->ai->getServiceCatalog($input),
+                'inventory' => $this->ai->getInventoryStatus($safeInput ?: 'all'),
+                'services' => $this->ai->getServiceCatalog($safeInput),
 
                 // AI Autonomous Tool Routing 
-                'availability' => $this->ai->answerWithPatientContext($input, $patientId, $user, $model),
-                'appointment_request' => $this->ai->answerWithPatientContext($input, $patientId, $user, $model),
+                'availability' => $this->ai->answerWithPatientContext($safeInput, $patientId, $user, $model),
+                'appointment_request' => $this->ai->answerWithPatientContext($safeInput, $patientId, $user, $model),
                 
                 // Management
-                'management' => $this->ai->answerManagementQuery($input, $user, $model),
+                'management' => $this->ai->answerManagementQuery($safeInput, $user, $model),
 
                 // Default
                 default => $patientId
-                    ? $this->ai->answerWithPatientContext($input, $patientId, $user, $model)
-                    : $this->ai->answerQuery($input, $user, $model),
+                    ? $this->ai->answerWithPatientContext($safeInput, $patientId, $user, $model)
+                    : $this->ai->answerQuery($safeInput, $user, $model),
             };
 
             // Post-process: translate UHID references to patient names (AI never saw the names)

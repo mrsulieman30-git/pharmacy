@@ -28,16 +28,10 @@ class PatientController extends Controller
     {
         $query = Patient::query();
 
-        if (strtolower(Auth::user()->role) === 'doctor') {
-            $query->where(function($q) {
-                $q->whereHas('appointments', function($sub) {
-                    $sub->where('clinician_id', Auth::id());
-                })->orWhereHas('admissions', function($sub) {
-                    $sub->where('admitting_doctor_id', Auth::id());
-                });
-            });
-        }
-
+        // Previously, we restricted doctors to see only their patients.
+        // However, this prevents doctors from searching the hospital
+        // directory to register walk-ins or lookup unregistered patients.
+        // We removed the constraint to allow full patient directory access.
         $query->when($request->input('search'), function ($query, $search) {
             $query->where('uhid', 'like', "%{$search}%")
                   ->orWhere('first_name', 'like', "%{$search}%")

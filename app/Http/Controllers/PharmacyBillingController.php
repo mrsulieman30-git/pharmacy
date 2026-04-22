@@ -64,106 +64,112 @@ class PharmacyBillingController extends Controller
             'items.*.quantity' => 'required|integer|min:1',
         ]);
 
-        return DB::transaction(function () use ($validated) {
-            $totalAmount = 0;
-            $itemsProcessed = []; // To store data for the receipt
+        try {
+            return DB::transaction(function () use ($validated) {
+                $totalAmount = 0;
+                $itemsProcessed = [];
 
-            // 1. Create a dedicated Pharmacy Bill
-            $order = Order::findOrFail($validated['order_id']);
+                $order = Order::findOrFail($validated['order_id']);
 
-            $bill = Bill::create([
-                'patient_id' => $order->patient_id,
-                'appointment_id' => $order->appointment_id,
-                'department' => 'Pharmacy', // Tag as Pharmacy Bill
-                'status' => 'Paid',         // Pharmacy workflow usually implies immediate payment
-                'created_by_user_id' => Auth::id(),
-                'discount_amount' => $validated['discount'] ?? 0,
-                'discount_reason' => ($validated['discount'] > 0) ? 'Pharmacy Adjustment' : null
-            ]);
+                $bill = Bill::create([
+                    'patient_id' => $order->patient_id,
+                    'appointment_id' => $order->appointment_id,
+                    'department' => 'Pharmacy',
+                    'status' => 'Paid',
+                    'created_by_user_id' => Auth::id(),
+                    'discount_amount' => $validated['discount'] ?? 0,
+                    'discount_reason' => ($validated['discount'] > 0) ? 'Pharmacy Adjustment' : null
+                ]);
 
-            // 2. Process Each Item (Stock Check -> Bill Line -> Dispense)
-            foreach ($validated['items'] as $itemData) {
-                // Lock the row to prevent race conditions (two pharmacists selling last box)
-                $inventoryItem = InventoryItem::with('service')->lockForUpdate()->find($itemData['inventory_item_id']);
+                foreach ($validated['items'] as $index => $itemData) {
+                    $inventoryItem = InventoryItem::with('service')->lockForUpdate()->find($itemData['inventory_item_id']);
 
-                // Strict Stock Check
-                if ($inventoryItem->quantity_in_stock < $itemData['quantity']) {
-                    throw new \Exception("Insufficient stock for " . $inventoryItem->name . " (Batch: " . $inventoryItem->batch_number . ")");
+                    $availableStock = $inventoryItem->quantity_in_stock;
+
+                    // 1. Total Out of Stock Check
+                    if ($availableStock <= 0) {
+                        throw \Illuminate\Validation\ValidationException::withMessages([
+                            "items.{$index}.quantity" => "{$inventoryItem->name} (Batch: {$inventoryItem->batch_number}) is completely out of stock."
+                        ]);
+                    }
+
+                    // 2. Auto-Adjust Quantity if requested exceeds available
+                    $dispenseQty = min($itemData['quantity'], $availableStock);
+
+                    // Calculate Line Cost
+                    $unitPrice = $inventoryItem->service ? $inventoryItem->service->price : 0;
+                    $lineTotal = $unitPrice * $dispenseQty;
+                    $totalAmount += $lineTotal;
+
+                    // A. Add Item to Bill
+                    $bill->items()->create([
+                        'service_id' => $inventoryItem->service_id,
+                        'quantity' => $dispenseQty,
+                        'unit_price' => $unitPrice,
+                        'total_price' => $lineTotal,
+                        'patient_co_pay' => $lineTotal,
+                        'insurance_amount' => 0
+                    ]);
+
+                    // B. Deduct Physical Stock
+                    $inventoryItem->decrement('quantity_in_stock', $dispenseQty);
+
+                    // C. Update the Clinical Order Status
+                    $orderItem = OrderItem::find($itemData['order_item_id']);
+                    $orderItem->update([
+                        'status' => 'Dispensed',
+                        'quantity' => $dispenseQty
+                    ]);
+
+                    // D. Create Dispensation Record
+                    PharmacyDispensation::create([
+                        'order_item_id' => $orderItem->id,
+                        'inventory_item_id' => $inventoryItem->id,
+                        'quantity_dispensed' => $dispenseQty,
+                        'dispensed_by_user_id' => Auth::id(),
+                        'verified_at' => now(),
+                    ]);
+
+                    $itemsProcessed[] = [
+                        'name' => $inventoryItem->name,
+                        'brand' => $inventoryItem->brand,
+                        'qty' => $dispenseQty,
+                        'price' => $lineTotal,
+                        'dosage' => $orderItem->dosage
+                    ];
                 }
 
-                // Calculate Line Cost
-                // Use Master Service Price if available, otherwise fallback logic
-                $unitPrice = $inventoryItem->service ? $inventoryItem->service->price : 0;
-                $lineTotal = $unitPrice * $itemData['quantity'];
-                $totalAmount += $lineTotal;
-
-                // A. Add Item to Bill
-                $bill->items()->create([
-                    'service_id' => $inventoryItem->service_id,
-                    'quantity' => $itemData['quantity'],
-                    'unit_price' => $unitPrice,
-                    'total_price' => $lineTotal,
-                    'patient_co_pay' => $lineTotal, // Assuming self-pay for simplicity in this flow
-                    'insurance_amount' => 0
+                // 3. Finalize Bill Totals
+                $bill->update([
+                    'total_amount' => $totalAmount,
+                    'paid_amount' => max(0, $totalAmount - ($validated['discount'] ?? 0))
                 ]);
 
-                // B. Deduct Physical Stock
-                $inventoryItem->decrement('quantity_in_stock', $itemData['quantity']);
+                // 4. Record the Payment
+                if ($bill->paid_amount > 0) {
+                    Payment::create([
+                        'bill_id' => $bill->id,
+                        'amount' => $bill->paid_amount,
+                        'method' => $validated['payment_method'],
+                        'department' => 'Pharmacy',
+                        'recorded_by' => Auth::id(),
+                        'transaction_ref' => 'PH-' . strtoupper(uniqid())
+                    ]);
+                }
 
-                // C. Update the Clinical Order Status
-                $orderItem = OrderItem::find($itemData['order_item_id']);
-                $orderItem->update([
-                    'status' => 'Dispensed',
-                    // Update quantity in order item to match what was actually sold/dispensed
-                    'quantity' => $itemData['quantity']
-                ]);
-
-                // D. Create Dispensation Record (Audit Trail)
-                PharmacyDispensation::create([
-                    'order_item_id' => $orderItem->id,
-                    'inventory_item_id' => $inventoryItem->id,
-                    'quantity_dispensed' => $itemData['quantity'],
-                    'dispensed_by_user_id' => Auth::id(),
-                    'verified_at' => now(),
-                ]);
-
-                // Add to receipt data array
-                $itemsProcessed[] = [
-                    'name' => $inventoryItem->name,
-                    'brand' => $inventoryItem->brand,
-                    'qty' => $itemData['quantity'],
-                    'price' => $lineTotal,
-                    'dosage' => $orderItem->dosage
-                ];
-            }
-
-            // 3. Finalize Bill Totals
-            $bill->update([
-                'total_amount' => $totalAmount,
-                'paid_amount' => max(0, $totalAmount - ($validated['discount'] ?? 0))
-            ]);
-
-            // 4. Record the Payment
-            if ($bill->paid_amount > 0) {
-                Payment::create([
+                return redirect()->route('pharmacy.index')->with('receipt', [
                     'bill_id' => $bill->id,
-                    'amount' => $bill->paid_amount,
-                    'method' => $validated['payment_method'],
-                    'department' => 'Pharmacy',
-                    'recorded_by' => Auth::id(),
-                    'transaction_ref' => 'PH-' . strtoupper(uniqid())
+                    'patient' => $order->patient->first_name . ' ' . $order->patient->last_name,
+                    'items' => $itemsProcessed,
+                    'total' => $bill->paid_amount,
+                    'date' => now()->toDateTimeString(),
+                    'method' => $validated['payment_method']
                 ]);
-            }
-
-            // 5. Success! Return with Receipt Data in Flash Session
-            return redirect()->route('pharmacy.index')->with('receipt', [
-                'bill_id' => $bill->id,
-                'patient' => $order->patient->first_name . ' ' . $order->patient->last_name,
-                'items' => $itemsProcessed,
-                'total' => $bill->paid_amount,
-                'date' => now()->toDateTimeString(),
-                'method' => $validated['payment_method']
-            ]);
-        });
+            });
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            throw $e;
+        } catch (\Exception $e) {
+            return redirect()->back()->withErrors(['error' => 'Pharmacy transaction failed: ' . $e->getMessage()]);
+        }
     }
 }

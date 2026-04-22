@@ -557,7 +557,9 @@ const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currenc
                             <ExclamationTriangleIcon class="w-4 h-4 mr-2"/> Allergies
                         </h3>
                         <ul v-if="patient.allergies && patient.allergies.length" class="list-disc pl-4 text-xs font-bold text-rose-700 space-y-1">
-                            <li v-for="alg in patient.allergies" :key="alg">{{ alg }}</li>
+                            <li v-for="(alg, idx) in patient.allergies" :key="idx">
+                                {{ typeof alg === 'string' ? alg : (alg.name || alg) }}
+                            </li>
                         </ul>
                         <p v-else class="text-xs text-slate-500 italic">No known allergies.</p>
                      </div>

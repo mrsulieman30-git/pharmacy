@@ -297,18 +297,30 @@ function scrollToBottom() {
 
 const formatMessage = (text) => {
     if (!text) return '';
-    let html = text;
+    let formatted = text;
+    
+    // 1. Headers: ## CATEGORY (Indigo themed with dividers)
+    formatted = formatted.replace(/^## (.*?)$/gm, '<div class="mt-5 mb-2.5 flex items-center gap-2"><div class="h-px bg-indigo-100 flex-1"></div><h4 class="text-indigo-600 font-black uppercase tracking-[0.2em] text-[9px] whitespace-nowrap">$1</h4><div class="h-px bg-indigo-100 flex-1"></div></div>');
+    
+    // 2. Bold: **text**
+    formatted = formatted.replace(/\*\*(.*?)\*\*/g, '<strong class="text-slate-900 font-black">$1</strong>');
+    
+    // 3. Abnormal Warnings: [WARN: text] (Pale Red/Yellow highlight)
+    formatted = formatted.replace(/\[WARN:(.*?)\]/g, '<span class="bg-amber-50 text-amber-900 px-1.5 py-0.5 rounded-lg font-black border border-amber-200 text-xs mx-0.5 shadow-sm">$1</span>');
+    
+    // 4. Premium Patient Badge
+    formatted = formatted.replace(/\[PATIENT:(.*?)\]/g, '<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-100 shadow-sm">$1</span>');
 
-    // Premium Patient Badge
-    html = html.replace(/\[PATIENT:(.*?)\]/g, '<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-100 shadow-sm">$1</span>');
+    // 5. Keyword Highlighting
+    formatted = formatted.replace(/\b(High Risk|Critical|Major|Severe|Contraindicated)\b/gi, '<span class="text-red-600 font-bold bg-red-50 px-1 rounded">$1</span>');
+    formatted = formatted.replace(/\b(Normal|Safe|Success|Approved|Confirmed|Available)\b/gi, '<span class="text-emerald-600 font-bold bg-emerald-50 px-1 rounded">$1</span>');
 
-    html = html.replace(/\b(High Risk|Critical|Major|Severe|Contraindicated)\b/gi, '<span class="text-red-600 font-bold bg-red-50 px-1 rounded">$1</span>');
-    html = html.replace(/\b(Normal|Safe|Success|Approved|Confirmed|Available)\b/gi, '<span class="text-emerald-600 font-bold bg-emerald-50 px-1 rounded">$1</span>');
-
-    html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-    html = html.replace(/\n/g, '<br>');
-
-    return html;
+    // 6. Structure & Justification
+    const sections = formatted.split('\n\n').filter(s => s.trim());
+    return sections.map(s => {
+        if (s.includes('text-indigo-600')) return s; // Skip header container
+        return `<div class="mb-3 text-justify text-slate-700 leading-relaxed font-medium antialiased">${s.replace(/\n/g, '<br>')}</div>`;
+    }).join('');
 };
 
 onMounted(() => { 
@@ -320,25 +332,28 @@ onMounted(() => {
     <div class="fixed inset-0 pointer-events-none z-[999999]" :dir="isRTL ? 'rtl' : 'ltr'">
         <!-- Floating Bubble -->
         <button v-if="!isOpen" @click="toggle"
-            class="pointer-events-auto absolute bottom-6 right-6 lg:bottom-10 lg:right-10 bg-gradient-to-tr from-indigo-600 to-purple-600 text-white p-5 rounded-full shadow-[0_10px_40px_rgba(79,70,229,0.4)] transition-all hover:scale-105 active:scale-95 group ring-4 ring-white/50 backdrop-blur-sm">
+            class="pointer-events-auto absolute bottom-6 lg:bottom-10 bg-gradient-to-tr from-indigo-600 to-purple-600 text-white p-5 rounded-full shadow-[0_10px_40px_rgba(79,70,229,0.4)] transition-all hover:scale-105 active:scale-95 group ring-4 ring-white/50 backdrop-blur-sm"
+            :class="isRTL ? 'left-6 lg:left-10' : 'right-6 lg:right-10'">
             <SparklesIcon class="w-8 h-8 group-hover:animate-pulse"/>
             <div v-if="patientContextEnabled && linkedPatientId"
-                  class="absolute -top-1 -right-1 h-4 w-4 bg-emerald-400 rounded-full border-2 border-white animate-pulse"></div>
+                  class="absolute -top-1 h-4 w-4 bg-emerald-400 rounded-full border-2 border-white animate-pulse"
+                  :class="isRTL ? '-left-1' : '-right-1'"></div>
         </button>
 
         <!-- Main Chat Window (Floating Glassmorphism) -->
         <transition
-            enter-active-class="transition cubic-bezier(0.34,1.56,0.64,1) duration-400 transform origin-bottom-right"
+            :enter-active-class="`transition cubic-bezier(0.34,1.56,0.64,1) duration-400 transform ${isRTL ? 'origin-bottom-left' : 'origin-bottom-right'}`"
             enter-from-class="scale-95 opacity-0 translate-y-4"
             enter-to-class="scale-100 opacity-100 translate-y-0"
-            leave-active-class="transition ease-in duration-200 transform origin-bottom-right"
+            :leave-active-class="`transition ease-in duration-200 transform ${isRTL ? 'origin-bottom-left' : 'origin-bottom-right'}`"
             leave-from-class="scale-100 opacity-100 translate-y-0"
             leave-to-class="scale-95 opacity-0 translate-y-4"
         >
-            <div v-if="isOpen" class="pointer-events-auto absolute bottom-6 right-6 lg:bottom-10 lg:right-10 w-[90vw] md:w-[480px] h-[700px] max-h-[85vh] bg-white pt-0 shadow-[0_20px_70px_-15px_rgba(0,0,0,0.2)] lg:shadow-[0_40px_100px_-20px_rgba(79,70,229,0.3)] rounded-[2rem] border border-slate-100 overflow-hidden flex flex-col z-50 ring-1 ring-slate-900/5">
+            <div v-if="isOpen" class="pointer-events-auto absolute md:bottom-6 lg:bottom-10 md:w-[480px] h-[700px] md:max-h-[85vh] bg-white pt-0 md:shadow-[0_20px_70px_-15px_rgba(0,0,0,0.2)] lg:shadow-[0_40px_100px_-20px_rgba(79,70,229,0.3)] md:rounded-[2rem] md:border border-slate-100 overflow-hidden flex flex-col z-50 ring-1 ring-slate-900/5 max-md:fixed max-md:inset-0 max-md:w-full max-md:h-[100dvh] max-md:rounded-none max-md:border-none"
+                 :class="[isRTL ? 'md:left-6 lg:left-10' : 'md:right-6 lg:right-10']">
                 
                 <!-- Header -->
-                <div class="bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 p-5 px-6 flex items-center justify-between text-white flex-shrink-0 relative overflow-hidden">
+                <div class="bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 p-4 md:p-5 px-4 md:px-6 flex items-center justify-between text-white flex-shrink-0 relative overflow-hidden">
                     <div class="absolute inset-0 bg-white/10 mix-blend-overlay"></div>
                     <div class="flex items-center gap-4 relative z-10">
                         <div class="p-2.5 bg-white/10 backdrop-blur-md rounded-xl shadow-inner border border-white/20">
@@ -362,7 +377,7 @@ onMounted(() => {
                 </div>
 
                 <!-- Shortcuts & Tools -->
-                <div class="px-5 py-3 bg-slate-50/80 border-b border-slate-100 flex justify-between items-center flex-shrink-0 backdrop-blur-md">
+                <div class="px-4 md:px-5 py-2 md:py-3 bg-slate-50/80 border-b border-slate-100 flex justify-between items-center flex-shrink-0 backdrop-blur-md">
                     <button @click="showShortcuts = !showShortcuts" class="text-xs font-bold text-slate-500 hover:text-indigo-600 py-1 flex items-center gap-1.5 transition">
                         <AdjustmentsHorizontalIcon class="w-4 h-4" />
                         {{ showShortcuts ? 'Close Tools' : 'Quick Tools' }}
@@ -394,7 +409,7 @@ onMounted(() => {
                 </transition>
 
                 <!-- Chat Body -->
-                <div ref="messagesContainer" class="flex-1 overflow-y-auto p-5 space-y-6 bg-slate-50/50 relative scroll-smooth flex flex-col pt-6">
+                <div ref="messagesContainer" class="flex-1 overflow-y-auto p-3 md:p-5 space-y-4 md:space-y-6 bg-slate-50/50 relative scroll-smooth flex flex-col pt-4 md:pt-6">
                     
                     <!-- decorative bg -->
                     <div class="absolute inset-0 pointer-events-none w-full h-full opacity-[0.02] bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-indigo-500 via-transparent to-transparent"></div>
@@ -445,7 +460,7 @@ onMounted(() => {
                 </div>
 
                 <!-- Bottom Input Area -->
-                <div class="p-5 bg-white border-t border-slate-100 flex flex-col gap-3 relative z-20 shadow-[0_-10px_40px_-15px_rgba(0,0,0,0.03)]">
+                <div class="p-3 md:p-5 bg-white border-t border-slate-100 flex flex-col gap-2 md:gap-3 relative z-20 shadow-[0_-10px_40px_-15px_rgba(0,0,0,0.03)] pb-safe">
                     
                     <!-- File Preview -->
                     <div v-if="attachedFile" class="flex items-center justify-between bg-indigo-50/50 p-2.5 rounded-2xl border border-indigo-100/50">

@@ -87,11 +87,39 @@ class PharmacyController extends Controller
             'expired' => InventoryItem::where('expiry_date', '<', now())->count(),
         ];
 
-        // 4. Billing History (Pharmacy Bills)
+        // 4. Pharmacy Financial Performance (Sales Per Medicine)
+        $medicineSales = \App\Models\BillItem::whereHas('bill', function($q) {
+                $q->where('department', 'Pharmacy');
+            })
+            ->select('service_id', 
+                DB::raw('SUM(quantity) as units_sold'), 
+                DB::raw('SUM(total_price) as total_revenue')
+            )
+            ->with(['service' => function($q) {
+                $q->withCount(['inventoryItems as total_stock' => function($sq) {
+                    $sq->select(DB::raw('SUM(quantity_in_stock)'));
+                }]);
+            }])
+            ->groupBy('service_id')
+            ->orderBy('total_revenue', 'desc')
+            ->get()
+            ->map(function($sale) {
+                 return [
+                    'id' => $sale->service_id,
+                    'name' => $sale->service->name ?? 'Unknown',
+                    'category' => $sale->service->category ?? 'General',
+                    'units_sold' => $sale->units_sold,
+                    'revenue' => $sale->total_revenue,
+                    'current_stock' => $sale->service->total_stock ?? 0,
+                    'status' => ($sale->service->total_stock ?? 0) > 10 ? 'Good' : (($sale->service->total_stock ?? 0) > 0 ? 'Low' : 'Out of Stock')
+                 ];
+            });
+
+        // 5. Billing History (Patient-Specific Receipts)
         $billingHistory = Bill::with(['patient', 'items.service'])
             ->where('department', 'Pharmacy')
             ->orderBy('created_at', 'desc')
-            ->take(50) // Limit to latest 50 for performance, or paginate
+            ->take(50)
             ->get()
             ->map(function ($bill) {
                 return [
@@ -118,6 +146,7 @@ class PharmacyController extends Controller
             'inventory' => $inventory,
             'patientQueue' => $patientQueue,
             'billingHistory' => $billingHistory,
+            'medicineSales' => $medicineSales,
             'stats' => $stats,
             'topSelling' => $topSelling,
             'filters' => $request->only(['search'])

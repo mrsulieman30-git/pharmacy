@@ -69,6 +69,12 @@ class FinanceController extends Controller
             ->groupBy('services.department')
             ->get();
 
+        $methodRevenue = DB::table('payments')
+            ->whereBetween('created_at', [$start, $end])
+            ->select('method', DB::raw('SUM(amount) as total'))
+            ->groupBy('method')
+            ->get();
+
         return Inertia::render('Finance/Index', [
             'stats' => [
                 'revenue' => $totalRevenue,
@@ -81,7 +87,8 @@ class FinanceController extends Controller
             ],
             'charts' => [
                 'daily' => $dailyRevenue,
-                'departments' => $deptRevenue
+                'departments' => $deptRevenue,
+                'methods' => $methodRevenue
             ],
             'filters' => [
                 'start' => $start->toDateString(),

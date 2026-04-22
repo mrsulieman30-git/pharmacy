@@ -81,8 +81,8 @@
 
         <div class="header">
             <div class="logo">
-                <h1>City Hospital</h1>
-                <p>123 Medical Plaza, Bosaso, Bari<br>+252 90 123456</p>
+                <h1>{{ \App\Models\Setting::getVal('hospital_name', 'City Hospital') }}</h1>
+                <p>{!! nl2br(e(\App\Models\Setting::getVal('hospital_address', '123 Medical Plaza, Bosaso, Bari'))) !!}<br>{{ \App\Models\Setting::getVal('hospital_phone', '+252 90 123456') }}</p>
             </div>
             <div class="meta">
                 <div class="invoice-title">INVOICE</div>
@@ -130,11 +130,11 @@
                         <div style="font-size: 10px; color: #9CA3AF">{{ $item->service->department }}</div>
                     </td>
                     <td class="center">{{ $item->quantity }}</td>
-                    <td class="right mono">${{ number_format($item->unit_price, 2) }}</td>
+                    <td class="right mono">@setting('currency_symbol', '$') {{ number_format($item->unit_price, 2) }}</td>
                     <td class="right mono blue">
-                        @if($item->insurance_amount > 0) -${{ number_format($item->insurance_amount, 2) }} @else - @endif
+                        @if($item->insurance_amount > 0) -@setting('currency_symbol', '$') {{ number_format($item->insurance_amount, 2) }} @else - @endif
                     </td>
-                    <td class="right mono bold">${{ number_format($item->patient_co_pay, 2) }}</td>
+                    <td class="right mono bold">@setting('currency_symbol', '$') {{ number_format($item->patient_co_pay, 2) }}</td>
                 </tr>
                 @endforeach
             </tbody>
@@ -144,29 +144,29 @@
             <div class="totals-table">
                 <div class="totals-row">
                     <span style="color: #6B7280;">Subtotal</span>
-                    <span>${{ number_format($bill->total_amount, 2) }}</span>
+                    <span>@setting('currency_symbol', '$') {{ number_format($bill->total_amount, 2) }}</span>
                 </div>
                 @if($bill->insurance_amount > 0)
                 <div class="totals-row blue">
                     <span>Insurance Coverage</span>
-                    <span>-${{ number_format($bill->insurance_amount, 2) }}</span>
+                    <span>-@setting('currency_symbol', '$') {{ number_format($bill->insurance_amount, 2) }}</span>
                 </div>
                 @endif
                 @if($bill->discount_amount > 0)
                 <div class="totals-row" style="color: orange;">
                     <span>Discount ({{ $bill->discount_reason }})</span>
-                    <span>-${{ number_format($bill->discount_amount, 2) }}</span>
+                    <span>-@setting('currency_symbol', '$') {{ number_format($bill->discount_amount, 2) }}</span>
                 </div>
                 @endif
                 @if($bill->paid_amount > 0)
                 <div class="totals-row" style="color: green;">
                     <span>Amount Paid</span>
-                    <span>-${{ number_format($bill->paid_amount, 2) }}</span>
+                    <span>-@setting('currency_symbol', '$') {{ number_format($bill->paid_amount, 2) }}</span>
                 </div>
                 @endif
                 <div class="totals-row grand">
                     <span>Balance Due</span>
-                    <span>${{ number_format($bill->balance_due, 2) }}</span>
+                    <span>@setting('currency_symbol', '$') {{ number_format($bill->balance_due, 2) }}</span>
                 </div>
             </div>
         </div>
@@ -179,7 +179,7 @@
                 Generated on {{ date('d/m/Y H:i') }}
             </div>
             <div style="clear: both; padding-top: 10px;">
-                Thank you for choosing City Hospital.
+                Thank you for choosing {{ \App\Models\Setting::getVal('hospital_name', 'City Hospital') }}.
             </div>
         </div>
     </div>

@@ -16,7 +16,7 @@ const props = defineProps({
 // Prepare form data structure
 const form = useForm({
     order_id: props.order.id,
-    payment_method: 'Cash',
+    payment_method: page.props.settings?.payment_methods?.[0] || 'Cash',
     discount: 0,
     items: props.items.map(item => {
         // Find best batch (First Expiring)
@@ -66,6 +66,30 @@ const currencySymbol = computed(() => page.props.settings?.currency_symbol || '$
 const formatCurrency = (val) => {
     return `${currencySymbol.value}${Number(val).toFixed(2)}`;
 };
+
+const showErrorModal = ref(false);
+const errorMessage = ref('');
+
+// Computed to check for any stock errors in the form
+const hasStockErrors = computed(() => {
+    return Object.keys(form.errors).some(key => key.startsWith('items.'));
+});
+
+// Watch for form errors to trigger the modal
+import { watch } from 'vue';
+watch(() => form.errors, (newErrors) => {
+    if (Object.keys(newErrors).length > 0) {
+        if (newErrors.error) {
+            errorMessage.value = newErrors.error;
+            showErrorModal.value = true;
+        } else if (hasStockErrors.value) {
+            // Find the first stock error
+            const firstStockErrorKey = Object.keys(newErrors).find(key => key.startsWith('items.'));
+            errorMessage.value = newErrors[firstStockErrorKey];
+            showErrorModal.value = true;
+        }
+    }
+}, { deep: true });
 </script>
 
 <template>
@@ -128,7 +152,19 @@ const formatCurrency = (val) => {
                                     <div class="flex gap-4">
                                         <div class="w-1/2">
                                             <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Dispense Qty</label>
-                                            <input type="number" v-model="item.quantity" min="1" class="w-full border-gray-300 rounded-lg text-sm font-bold">
+                                            <input
+                                                type="number"
+                                                v-model="item.quantity"
+                                                min="1"
+                                                class="w-full border-gray-300 rounded-lg text-sm font-bold"
+                                                :class="{ 'border-red-500 ring-red-500': item.quantity > (item.batches.find(b => b.id === item.inventory_item_id)?.quantity_in_stock || 0) || form.errors[`items.${index}.quantity`] }"
+                                            >
+                                            <div v-if="item.quantity > (item.batches.find(b => b.id === item.inventory_item_id)?.quantity_in_stock || 0)" class="text-[10px] text-amber-600 font-bold mt-1">
+                                                ⚠️ Exceeds Available (will be auto-adjusted to {{ item.batches.find(b => b.id === item.inventory_item_id)?.quantity_in_stock || 0 }})
+                                            </div>
+                                            <div v-if="form.errors[`items.${index}.quantity`]" class="text-[10px] text-red-600 font-bold mt-1">
+                                                {{ form.errors[`items.${index}.quantity`] }}
+                                            </div>
                                         </div>
                                         <div class="w-1/2 text-right">
                                             <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Line Total</label>
@@ -166,11 +202,10 @@ const formatCurrency = (val) => {
 
                         <div class="mb-6">
                             <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Payment Method</label>
-                            <select v-model="form.payment_method" class="w-full border-gray-300 rounded-lg">
-                                <option>Cash</option>
-                                <option>Credit Card</option>
-                                <option>Insurance</option>
-                                <option>Mobile Money</option>
+                            <select v-model="form.payment_method" class="w-full border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500">
+                                <option v-for="method in $page.props.settings?.payment_methods" :key="method" :value="method">
+                                    {{ method }}
+                                </option>
                             </select>
                         </div>
 
@@ -187,4 +222,42 @@ const formatCurrency = (val) => {
             </div>
         </div>
     </AuthenticatedLayout>
+
+    <!-- Out of Stock / Generic Error Modal -->
+    <div v-if="showErrorModal" class="fixed inset-0 z-[100] overflow-y-auto" aria-labelledby="modal-title" role="dialog" aria-modal="true">
+        <div class="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
+            <div @click="showErrorModal = false" class="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" aria-hidden="true"></div>
+            <span class="hidden sm:inline-block sm:align-middle sm:h-screen" aria-hidden="true">&#8203;</span>
+            <div class="inline-block align-middle bg-white rounded-2xl text-left overflow-hidden shadow-2xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full border border-red-100">
+                <div class="bg-white px-4 pt-5 pb-4 sm:p-6 sm:pb-4">
+                    <div class="sm:flex sm:items-start text-center sm:text-left">
+                        <div class="mx-auto flex-shrink-0 flex items-center justify-center h-16 w-16 rounded-full bg-red-100 sm:mx-0 sm:h-12 sm:w-12 border-2 border-red-200">
+                            <ExclamationTriangleIcon class="h-8 w-8 text-red-600" aria-hidden="true" />
+                        </div>
+                        <div class="mt-3 text-center sm:mt-0 sm:ml-4 sm:text-left">
+                            <h3 class="text-xl leading-6 font-black text-gray-900 mb-2" id="modal-title">
+                                Dispensing Error
+                            </h3>
+                            <div class="mt-2">
+                                <p class="text-gray-600 font-medium">
+                                    {{ errorMessage }}
+                                </p>
+                                <p class="mt-4 text-sm text-gray-500">
+                                    Please check batch stock levels. If you requested more than available, the system will attempt to auto-adjust unless the stock is zero.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="bg-gray-50 px-4 py-3 sm:px-6 sm:flex sm:flex-row-reverse gap-3">
+                    <button type="button" @click="showErrorModal = false" class="w-full inline-flex justify-center rounded-xl border border-transparent shadow-sm px-6 py-2 bg-red-600 text-base font-bold text-white hover:bg-red-700 focus:outline-none sm:ml-3 sm:w-auto sm:text-sm transition-colors">
+                        Understood
+                    </button>
+                    <button type="button" @click="showErrorModal = false" class="mt-3 w-full inline-flex justify-center rounded-xl border border-gray-300 shadow-sm px-6 py-2 bg-white text-base font-bold text-gray-700 hover:bg-gray-50 focus:outline-none sm:mt-0 sm:ml-3 sm:w-auto sm:text-sm">
+                        Close
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
 </template>

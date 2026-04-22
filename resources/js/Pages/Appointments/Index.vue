@@ -54,6 +54,14 @@ const selectedClinicId = ref(props.filters.clinic_id || ''); // Filter state
 
 const isSearching = computed(() => search.value && search.value.length > 0);
 
+const page = usePage();
+const user = computed(() => page.props.auth.user);
+const isDoctor = computed(() => ['doctor', 'clinician'].includes(user.value.role?.toLowerCase()));
+
+const pageTitle = computed(() => isDoctor.value ? 'Appointment Requests' : 'Appointment Scheduling');
+const bookButtonText = computed(() => isDoctor.value ? 'Request Appointment' : 'Book Appointment');
+const confirmButtonText = computed(() => isDoctor.value ? 'Send Request' : 'Confirm Booking');
+
 const bookingForm = useForm({
     patient_id: '',
     clinician_id: '',
@@ -244,6 +252,7 @@ const formatDateFull = (dateString) => new Date(dateString).toLocaleDateString([
 const getStatusColor = (status) => {
     const colors = {
         'Scheduled': 'bg-blue-100 text-blue-800 border-blue-200',
+        'Requested': 'bg-purple-100 text-purple-800 border-purple-200',
         'Completed': 'bg-green-100 text-green-800 border-green-200',
         'Cancelled': 'bg-red-100 text-red-800 border-red-200',
         'No Show': 'bg-gray-100 text-gray-800 border-gray-200',
@@ -257,15 +266,27 @@ const isToday = (day) => {
            props.currentDate.month === (today.getMonth() + 1) &&
            props.currentDate.year === today.getFullYear();
 };
+
+const getDotColor = (status) => {
+    const colors = {
+        'Scheduled': 'bg-blue-500',
+        'Requested': 'bg-purple-500',
+        'Completed': 'bg-green-500',
+        'Cancelled': 'bg-red-500',
+        'No Show': 'bg-gray-500',
+        'In Progress': 'bg-yellow-500',
+    };
+    return colors[status] || 'bg-gray-500';
+};
 </script>
 
 <template>
-    <Head title="Appointment Scheduling" />
+    <Head :title="pageTitle" />
 
     <AuthenticatedLayout>
         <template #header>
             <div class="flex justify-between items-center">
-                <h2 class="font-semibold text-xl text-gray-800 leading-tight">Appointment Scheduling</h2>
+                <h2 class="font-semibold text-xl text-gray-800 leading-tight">{{ pageTitle }}</h2>
                 <a :href="route('queue.display', 'clinic')" target="_blank" class="flex items-center gap-2 px-3 py-2 text-sm font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition shadow-sm">
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 20.25h12m-7.5-3v3m3-3v3m-10.125-3h17.25c.621 0 1.125-.504 1.125-1.125V4.125c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v12c0 .621.504 1.125 1.125 1.125Z" /></svg>
                     📺 Queue Display
@@ -307,7 +328,7 @@ const isToday = (day) => {
 
                     <PrimaryButton @click="openBookModal()" class="shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-0.5 whitespace-nowrap">
                         <PlusIcon class="h-5 w-5 mr-2" />
-                        Book Appointment
+                        {{ bookButtonText }}
                     </PrimaryButton>
                 </div>
 
@@ -372,30 +393,31 @@ const isToday = (day) => {
 
                     <div class="bg-white shadow-lg rounded-xl overflow-hidden border border-gray-200">
                         <div class="grid grid-cols-7 bg-gray-50 border-b border-gray-200">
-                            <div v-for="day in daysOfWeek" :key="day" class="py-3 text-center text-xs font-bold text-gray-500 uppercase tracking-widest">
-                                {{ day }}
+                            <div v-for="day in daysOfWeek" :key="day" class="py-2 md:py-3 text-center text-[10px] md:text-xs font-bold text-gray-500 uppercase tracking-widest truncate">
+                                <span class="max-md:hidden">{{ day }}</span>
+                                <span class="md:hidden">{{ day.charAt(0) }}</span>
                             </div>
                         </div>
 
                         <div class="grid grid-cols-7 auto-rows-fr bg-gray-200 gap-px">
-                            <div v-for="i in firstDayOfMonth" :key="'blank-' + i" class="bg-white min-h-[120px] bg-gray-50/30"></div>
+                            <div v-for="i in firstDayOfMonth" :key="'blank-' + i" class="bg-white max-md:min-h-[60px] max-md:aspect-square md:min-h-[120px] bg-gray-50/30"></div>
 
                             <div v-for="day in daysInMonth" :key="day"
                                  @click="openDayModal(day)"
-                                 class="bg-white min-h-[120px] p-2 transition hover:bg-blue-50/50 cursor-pointer group relative flex flex-col"
+                                 class="bg-white max-md:min-h-[60px] max-md:aspect-square md:min-h-[120px] p-1 md:p-2 transition hover:bg-blue-50/50 cursor-pointer group relative flex flex-col items-center md:items-stretch justify-start"
                                  :class="{ 'bg-blue-50 ring-2 ring-inset ring-blue-400 z-10': isToday(day) }">
 
-                                <div class="flex justify-between items-start mb-1">
-                                    <span class="text-sm font-medium rounded-full w-7 h-7 flex items-center justify-center"
+                                <div class="flex max-md:flex-col justify-between items-center md:items-start w-full mb-1">
+                                    <span class="text-sm font-medium rounded-full w-6 h-6 md:w-7 md:h-7 flex items-center justify-center"
                                           :class="isToday(day) ? 'bg-blue-600 text-white shadow-md' : 'text-gray-700'">
                                         {{ day }}
                                     </span>
-                                    <span v-if="appointmentsByDay[day]" class="text-[10px] font-bold bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-full border">
+                                    <span v-if="appointmentsByDay[day]" class="max-md:hidden inline-block text-[10px] font-bold bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-full border">
                                         {{ appointmentsByDay[day].length }}
                                     </span>
                                 </div>
 
-                                <div class="flex-1 flex flex-col gap-1 overflow-hidden">
+                                <div class="max-md:hidden flex-1 flex flex-col gap-1 overflow-hidden">
                                     <div v-for="apt in appointmentsByDay[day]?.slice(0, 3)" :key="apt.id"
                                          @click.stop="openAppointmentDetail(apt)"
                                          class="text-[10px] px-2 py-1 rounded border shadow-sm truncate transition hover:shadow-md hover:-translate-y-0.5"
@@ -407,6 +429,12 @@ const isToday = (day) => {
                                     <div v-if="appointmentsByDay[day]?.length > 3" class="text-[10px] text-gray-400 text-center mt-auto">
                                         +{{ appointmentsByDay[day].length - 3 }} more
                                     </div>
+                                </div>
+                                
+                                <div class="md:hidden flex flex-wrap gap-[2px] justify-center w-full px-[2px] max-h-[20px] overflow-hidden">
+                                    <span v-for="(apt, index) in appointmentsByDay[day] || []" :key="'dot-'+index" 
+                                          class="w-[6px] h-[6px] rounded-full shadow-sm"
+                                          :class="getDotColor(apt.status)"></span>
                                 </div>
 
                                 <div class="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-white/80 backdrop-blur-[1px] z-20"
@@ -436,7 +464,7 @@ const isToday = (day) => {
 
                     <div class="flex items-center gap-2">
                         <button @click="openBookModal(selectedDay)" class="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-bold hover:bg-blue-700 flex items-center">
-                            <PlusIcon class="w-4 h-4 mr-1"/> Book New
+                            <PlusIcon class="w-4 h-4 mr-1"/> {{ isDoctor ? 'Request New' : 'Book New' }}
                         </button>
                         <button @click="closeDayModal" class="text-gray-400 hover:text-gray-600"><XMarkIcon class="w-6 h-6"/></button>
                     </div>
@@ -480,7 +508,7 @@ const isToday = (day) => {
         <Modal :show="showBookModal" @close="closeBookModal">
             <div class="p-6">
                 <div class="flex justify-between items-center mb-6">
-                    <h2 class="text-lg font-bold text-gray-900">{{ isEditing ? 'Edit Appointment / Reschedule' : 'Book Appointment' }}</h2>
+                    <h2 class="text-lg font-bold text-gray-900">{{ isEditing ? 'Edit Appointment' : bookButtonText }}</h2>
                     <button @click="closeBookModal" class="text-gray-400 hover:text-gray-600"><XMarkIcon class="w-5 h-5"/></button>
                 </div>
 
@@ -537,7 +565,7 @@ const isToday = (day) => {
                     <div class="flex justify-end pt-2">
                         <SecondaryButton @click="closeBookModal" class="mr-3">Cancel</SecondaryButton>
                         <PrimaryButton :class="{ 'opacity-50': bookingForm.processing }" :disabled="bookingForm.processing || !bookingForm.patient_id">
-                            {{ isEditing ? 'Save Changes' : 'Confirm Booking' }}
+                            {{ isEditing ? 'Save Changes' : confirmButtonText }}
                         </PrimaryButton>
                     </div>
                 </form>

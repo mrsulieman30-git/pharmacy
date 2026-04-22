@@ -54,6 +54,29 @@ export default defineConfig({
                             cacheName: 'google-fonts',
                             expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 }
                         }
+                    },
+                    {
+                        urlPattern: /.*\/api\/.*/i,
+                        handler: 'NetworkOnly',
+                        options: {
+                            backgroundSync: {
+                                name: 'api-sync-queue',
+                                options: {
+                                    maxRetentionTime: 24 * 60 // Retry for max of 24 Hours (specified in minutes)
+                                }
+                            }
+                        }
+                    },
+                    {
+                        urlPattern: ({ request }) => request.mode === 'navigate' || request.headers.get('x-inertia'),
+                        handler: 'NetworkFirst',
+                        options: {
+                            cacheName: 'inertia-pages',
+                            expiration: { maxEntries: 50, maxAgeSeconds: 60 * 60 * 24 * 7 }, // Cache for 1 week
+                            cacheableResponse: {
+                                statuses: [0, 200]
+                            }
+                        }
                     }
                 ]
             }

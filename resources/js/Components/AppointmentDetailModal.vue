@@ -137,6 +137,18 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeyDown));
                             <span class="text-xs text-gray-500 block mb-1">Reason for Visit</span>
                             <p class="text-sm text-gray-800 leading-relaxed">{{ appointment.reason_for_visit || 'No reason provided.' }}</p>
                         </div>
+
+                        <!-- Allergies Alert -->
+                        <div v-if="appointment.patient?.allergies?.length > 0" class="mt-4 p-3 bg-red-50 border border-red-200 rounded-xl">
+                            <h5 class="text-[10px] font-black text-red-600 uppercase tracking-widest mb-2 flex items-center">
+                                <ExclamationTriangleIcon class="w-3.5 h-3.5 mr-1.5"/> Allergies
+                            </h5>
+                            <ul class="list-disc pl-4 text-xs font-bold text-red-700 space-y-1">
+                                <li v-for="(alg, idx) in appointment.patient.allergies" :key="idx">
+                                    {{ typeof alg === 'string' ? alg : (alg.name || alg) }}
+                                </li>
+                            </ul>
+                        </div>
                     </div>
                 </div>
             </div>

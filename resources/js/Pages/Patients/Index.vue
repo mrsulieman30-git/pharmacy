@@ -43,7 +43,8 @@ watch(search, debounce((value) => {
 
                 <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
                     <div class="p-6 bg-white border-b border-gray-200 overflow-x-auto">
-                        <table class="min-w-full divide-y divide-gray-200">
+                        <!-- Desktop Table -->
+                        <table class="min-w-full divide-y divide-gray-200 max-md:hidden">
                             <thead class="bg-gray-50">
                                 <tr>
                                     <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{{ $t('Patient Info') }}</th>
@@ -90,6 +91,38 @@ watch(search, debounce((value) => {
                                 </tr>
                             </tbody>
                         </table>
+                        
+                        <!-- Mobile Cards List -->
+                        <div class="md:hidden grid grid-cols-1 gap-4">
+                            <div v-for="patient in patients.data" :key="'mob-'+patient.id" class="bg-white border rounded-xl p-4 shadow-sm flex flex-col gap-3">
+                                <div class="flex items-center gap-3">
+                                    <img class="h-12 w-12 rounded-full object-cover border" :src="patient.photo_url" alt="" />
+                                    <div>
+                                        <div class="text-base font-bold text-gray-900">{{ patient.first_name }} {{ patient.last_name }}</div>
+                                        <div class="text-xs text-gray-500 font-mono font-bold">{{ patient.uhid }}</div>
+                                    </div>
+                                </div>
+                                <div class="grid grid-cols-2 gap-2 text-sm bg-gray-50 p-3 rounded-lg border border-gray-100">
+                                    <div>
+                                        <div class="text-[10px] text-gray-400 font-bold uppercase tracking-widest">{{ $t('Demographic') }}</div>
+                                        <div class="font-medium text-gray-800">{{ patient.age_display }} • {{ patient.gender }}</div>
+                                    </div>
+                                    <div>
+                                        <div class="text-[10px] text-gray-400 font-bold uppercase tracking-widest">{{ $t('Contact') }}</div>
+                                        <div class="font-medium text-gray-800">{{ patient.primary_phone || '-' }}</div>
+                                    </div>
+                                </div>
+                                <div class="flex justify-between gap-3 mt-1 pt-3 border-t border-gray-100">
+                                    <Link :href="route('patients.show', patient.id)" class="text-indigo-600 hover:text-indigo-900 flex-1 text-center bg-indigo-50 py-2 rounded-lg font-bold text-xs uppercase tracking-wider flex items-center justify-center">
+                                        <EyeIcon class="h-4 w-4 mr-1" /> {{ $t('View') }}
+                                    </Link>
+                                    <Link :href="route('patients.edit', patient.id)" class="text-blue-600 hover:text-blue-900 flex-1 text-center bg-blue-50 py-2 rounded-lg font-bold text-xs uppercase tracking-wider flex items-center justify-center">
+                                        <PencilSquareIcon class="h-4 w-4 mr-1" /> {{ $t('Edit') }}
+                                    </Link>
+                                </div>
+                            </div>
+                        </div>
+
                         <div class="mt-4">
                             <Pagination :links="patients.links" />
                         </div>

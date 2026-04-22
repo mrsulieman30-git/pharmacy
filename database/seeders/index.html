@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Westgard Rules Competition - RED SEA University</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;800&family=Nunito:wght@400;600;700&display=swap" rel="stylesheet">
+    
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        body {
+            font-family: 'Nunito', sans-serif;
+            background-color: #f0f9ff;
+            background-image: 
+                radial-gradient(at 0% 0%, hsla(199,90%,85%,1) 0, transparent 50%), 
+                radial-gradient(at 100% 100%, hsla(38,98%,83%,1) 0, transparent 50%);
+            background-attachment: fixed;
+        }
+        
+        h1, h2, h3, .heading-font {
+            font-family: 'Montserrat', sans-serif;
+        }
+
+        /* Custom Shapes blending curved and sharp edges */
+        .shape-mix-1 {
+            border-radius: 2.5rem 0.5rem 2.5rem 0.5rem;
+        }
+        
+        .shape-mix-2 {
+            border-radius: 0.5rem 2.5rem 0.5rem 2.5rem;
+        }
+
+        .shape-mix-btn {
+            border-radius: 1.5rem 0.25rem 1.5rem 0.25rem;
+        }
+
+        /* Animations */
+        .fade-in {
+            animation: fadeIn 0.5s ease-in forwards;
+            opacity: 0;
+        }
+
+        .slide-up {
+            animation: slideUp 0.4s ease-out forwards;
+            opacity: 0;
+            transform: translateY(20px);
+        }
+
+        @keyframes fadeIn {
+            to { opacity: 1; }
+        }
+
+        @keyframes slideUp {
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .clue-item:nth-child(1) { animation-delay: 0.1s; }
+        .clue-item:nth-child(2) { animation-delay: 0.4s; }
+        .clue-item:nth-child(3) { animation-delay: 0.7s; }
+
+        /* Custom Scrollbar for clues area */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col items-center">
+
+    <div id="app" class="w-full max-w-7xl px-4 py-6 flex flex-col min-h-screen">
+        <!-- Content will be injected here by JavaScript -->
+    </div>
+
+    <script>
+        // --- 1. DATA: 20 Scenarios (Randomized with 4_1s replacing 1_4s) ---
+        const scenarios = [
+            {
+                id: 1, rule: "2_2s", name: "2₂s Rule",
+                data: [0.1, -0.3, 0.5, 2.1, 2.4, 0.2, -0.6, 0.8, 0.1, -0.4],
+                clues: ["Look at Days 4 and 5 closely.", "What do these two consecutive points have in common?", "Both points are on the same side of the mean AND exceed the +2 SD line."],
+                explanation: "2₂s is a REJECTION rule indicating systematic error. Two consecutive points exceed the same +2 SD or -2 SD limit."
+            },
+            {
+                id: 2, rule: "R_4s", name: "R₄s Rule",
+                data: [0.1, 0.5, -0.2, 2.3, -2.1, 0.4, -0.7, 0.5, 0.2, -0.1],
+                clues: ["Notice the dramatic shift between Day 4 and Day 5.", "Day 4 is high, Day 5 is very low.", "The total distance between these two consecutive points is greater than 4 SD."],
+                explanation: "R₄s is a REJECTION rule detecting random error. One point exceeds +2 SD and the immediate next exceeds -2 SD, creating a range > 4 SD."
+            },
+            {
+                id: 3, rule: "1_2s", name: "1₂s Rule",
+                data: [0.2, -0.5, 0.8, -1.1, 2.3, 0.1, -0.4, 0.6, -0.2, 1.0],
+                clues: ["Observe the data point on Day 5.", "Is it outside the acceptable green/yellow limits?", "It exceeds 2 SD, but does not reach 3 SD."],
+                explanation: "1₂s is a WARNING rule. One point exceeds the ±2 SD limit. We must inspect the data but usually do not reject the run unless other rules are broken."
+            },
+            {
+                id: 4, rule: "10_x", name: "10x̄ Rule",
+                data: [-0.5, 0.2, -1.1, -0.8, -1.4, -0.9, -1.2, -1.5, -0.7, -1.3, -0.6, -1.1],
+                clues: ["Look below the green mean line.", "Starting from Day 3, how many points stay in the negative zone?", "Exactly 10 consecutive points are below the mean."],
+                explanation: "10x̄ is a REJECTION rule. A clear negative shift (systematic error) has occurred in the method requiring recalibration or maintenance."
+            },
+            {
+                id: 5, rule: "1_3s", name: "1₃s Rule",
+                data: [0.5, -0.2, 0.8, 0.1, -3.4, -0.5, 0.2, -0.1, 0.7, 0.0],
+                clues: ["Look for a severe drop in the data.", "Check Day 5.", "The point falls below the critical -3 SD line."],
+                explanation: "1₃s is a REJECTION rule indicating strong random error. The value is excessively lower than the mean."
+            },
+            {
+                id: 6, rule: "4_1s", name: "4₁s Rule",
+                data: [0.4, -0.2, 0.6, 0.1, 1.2, 1.5, 1.1, 1.4, 0.8, 0.0],
+                clues: ["Look at the stretch of days from Day 5 to Day 8.", "Are they scattered around the mean or staying in one zone?", "Four consecutive points are all consistently above the +1 SD line."],
+                explanation: "4₁s is a REJECTION rule indicating systematic error. Four consecutive control measurements exceed the same +1 SD or -1 SD limit."
+            },
+            {
+                id: 7, rule: "1_2s", name: "1₂s Rule",
+                data: [0.0, 0.5, -0.1, 0.2, 0.8, -0.4, 0.1, 2.2, -0.5, 0.3],
+                clues: ["Most points are tightly grouped near the mean.", "Look at Day 8.", "It slightly exceeds the +2 SD warning line."],
+                explanation: "1₂s WARNING rule. Day 8 exceeded 2 SD. Since subsequent points returned to normal, the run might be acceptable, but it serves as a warning."
+            },
+            {
+                id: 8, rule: "2_2s", name: "2₂s Rule",
+                data: [-0.2, 0.4, -0.5, -2.2, -2.5, 0.1, 0.8, -0.3, 0.4, 0.1],
+                clues: ["Look at the sequence of Days 4 and 5.", "Are they scattered or trending together?", "Both points are consecutively below the -2 SD limit."],
+                explanation: "2₂s is a REJECTION rule for systematic error. Two consecutive points violate the -2 SD limit on the same side."
+            },
+            {
+                id: 9, rule: "R_4s", name: "R₄s Rule",
+                data: [0.1, -0.5, 0.8, 2.5, -2.2, 0.4, 0.4, -0.3, 0.5, 0.0],
+                clues: ["Examine Days 4 and 5.", "Day 4 is highly positive (+2.5).", "Day 5 abruptly crashes to highly negative (-2.2). The difference is 4.7 SD."],
+                explanation: "R₄s REJECTION rule. This massive swing within consecutive runs signifies high imprecision/random error."
+            },
+            {
+                id: 10, rule: "1_3s", name: "1₃s Rule",
+                data: [-0.2, 0.5, 0.1, -0.8, 3.2, 0.4, -0.1, 0.9, -0.5, 0.2],
+                clues: ["Look for a massive spike in the chart.", "Focus your attention on Day 5.", "The point completely crosses the red 3 SD line."],
+                explanation: "1₃s is a REJECTION rule indicating an unacceptable random error. One point exceeds the ±3 SD limit. The run must be rejected."
+            },
+            {
+                id: 11, rule: "4_1s", name: "4₁s Rule",
+                data: [-0.3, 0.5, -0.1, -1.3, -1.6, -1.2, -1.5, -0.2, 0.7, -0.1],
+                clues: ["Check the sequence between Day 4 and Day 7.", "They are all grouped together below the mean.", "Exactly four consecutive points have dropped below the -1 SD limit."],
+                explanation: "4₁s REJECTION rule. Seeing four consecutive points below -1 SD indicates a clear negative shift (systematic error) in the assay performance."
+            },
+            {
+                id: 12, rule: "10_x", name: "10x̄ Rule",
+                data: [0.2, -0.1, 1.2, 0.8, 1.5, 0.9, 1.1, 1.4, 0.7, 1.3, 0.5, 1.2],
+                clues: ["Don't look for points outside 2 SD or 3 SD.", "Look at the overall trend starting from Day 3.", "Count the number of consecutive points falling on the POSITIVE side of the mean (0)."],
+                explanation: "10x̄ is a REJECTION rule indicating a shift or systematic error. 10 consecutive control measurements fall on one side of the mean."
+            },
+            {
+                id: 13, rule: "2_2s", name: "2₂s Rule",
+                data: [0.3, 0.1, -0.4, 0.5, 0.2, -2.3, -2.1, 0.5, -0.1, 0.4],
+                clues: ["Check the lower bounds on Days 6 and 7.", "Both points are outside the acceptable yellow zone.", "Two consecutive points are below -2 SD."],
+                explanation: "2₂s REJECTION rule. Consecutive failures below -2 SD confirm a systematic error rather than just a random fluke."
+            },
+            {
+                id: 14, rule: "1_2s", name: "1₂s Rule",
+                data: [-0.1, 0.4, -0.6, 1.2, -2.4, 0.3, 0.5, -0.2, 0.1, -0.8],
+                clues: ["Scan the lower half of the chart.", "Focus on Day 5.", "It crosses the lower orange dashed line (-2 SD) but not the red line."],
+                explanation: "1₂s is a WARNING rule. One point exceeds the -2 SD limit. Trigger for careful review of subsequent data."
+            },
+            {
+                id: 15, rule: "4_1s", name: "4₁s Rule",
+                data: [0.5, -0.2, 0.1, 0.8, -0.4, 1.1, 1.8, 1.3, 1.6, -0.2],
+                clues: ["Focus on the cluster of points right before the last day.", "Days 6, 7, 8, and 9 share a specific characteristic.", "All four of these consecutive points are strictly above the +1 SD threshold."],
+                explanation: "4₁s REJECTION rule. A sustained shift where four points continuously exceed +1 SD points to a systematic calibration or reagent issue."
+            },
+            {
+                id: 16, rule: "R_4s", name: "R₄s Rule",
+                data: [0.6, -0.4, 0.2, -2.4, 2.1, -0.5, 0.8, -0.1, 0.3, -0.2],
+                clues: ["Look at the sharp zig-zag between Day 4 and Day 5.", "One point is below -2 SD, the very next is above +2 SD.", "The span between these points creates a massive gap > 4 SD."],
+                explanation: "R₄s is a REJECTION rule. A huge jump between consecutive points indicates severe random error in the testing system."
+            },
+            {
+                id: 17, rule: "10_x", name: "10x̄ Rule",
+                data: [1.8, 1.2, 1.5, 0.8, 1.1, 1.7, 1.4, 0.9, 1.3, 1.6, 0.5, 1.0],
+                clues: ["Look at the entire chart.", "Where is the mean line (0) relative to the data?", "All points from Day 1 to Day 10 are above the mean line."],
+                explanation: "10x̄ REJECTION rule. The entire dataset is shifted upwards. This systematic error could be due to a new reagent lot or calibration shift."
+            },
+            {
+                id: 18, rule: "1_3s", name: "1₃s Rule",
+                data: [0.8, -0.5, 0.2, 0.9, -0.1, 0.4, 0.0, 3.1, -0.2, 0.5],
+                clues: ["The run looks stable until the later days.", "Look closely at Day 8.", "A sudden spike crosses the +3 SD threshold."],
+                explanation: "1₃s REJECTION rule. Even if surrounding data is good, a single point > 3 SD indicates unacceptable random error."
+            },
+            {
+                id: 19, rule: "2_2s", name: "2₂s Rule",
+                data: [-0.5, 0.8, -0.1, 0.4, -0.3, 0.2, 0.7, 2.2, 2.6, 0.1],
+                clues: ["Look toward the end of the run (Days 8 and 9).", "An upward trend forms.", "Both Day 8 and Day 9 cross the +2 SD line consecutively."],
+                explanation: "2₂s REJECTION rule. The emergence of two consecutive >2 SD points indicates a developing systematic error."
+            },
+            {
+                id: 20, rule: "1_3s", name: "1₃s Rule",
+                data: [0.2, -0.5, 0.4, -0.1, 0.8, -0.3, 0.1, -3.2, 0.5, -0.2],
+                clues: ["Look towards the latter half of the data points.", "Check Day 8.", "The value plunges below the -3 SD limit."],
+                explanation: "1₃s REJECTION rule. A significant random error occurred on Day 8, invalidating the run."
+            }
+        ];
+
+        // --- 2. STATE MANAGEMENT ---
+        let currentState = {
+            screen: 'intro', // intro, game, result
+            currentScenarioIdx: 0,
+            phase: 'chart', // chart, clues, answer
+            boysScore: 0,
+            girlsScore: 0,
+            chartInstance: null
+        };
+
+        const appDiv = document.getElementById('app');
+
+        // --- 3. RENDER FUNCTIONS ---
+
+        function render() {
+            if (currentState.screen === 'intro') {
+                appDiv.innerHTML = getIntroHTML();
+            } else if (currentState.screen === 'game') {
+                appDiv.innerHTML = getGameHTML();
+                initChart(); // Draw chart after DOM is updated
+            } else if (currentState.screen === 'result') {
+                appDiv.innerHTML = getResultHTML();
+            }
+        }
+
+        // HTML Templates
+        function getIntroHTML() {
+            return `
+                <div class="flex-grow flex flex-col items-center justify-center fade-in">
+                    <div class="bg-white p-10 shadow-2xl shape-mix-1 max-w-2xl w-full text-center border-t-8 border-cyan-500 relative overflow-hidden">
+                        
+                        <!-- Decorative bg shapes -->
+                        <div class="absolute -top-10 -right-10 w-32 h-32 bg-yellow-200 rounded-full mix-blend-multiply filter blur-xl opacity-70"></div>
+                        <div class="absolute -bottom-10 -left-10 w-32 h-32 bg-cyan-200 rounded-full mix-blend-multiply filter blur-xl opacity-70"></div>
+
+                        <div class="relative z-10">
+                            <h3 class="text-cyan-600 font-bold tracking-widest uppercase mb-2">RED SEA University</h3>
+                            <h4 class="text-slate-500 font-semibold mb-6">Medical Lab - Semester 8</h4>
+                            
+                            <h1 class="text-4xl md:text-5xl font-extrabold text-slate-800 mb-6 leading-tight">
+                                QC Westgard Rules <br><span class="text-orange-500">Mastery Challenge</span>
+                            </h1>
+                            
+                            <p class="text-slate-600 mb-8 text-lg">
+                                Welcome to the ultimate Boys vs. Girls QC challenge. Analyze the Levey-Jennings charts, uncover the clues, and determine the exact Westgard rule violation!
+                            </p>
+                            
+                            <button onclick="startGame()" class="shape-mix-btn bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-bold py-4 px-10 text-xl shadow-lg btn-hover focus:outline-none focus:ring-4 focus:ring-cyan-300">
+                                <i class="fa-solid fa-play mr-2"></i> Start Competition
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function getGameHTML() {
+            const scenario = scenarios[currentState.currentScenarioIdx];
+            const isBoysTurn = currentState.currentScenarioIdx % 2 === 0;
+            
+            let phaseContent = '';
+            
+            // Phase Logic
+            if (currentState.phase === 'chart') {
+                phaseContent = `
+                    <div class="text-center slide-up">
+                        <h3 class="text-xl font-bold text-slate-700 mb-4">Analyze the Chart! What rule is violated?</h3>
+                        <button onclick="showClues()" class="shape-mix-btn bg-yellow-400 hover:bg-yellow-500 text-slate-800 font-bold py-3 px-8 shadow-md btn-hover transition-colors">
+                            <i class="fa-solid fa-magnifying-glass mr-2"></i> Need Clues?
+                        </button>
+                    </div>
+                `;
+            } else if (currentState.phase === 'clues') {
+                phaseContent = `
+                    <div class="slide-up w-full">
+                        <h3 class="text-xl font-bold text-slate-700 mb-4 text-center border-b pb-2"><i class="fa-solid fa-lightbulb text-yellow-500 mr-2"></i> Teacher's Clues</h3>
+                        <ul class="space-y-3 mb-6 px-4">
+                            ${scenario.clues.map(clue => `
+                                <li class="clue-item flex items-start bg-blue-50 p-3 rounded-lg border-l-4 border-blue-400 shadow-sm">
+                                    <i class="fa-solid fa-arrow-right text-blue-500 mt-1 mr-3"></i>
+                                    <span class="text-slate-700 font-semibold">${clue}</span>
+                                </li>
+                            `).join('')}
+                        </ul>
+                        <div class="text-center mt-6">
+                            <button onclick="revealAnswer()" class="shape-mix-btn bg-gradient-to-r from-orange-400 to-red-500 text-white font-bold py-3 px-8 shadow-md btn-hover">
+                                <i class="fa-solid fa-eye mr-2"></i> Reveal Answer
+                            </button>
+                        </div>
+                    </div>
+                `;
+            } else if (currentState.phase === 'answer') {
+                phaseContent = `
+                    <div class="slide-up w-full text-center">
+                        <div class="bg-green-100 border-2 border-green-400 rounded-2xl p-6 mb-6 shadow-inner">
+                            <h2 class="text-3xl font-extrabold text-green-700 mb-2">${scenario.name}</h2>
+                            <p class="text-green-800 font-medium text-lg">${scenario.explanation}</p>
+                        </div>
+                        
+                        <h3 class="text-xl font-bold text-slate-700 mb-4">Did the ${isBoysTurn ? 'Boys' : 'Girls'} get it right?</h3>
+                        
+                        <div class="flex justify-center gap-4">
+                            <button onclick="scorePoint(true)" class="shape-mix-btn bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-6 shadow-md btn-hover">
+                                <i class="fa-solid fa-check-circle mr-2"></i> Yes (+1 Point)
+                            </button>
+                            <button onclick="scorePoint(false)" class="shape-mix-btn bg-red-500 hover:bg-red-600 text-white font-bold py-3 px-6 shadow-md btn-hover">
+                                <i class="fa-solid fa-times-circle mr-2"></i> No (0 Points)
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }
+
+            return `
+                <!-- Header / Scoreboard -->
+                <header class="flex justify-between items-center bg-white p-4 shadow-md rounded-2xl mb-6 mx-2 border-b-4 ${isBoysTurn ? 'border-blue-500' : 'border-pink-500'} transition-colors duration-500">
+                    <div class="flex items-center gap-3">
+                        <div class="bg-blue-100 text-blue-700 font-bold px-4 py-2 rounded-xl border border-blue-200">
+                            BOYS <span class="text-2xl ml-2">${currentState.boysScore}</span>
+                        </div>
+                    </div>
+                    
+                    <div class="text-center flex-grow">
+                        <div class="text-sm font-bold text-slate-400 uppercase tracking-wider mb-1">Chart ${currentState.currentScenarioIdx + 1} of 20</div>
+                        <div class="inline-block px-6 py-2 rounded-full font-extrabold text-white text-lg shadow-sm ${isBoysTurn ? 'bg-blue-500' : 'bg-pink-500'}">
+                            ${isBoysTurn ? "<i class='fa-solid fa-mars mr-2'></i> BOYS' TURN" : "<i class='fa-solid fa-venus mr-2'></i> GIRLS' TURN"}
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-3">
+                        <div class="bg-pink-100 text-pink-700 font-bold px-4 py-2 rounded-xl border border-pink-200">
+                            <span class="text-2xl mr-2">${currentState.girlsScore}</span> GIRLS
+                        </div>
+                    </div>
+                </header>
+
+                <!-- Main Content Area -->
+                <div class="flex-grow grid grid-cols-1 lg:grid-cols-3 gap-6 w-full">
+                    
+                    <!-- Chart Section -->
+                    <div class="lg:col-span-2 bg-white p-4 shadow-xl shape-mix-2 flex flex-col justify-center border border-slate-100">
+                        <h2 class="text-center font-bold text-slate-600 mb-2">Levey-Jennings QC Chart</h2>
+                        <div class="relative w-full h-80 md:h-[400px]">
+                            <canvas id="qcChart"></canvas>
+                        </div>
+                    </div>
+
+                    <!-- Interaction Section -->
+                    <div class="bg-white p-6 shadow-xl shape-mix-1 flex flex-col items-center justify-center border border-slate-100 min-h-[300px]">
+                        ${phaseContent}
+                    </div>
+                </div>
+            `;
+        }
+
+        function getResultHTML() {
+            let winnerText = "";
+            let winnerColor = "";
+            if (currentState.boysScore > currentState.girlsScore) {
+                winnerText = "BOYS WIN!";
+                winnerColor = "text-blue-600";
+            } else if (currentState.girlsScore > currentState.boysScore) {
+                winnerText = "GIRLS WIN!";
+                winnerColor = "text-pink-600";
+            } else {
+                winnerText = "IT'S A TIE!";
+                winnerColor = "text-yellow-600";
+            }
+
+            return `
+                <div class="flex-grow flex flex-col items-center justify-center fade-in">
+                    <div class="bg-white p-10 shadow-2xl rounded-3xl max-w-2xl w-full text-center border-t-8 border-green-500 relative overflow-hidden">
+                        
+                        <!-- Confetti simulated background -->
+                        <div class="absolute inset-0 opacity-10 pointer-events-none" style="background-image: radial-gradient(circle, #000 2px, transparent 2px); background-size: 20px 20px;"></div>
+
+                        <div class="relative z-10">
+                            <h2 class="text-2xl font-bold text-slate-500 mb-2">Competition Complete</h2>
+                            <h1 class="text-5xl font-extrabold ${winnerColor} mb-8 uppercase tracking-widest">${winnerText}</h1>
+                            
+                            <div class="flex justify-center gap-8 mb-10">
+                                <div class="bg-blue-50 border-2 border-blue-200 rounded-2xl p-6 w-40 shadow-sm">
+                                    <i class="fa-solid fa-mars text-4xl text-blue-400 mb-2"></i>
+                                    <div class="text-slate-600 font-bold mb-1">Boys</div>
+                                    <div class="text-4xl font-extrabold text-blue-700">${currentState.boysScore}</div>
+                                </div>
+                                <div class="bg-pink-50 border-2 border-pink-200 rounded-2xl p-6 w-40 shadow-sm">
+                                    <i class="fa-solid fa-venus text-4xl text-pink-400 mb-2"></i>
+                                    <div class="text-slate-600 font-bold mb-1">Girls</div>
+                                    <div class="text-4xl font-extrabold text-pink-700">${currentState.girlsScore}</div>
+                                </div>
+                            </div>
+                            
+                            <button onclick="resetGame()" class="shape-mix-btn bg-slate-800 hover:bg-slate-700 text-white font-bold py-3 px-8 shadow-lg btn-hover transition-colors">
+                                <i class="fa-solid fa-rotate-right mr-2"></i> Play Again
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // --- 4. LOGIC FUNCTIONS ---
+
+        function startGame() {
+            currentState.screen = 'game';
+            currentState.currentScenarioIdx = 0;
+            currentState.boysScore = 0;
+            currentState.girlsScore = 0;
+            currentState.phase = 'chart';
+            render();
+        }
+
+        function showClues() {
+            currentState.phase = 'clues';
+            render();
+        }
+
+        function revealAnswer() {
+            currentState.phase = 'answer';
+            render();
+        }
+
+        function scorePoint(isCorrect) {
+            if (isCorrect) {
+                const isBoysTurn = currentState.currentScenarioIdx % 2 === 0;
+                if (isBoysTurn) currentState.boysScore++;
+                else currentState.girlsScore++;
+            }
+            
+            // Next Question or End
+            if (currentState.currentScenarioIdx < scenarios.length - 1) {
+                currentState.currentScenarioIdx++;
+                currentState.phase = 'chart';
+                render();
+            } else {
+                currentState.screen = 'result';
+                render();
+            }
+        }
+
+        function resetGame() {
+            currentState.screen = 'intro';
+            render();
+        }
+
+        // --- 5. CHART.JS CONFIGURATION ---
+        
+        function createSDLine(length, value, color, label) {
+            return {
+                label: label,
+                data: Array(length).fill(value),
+                borderColor: color,
+                borderWidth: value === 0 ? 2 : 1.5,
+                borderDash: value === 0 ? [] : [6, 4],
+                pointRadius: 0,
+                pointHoverRadius: 0,
+                fill: false,
+                tension: 0
+            };
+        }
+
+        function initChart() {
+            const ctx = document.getElementById('qcChart');
+            if(!ctx) return;
+
+            // Destroy existing chart if any
+            if (currentState.chartInstance) {
+                currentState.chartInstance.destroy();
+            }
+
+            const scenarioData = scenarios[currentState.currentScenarioIdx].data;
+            const labels = scenarioData.map((_, i) => `Day ${i + 1}`);
+
+            const datasets = [
+                {
+                    label: 'QC Value',
+                    data: scenarioData,
+                    borderColor: '#0f172a', // Slate 900
+                    backgroundColor: '#cbd5e1', // Slate 300
+                    pointBackgroundColor: scenarioData.map(v => Math.abs(v) >= 3 ? '#ef4444' : (Math.abs(v) >= 2 ? '#f59e0b' : '#3b82f6')),
+                    pointBorderColor: '#fff',
+                    pointBorderWidth: 2,
+                    pointRadius: 6,
+                    pointHoverRadius: 9,
+                    borderWidth: 3,
+                    fill: false,
+                    tension: 0.1,
+                    zIndex: 10 // draw above lines
+                },
+                createSDLine(scenarioData.length, 4, '#dc2626', '+4 SD'), // Red
+                createSDLine(scenarioData.length, 3, '#ef4444', '+3 SD'), // Lighter Red
+                createSDLine(scenarioData.length, 2, '#f97316', '+2 SD'), // Orange
+                createSDLine(scenarioData.length, 1, '#eab308', '+1 SD'), // Yellow
+                createSDLine(scenarioData.length, 0, '#22c55e', 'Mean'),   // Green Solid
+                createSDLine(scenarioData.length, -1, '#eab308', '-1 SD'),
+                createSDLine(scenarioData.length, -2, '#f97316', '-2 SD'),
+                createSDLine(scenarioData.length, -3, '#ef4444', '-3 SD'),
+                createSDLine(scenarioData.length, -4, '#dc2626', '-4 SD')
+            ];
+
+            currentState.chartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: datasets
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: {
+                        duration: 800,
+                        easing: 'easeOutQuart'
+                    },
+                    plugins: {
+                        legend: {
+                            display: false // Hide legend to keep it clean, relying on axes and tooltip
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    if(context.datasetIndex === 0) {
+                                        return `Value: ${context.parsed.y} SD`;
+                                    }
+                                    return context.dataset.label;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            min: -4.5,
+                            max: 4.5,
+                            ticks: {
+                                stepSize: 1,
+                                font: {
+                                    family: "'Nunito', sans-serif",
+                                    weight: 'bold'
+                                }
+                            },
+                            grid: {
+                                display: false // We are drawing our own SD lines
+                            },
+                            title: {
+                                display: true,
+                                text: 'Standard Deviation (SD)',
+                                font: { weight: 'bold', family: "'Montserrat', sans-serif" }
+                            }
+                        },
+                        x: {
+                            grid: {
+                                color: '#f1f5f9'
+                            },
+                            ticks: {
+                                font: { family: "'Nunito', sans-serif" }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // --- INITIALIZATION ---
+        // Run initial render
+        render();
+
+    </script>
+</body>
+</html>

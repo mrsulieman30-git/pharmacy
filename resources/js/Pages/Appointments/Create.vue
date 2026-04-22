@@ -1,6 +1,6 @@
-<script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
-import { Head, useForm } from '@inertiajs/vue3';
+import { Head, useForm, usePage } from '@inertiajs/vue3';
+import { computed } from 'vue';
 
 // These props come from your AppointmentsController::create method
 const props = defineProps({
@@ -8,27 +8,36 @@ const props = defineProps({
     clinicians: { type: Array, default: () => [] }, // List of doctors/nurses
 });
 
+const page = usePage();
+const user = computed(() => page.props.auth.user);
+const isDoctor = computed(() => ['doctor', 'clinician'].includes(user.value.role?.toLowerCase()));
+
+const pageTitle = computed(() => isDoctor.value ? 'Request Appointment' : 'Book New Appointment');
+const buttonText = computed(() => isDoctor.value ? 'Send Request' : 'Schedule Appointment');
+
 const form = useForm({
     patient_id: '',
     clinician_id: '', // CRITICAL: This must match the database column name
     appointment_time: '',
-    reason: '',
-    type: 'Consultation', // Default value
+    reason_for_visit: '', // Matches backend
+    duration_minutes: 15,
 });
 
 const submit = () => {
     form.post(route('appointments.store'), {
-        onFinish: () => form.reset('reason'),
+        onSuccess: () => {
+            // Optional: redirect or show success
+        },
     });
 };
 </script>
 
 <template>
-    <Head title="Book Appointment" />
+    <Head :title="pageTitle" />
 
     <AuthenticatedLayout>
         <template #header>
-            <h2 class="font-semibold text-xl text-gray-800 leading-tight">Book New Appointment</h2>
+            <h2 class="font-semibold text-xl text-gray-800 leading-tight">{{ pageTitle }}</h2>
         </template>
 
         <div class="py-12">
@@ -56,16 +65,11 @@ const submit = () => {
                                 <div v-if="form.errors.patient_id" class="text-red-500 text-xs mt-1">{{ form.errors.patient_id }}</div>
                             </div>
 
-                            <!-- Clinician Selection (THE FIX IS HERE) -->
+                            <!-- Clinician Selection -->
                             <div class="mb-4">
                                 <label class="block text-gray-700 text-sm font-bold mb-2" for="clinician">
                                     Select Clinician
                                 </label>
-                                <!--
-                                    ERROR PREVENTION:
-                                    1. v-model MUST be "form.clinician_id" (not just "clinician")
-                                    2. :value inside option MUST be "doctor.id"
-                                -->
                                 <select
                                     id="clinician"
                                     v-model="form.clinician_id"
@@ -76,7 +80,6 @@ const submit = () => {
                                         {{ doctor.name }} ({{ doctor.speciality || 'General' }})
                                     </option>
                                 </select>
-                                <!-- This displays the error "Please select a clinician" if it fails -->
                                 <div v-if="form.errors.clinician_id" class="text-red-500 text-xs mt-1">{{ form.errors.clinician_id }}</div>
                             </div>
 
@@ -101,21 +104,35 @@ const submit = () => {
                                 </label>
                                 <textarea
                                     id="reason"
-                                    v-model="form.reason"
+                                    v-model="form.reason_for_visit"
                                     class="shadow border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline"
                                     rows="3"
                                 ></textarea>
-                                <div v-if="form.errors.reason" class="text-red-500 text-xs mt-1">{{ form.errors.reason }}</div>
+                                <div v-if="form.errors.reason_for_visit" class="text-red-500 text-xs mt-1">{{ form.errors.reason_for_visit }}</div>
+                            </div>
+
+                            <!-- Duration (Added for better UX) -->
+                            <div class="mb-4">
+                                <label class="block text-gray-700 text-sm font-bold mb-2" for="duration">
+                                    Duration (Minutes)
+                                </label>
+                                <input
+                                    id="duration"
+                                    type="number"
+                                    v-model="form.duration_minutes"
+                                    class="shadow border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline"
+                                >
+                                <div v-if="form.errors.duration_minutes" class="text-red-500 text-xs mt-1">{{ form.errors.duration_minutes }}</div>
                             </div>
 
                             <!-- Submit Button -->
-                            <div class="flex items-center justify-end">
+                            <div class="flex items-center justify-end gap-2">
                                 <button
                                     class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded focus:outline-none focus:shadow-outline"
                                     type="submit"
                                     :disabled="form.processing"
                                 >
-                                    Schedule Appointment
+                                    {{ buttonText }}
                                 </button>
                             </div>
 

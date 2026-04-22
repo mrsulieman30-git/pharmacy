@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\Appointment;
+use App\Models\AuditLog;
+use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Patient;
-use App\Models\Order;
+use App\Models\User;
 use App\Services\BedOccupancyPredictor;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -113,8 +115,8 @@ class DashboardController extends Controller
                 ->get()
                 ->toArray();
 
-        } elseif (in_array($role, ['lab', 'lab_technician', 'laboratory'])) {
-            // -- LAB VIEW --
+        } elseif (in_array($role, ['lab', 'lab_technician', 'laboratory', 'admin', 'super_admin'])) {
+            // -- LAB VIEW (Now shared with Admin) --
             $stats['pending_lab_orders'] = OrderItem::where('status', 'Pending')
                 ->whereHas('service', fn($q) => $q->where('department', 'Laboratory'))
                 ->whereBetween('created_at', [$startDate, $endDate])
@@ -134,25 +136,13 @@ class DashboardController extends Controller
                 ->whereHas('service', fn($q) => $q->where('department', 'Laboratory'))
                 ->whereBetween('created_at', [$startDate, $endDate])
                 ->count();
-
-        } elseif ($role === 'radiology') {
-            $stats['pending_radio_orders'] = OrderItem::where('status', 'Pending')
-                ->whereHas('service', fn($q) => $q->where('department', 'Radiology'))
-                ->whereBetween('created_at', [$startDate, $endDate])
-                ->count();
-
-        } else {
-            // -- ADMIN/CLERK VIEW --
-            $stats['total_patients'] = Patient::whereBetween('created_at', [$startDate, $endDate])->count();
-
-            $stats['upcoming_appointments'] = Appointment::whereBetween('appointment_time', [$startDate, $endDate])
-                ->where('status', '!=', 'Cancelled')
-                ->count();
-
-            $stats['pending_pharmacy_orders'] = OrderItem::where('status', 'Pending')
-                ->whereHas('service', fn($q) => $q->where('department', 'Pharmacy'))
-                ->whereBetween('created_at', [$startDate, $endDate])
-                ->count();
+            
+            // Re-add generic Admin stats if Admin
+            if (in_array($role, ['admin', 'super_admin'])) {
+                $stats['total_patients'] = Patient::whereBetween('created_at', [$startDate, $endDate])->count();
+                $stats['upcoming_appointments'] = Appointment::whereBetween('appointment_time', [$startDate, $endDate])->where('status', '!=', 'Cancelled')->count();
+                $stats['pending_pharmacy_orders'] = OrderItem::where('status', 'Pending')->whereHas('service', fn($q) => $q->where('department', 'Pharmacy'))->whereBetween('created_at', [$startDate, $endDate])->count();
+            }
         }
 
         // --- GLOBAL INVENTORY ALERTS (For Admin/Analytics Dashboard widgets) ---
@@ -188,10 +178,17 @@ class DashboardController extends Controller
             }
         }
 
+        // --- AUDIT TRAIL (Latest Actions) ---
+        $recentAuditLogs = AuditLog::with('user')
+            ->orderBy('created_at', 'desc')
+            ->take(8)
+            ->get();
+
         return Inertia::render('Dashboard', [
             'stats'                    => $stats,
             'upcomingAppointmentsList' => $upcomingAppointmentsList,
             'bedPrediction'            => $bedPrediction,
+            'recentAuditLogs'          => $recentAuditLogs,
         ]);
     }
 }

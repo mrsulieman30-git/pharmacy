@@ -41,7 +41,10 @@ class UnifiedOrderController extends Controller
              abort(403, 'Unauthorized action.');
         }
 
-        DB::transaction(function () use ($validated, $patient, $user) {
+        $duplicates = [];
+        $addedCount = 0;
+
+        DB::transaction(function () use ($validated, $patient, $user, &$duplicates, &$addedCount) {
 
             // 1. Create Order Header
             $order = Order::create([
@@ -75,46 +78,86 @@ class UnifiedOrderController extends Controller
 
             foreach ($validated['items'] as $itemData) {
                 $service = Service::find($itemData['service_id']);
+                if (!$service) continue;
 
-                // Calculate total cost for this line item
-                $lineTotal = $service->price * $itemData['quantity'];
+                // 2.5 Duplicate Service Prevention / Update Logic
+                // If this patient already has an active (uncompleted) order for this specific service
+                $existingItem = OrderItem::where('service_id', $service->id)
+                    ->whereHas('order', fn($q) => $q->where('patient_id', $patient->id))
+                    ->whereIn('status', ['Pending', 'Pending Payment', 'Sample Collected', 'In Progress', 'Radiology Scheduled', 'OT Scheduled'])
+                    ->latest()
+                    ->first();
 
-                $orderItem = OrderItem::create([
-                    'order_id' => $order->id,
-                    'service_id' => $service->id,
-                    'status' => $initialStatus,
-                    'cost' => $service->price, // Unit price snapshot
-                    'quantity' => $itemData['quantity'],
-                    'notes' => $this->formatNotes($itemData)
-                ]);
-
-                // Add to Bill if OPD
-                if ($bill) {
-                    $bill->items()->create([
+                if ($existingItem) {
+                    // Update if Pending/Pending Payment (Not yet processed)
+                    if (in_array($existingItem->status, ['Pending', 'Pending Payment'])) {
+                        $existingItem->update([
+                            'quantity' => $itemData['quantity'],
+                            'cost' => $service->price,
+                            'notes' => $this->formatNotes($itemData)
+                        ]);
+                        $orderItem = $existingItem;
+                    } else {
+                        // Already processed, treat as duplicate (block)
+                        $duplicates[] = $service->name;
+                        continue;
+                    }
+                } else {
+                    // New Order Item
+                    $orderItem = OrderItem::create([
+                        'order_id' => $order->id,
                         'service_id' => $service->id,
-                        'amount' => $lineTotal, // Total amount for this line
-                        'quantity' => $itemData['quantity']
+                        'status' => $initialStatus,
+                        'cost' => $service->price, // Unit price snapshot
+                        'quantity' => $itemData['quantity'],
+                        'notes' => $this->formatNotes($itemData)
                     ]);
-                    $bill->increment('total_amount', $lineTotal);
                 }
 
-                // IPD MAR Generation (Pharmacy Items)
+                // 4. Add/Update Bill if OPD (EXCLUDING Pharmacy Items to prevent double-billing)
+                if ($bill && $service->department !== 'Pharmacy') {
+                    $lineTotal = $service->price * $itemData['quantity'];
+                    
+                    $billItem = $bill->items()->where('service_id', $service->id)->first();
+                    if ($billItem) {
+                        $billItem->update([
+                            'quantity' => $itemData['quantity'],
+                            'amount' => $lineTotal
+                        ]);
+                    } else {
+                        $bill->items()->create([
+                            'service_id' => $service->id,
+                            'amount' => $lineTotal,
+                            'quantity' => $itemData['quantity']
+                        ]);
+                    }
+                    $bill->recalculateTotals();
+                }
+
+                $addedCount++;
+
+                // IPD MAR Generation / Update (Pharmacy Items)
                 if (($itemData['type'] ?? '') === 'Pharmacy' && $admission) {
                     $freq = intval($itemData['frequency'] ?? 1);
                     $duration = intval($itemData['duration'] ?? 1);
 
-                    $mar = MedicationAdministration::create([
-                        'admission_id' => $admission->id,
-                        'order_item_id' => $orderItem->id,
-                        'drug_name' => $service->name,
-                        'dose' => $itemData['dose'] ?? 'Standard',
-                        'frequency' => $freq,
-                        'duration_days' => $duration,
-                        'status' => 'Pending', // Pending Pharmacy Dispense
-                        'ordered_by_user_id' => $user->id
-                    ]);
+                    // Find or Create MAR
+                    $mar = MedicationAdministration::updateOrCreate(
+                        ['order_item_id' => $orderItem->id],
+                        [
+                            'admission_id' => $admission->id,
+                            'drug_name' => $service->name,
+                            'dose' => $itemData['dose'] ?? 'Standard',
+                            'frequency' => $freq,
+                            'duration_days' => $duration,
+                            'status' => 'Pending', // Pending Pharmacy Dispense
+                            'ordered_by_user_id' => $user->id
+                        ]
+                    );
 
-                    // Generate Doses Schedule
+                    // REGENERATE Doses Schedule (Clear old schedule if updated)
+                    $mar->doses()->delete();
+
                     $startTime = Carbon::now();
                     $intervalHours = 24 / max(1, $freq);
 
@@ -132,7 +175,16 @@ class UnifiedOrderController extends Controller
             }
         });
 
-        return back()->with('success', 'Order submitted successfully.');
+        if ($addedCount === 0 && count($duplicates) > 0) {
+            return back()->with('error', 'All items were already pending for this patient: ' . implode(', ', $duplicates));
+        }
+
+        $msg = 'Order submitted successfully.';
+        if (count($duplicates) > 0) {
+            $msg .= ' Note: Skipped duplicates: ' . implode(', ', $duplicates);
+        }
+
+        return back()->with('success', $msg);
     }
 
     private function formatNotes($item)

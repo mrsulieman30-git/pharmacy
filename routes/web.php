@@ -177,6 +177,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/results/bulk', [LabController::class, 'bulkStoreResults'])->name('results.bulk'); // Bulk entry support
         Route::post('/results/{orderItem}', [LabController::class, 'storeResult'])->name('storeResult');
 
+        // Queue Displays
+        Route::get('/queue/patient', [\App\Http\Controllers\Lab\QueueDisplayController::class, 'patient'])->name('queue.patient');
+        Route::get('/queue/staff', [\App\Http\Controllers\Lab\QueueDisplayController::class, 'staff'])->name('queue.staff');
+
         // Verification & QC
         Route::post('/results/{labResult}/verify', [LabController::class, 'verifyResult'])->name('results.verify');
         Route::post('/results/{labResult}/reject', [LabController::class, 'rejectResult'])->name('results.reject');
@@ -423,7 +427,7 @@ Route::middleware('auth')->prefix('api/ai')->name('api.ai.')->group(function () 
     Route::post('/diagnose', [\App\Http\Controllers\Api\AiController::class, 'diagnose'])->name('diagnose')->middleware('throttle:10,1');
 });
 
-Route::prefix('portal')->middleware('auth')->name('portal.')->group(function () {
+Route::prefix('portal')->middleware('auth:patient_portal,web')->name('portal.')->group(function () {
     Route::get('/dashboard', [PatientPortalController::class, 'dashboard'])->name('dashboard');
     Route::get('/appointments', [PatientPortalController::class, 'appointments'])->name('appointments');
     Route::get('/bills', [PatientPortalController::class, 'bills'])->name('bills');

@@ -281,6 +281,34 @@ const calculateAge = (dob) => {
     return new Date().getFullYear() - new Date(dob).getFullYear();
 };
 
+const formatTimeAgo = (dateString) => {
+    if (!dateString) return '';
+    const date = new Date(dateString);
+    const now = new Date();
+    const seconds = Math.floor((now - date) / 1000);
+
+    if (seconds < 60) return 'just now';
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return `${minutes}m ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours}h ago`;
+    const days = Math.floor(hours / 24);
+    if (days < 7) return `${days}d ago`;
+    
+    return date.toLocaleDateString();
+};
+
+const formatDateTime = (dateString) => {
+    if (!dateString) return '';
+    return new Date(dateString).toLocaleString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true
+    });
+};
+
 const mapCellCount = (val) => {
     return val || '0–2 /HPF (Normal)';
 };
@@ -518,11 +546,6 @@ const filteredSidebarOrders = computed(() => {
 });
 
 // --- Actions ---
-
-const refreshDashboard = () => {
-    isRefreshing.value = true;
-    router.reload({ onFinish: () => isRefreshing.value = false });
-};
 
 // 1. Collection
 const openCollectionModal = (group) => {
@@ -893,13 +916,14 @@ const printHistory = () => {
                     <BeakerIcon class="w-6 h-6 mr-2 text-indigo-600"/> {{ $t('Laboratory') }}
                 </h2>
                 <div class="flex gap-3">
-                    <a :href="route('queue.display', 'lab')" target="_blank" class="flex items-center gap-2 px-3 py-2 text-sm font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 transition shadow-sm" :title="$t('Open Lab Queue on External Display')">
+                    <a :href="route('lab.queue.patient')" target="_blank" class="flex items-center gap-2 px-3 py-2 text-sm font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 transition shadow-sm" :title="$t('Open Patient Queue on External Display')">
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 20.25h12m-7.5-3v3m3-3v3m-10.125-3h17.25c.621 0 1.125-.504 1.125-1.125V4.125c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v12c0 .621.504 1.125 1.125 1.125Z" /></svg>
-                        📺 {{ $t('Queue Display') }}
+                        📺 Patient Monitor
                     </a>
-                    <button @click="refreshDashboard" class="p-2 hover:bg-gray-100 rounded-full border bg-white shadow-sm transition" :class="{'animate-spin': isRefreshing}">
-                        <ArrowPathIcon class="w-5 h-5 text-gray-500"/>
-                    </button>
+                    <a :href="route('lab.queue.staff')" target="_blank" class="flex items-center gap-2 px-3 py-2 text-sm font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100 transition shadow-sm" :title="$t('Open Staff To-Do List Monitor')">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 0 0 2.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 0 0-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75 2.25 2.25 0 0 0-.1-.664m-5.8 0A2.251 2.251 0 0 1 13.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25ZM6.75 12h.008v.008H6.75V12Zm0 3h.008v.008H6.75V15Zm0 3h.008v.008H6.75V18Z" /></svg>
+                        📋 Staff Monitor
+                    </a>
                 </div>
             </div>
         </template>
@@ -939,9 +963,17 @@ const printHistory = () => {
                 <div v-if="activeTab === 'collection'" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                     <div v-for="group in filteredWorklist" :key="group.id"
                          class="bg-white border rounded-xl p-5 shadow-sm hover:shadow-md flex flex-col justify-between transition group">
-                        <div class="mb-3 border-b pb-2">
-                            <h4 class="font-bold text-gray-900 text-lg" v-if="group.patient">{{ group.patient.first_name }} {{ group.patient.last_name }}</h4>
-                            <p class="text-xs text-gray-500 font-mono mt-1" v-if="group.patient">{{ group.patient.uhid }}</p>
+                        <div class="mb-3 border-b pb-2 flex justify-between items-start">
+                            <div>
+                                <h4 class="font-bold text-gray-900 text-lg" v-if="group.patient">{{ group.patient.first_name }} {{ group.patient.last_name }}</h4>
+                                <p class="text-xs text-gray-500 font-mono mt-1" v-if="group.patient">{{ group.patient.uhid }}</p>
+                            </div>
+                            <div class="text-right flex flex-col items-end shrink-0" v-if="group.created_at">
+                                <span class="text-[10px] font-black uppercase text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full mb-1 flex items-center">
+                                    <ClockIcon class="w-2.5 h-2.5 mr-1" /> {{ formatTimeAgo(group.created_at) }}
+                                </span>
+                                <span class="text-[9px] text-gray-400 font-semibold tracking-tight">{{ formatDateTime(group.created_at) }}</span>
+                            </div>
                         </div>
                         <div class="flex-1 space-y-2 mb-4">
                             <div v-for="(t,i) in group.tubes_required" :key="i" class="flex items-start gap-3 text-xs bg-gray-50 p-2 rounded border border-gray-100">

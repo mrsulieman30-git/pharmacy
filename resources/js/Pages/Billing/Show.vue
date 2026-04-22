@@ -33,10 +33,15 @@ const showPaymentModal = ref(false);
 const showDiscountModal = ref(false);
 
 // --- Helpers ---
+import { usePage } from '@inertiajs/vue3';
+const page = usePage();
+const currencySymbol = computed(() => page.props.settings?.currency_symbol || '$');
+
 const formatCurrency = (value) => {
     const number = parseFloat(value);
-    if (isNaN(number)) return '$0.00';
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(number);
+    if (isNaN(number)) return `${currencySymbol.value}0.00`;
+    const formatted = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(number);
+    return `${currencySymbol.value}${formatted}`;
 };
 
 const formatDate = (dateString) => {
@@ -77,7 +82,7 @@ const printRoute = computed(() => {
 // --- Forms ---
 const paymentForm = useForm({
     paid_amount: '',
-    payment_method: 'Cash',
+    payment_method: page.props.settings?.payment_methods?.[0] || 'Cash',
 });
 
 const discountForm = useForm({
@@ -333,14 +338,16 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeyDown));
                         <div>
                             <InputLabel value="Payment Method" class="mb-1 ml-1 text-xs uppercase text-gray-500"/>
                             <select v-model="paymentForm.payment_method" class="block w-full border-gray-300 rounded-xl shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
-                                <option>Cash</option><option>Credit Card</option><option>Mobile Money</option><option>Insurance</option>
+                                <option v-for="method in page.props.settings?.payment_methods" :key="method" :value="method">
+                                    {{ method }}
+                                </option>
                             </select>
                         </div>
 
                         <div>
                             <InputLabel value="Amount Received" class="mb-1 ml-1 text-xs uppercase text-gray-500"/>
                             <div class="relative">
-                                <span class="absolute left-3 top-2.5 text-gray-500">$</span>
+                                <span class="absolute left-3 top-2.5 text-gray-500">{{ currencySymbol }}</span>
                                 <input type="number" step="0.01" v-model="paymentForm.paid_amount" class="block w-full pl-7 border-gray-300 rounded-xl shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-lg font-bold" autofocus>
                             </div>
                             <InputError :message="paymentForm.errors.paid_amount" class="mt-1"/>

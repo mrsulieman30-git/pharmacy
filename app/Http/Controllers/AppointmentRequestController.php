@@ -3,10 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\Appointment;
+use App\Models\Bill;
 use App\Models\ChatConversation;
 use App\Models\ChatMessage;
 use App\Models\Clinic;
 use App\Models\Patient;
+use App\Models\Service;
 use App\Models\User;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
@@ -86,6 +88,23 @@ class AppointmentRequestController extends Controller
 
         $appointment->status = 'Scheduled';
         $appointment->save();
+
+        // Ensure billing exists for the confirmed appointment
+        try {
+            $bill = Bill::firstOrCreate(
+                ['appointment_id' => $appointment->id],
+                ['patient_id' => $appointment->patient_id, 'status' => 'Unpaid', 'created_by_user_id' => Auth::id()]
+            );
+
+            $consultationService = Service::where('name', 'Consultation')->first();
+            if ($consultationService) {
+                if (!$bill->items()->where('service_id', $consultationService->id)->exists()) {
+                    $bill->addService($consultationService, 1);
+                }
+            }
+        } catch (\Exception $e) {
+            \Log::warning('Billing creation failed during appointment approval: ' . $e->getMessage());
+        }
 
         // Send notification to requester
         if ($appointment->requested_by) {

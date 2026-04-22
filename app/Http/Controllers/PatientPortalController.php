@@ -21,8 +21,11 @@ class PatientPortalController extends Controller
      */
     private function getPatient()
     {
-        $user = Auth::user();
+        $user = Auth::guard('patient_portal')->user() ?? Auth::guard('web')->user();
         
+        if (!$user) {
+             throw new \Illuminate\Auth\AuthenticationException("User not authenticated.");
+        }
         // 1. Preferred method: Direct linkage
         if ($user->linked_patient_id) {
             return Patient::findOrFail($user->linked_patient_id);

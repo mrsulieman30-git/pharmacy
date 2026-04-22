@@ -24,9 +24,11 @@ const form = useForm({
     hospital_logo: null,
 
     // Financial
+    // Financial
     currency_symbol: props.settings.currency_symbol || '$',
     tax_rate: props.settings.tax_rate || '0',
     invoice_prefix: props.settings.invoice_prefix || 'INV-',
+    payment_methods: JSON.parse(props.settings.payment_methods || '["Cash", "Credit Card", "Insurance", "Mobile Money"]'),
     payment_terms: props.settings.payment_terms || 'Due on receipt',
     allow_credit: props.settings.allow_credit || 'no',
 
@@ -50,6 +52,15 @@ const form = useForm({
     lab_cbc_analyzer_type: props.settings.lab_cbc_analyzer_type || '5-part',
     lab_cbc_enabled_params: JSON.parse(props.settings.lab_cbc_enabled_params || '["RBC", "WBC", "Hb", "Hct", "MCV", "MCH", "MCHC", "Platelets", "RDW-CV", "Neutrophils %", "Lymphocytes %", "Monocytes %", "Eosinophils %", "Basophils %"]')
 });
+
+const newMethod = ref('');
+const addMethod = () => {
+    const val = newMethod.value.trim();
+    if (val && !form.payment_methods.includes(val)) {
+        form.payment_methods.push(val);
+        newMethod.value = '';
+    }
+};
 
 const logoPreview = ref(props.settings.hospital_logo ? `/storage/${props.settings.hospital_logo}` : null);
 
@@ -141,6 +152,21 @@ const submit = () => {
                                     <option value="yes">Yes</option>
                                     <option value="no">No</option>
                                 </select>
+                            </div>
+                            <div class="col-span-2">
+                                <InputLabel value="Accepted Payment Methods" />
+                                <div class="mt-2 p-4 bg-gray-50 rounded-xl border border-gray-200">
+                                    <div class="flex flex-wrap gap-2 mb-4">
+                                        <div v-for="(method, idx) in form.payment_methods" :key="idx" class="flex items-center px-3 py-1 bg-indigo-100 text-indigo-700 rounded-lg font-bold text-sm">
+                                            {{ method }}
+                                            <button @click.prevent="form.payment_methods.splice(idx, 1)" class="ml-2 hover:text-indigo-900">&times;</button>
+                                        </div>
+                                    </div>
+                                    <div class="flex gap-2">
+                                        <TextInput v-model="newMethod" @keyup.enter.prevent="addMethod" class="flex-1 text-sm pt-2 pb-2 h-10" placeholder="Type and press Enter to add method (e.g. PayPal, Bank Transfer)" />
+                                        <button @click.prevent="addMethod" class="px-4 bg-indigo-600 text-white rounded-lg text-sm font-bold hover:bg-indigo-700 h-10">Add</button>
+                                    </div>
+                                </div>
                             </div>
                             <div class="col-span-2"><InputLabel value="Default Payment Terms (Invoice Footer)" /><textarea v-model="form.payment_terms" class="mt-1 block w-full border-gray-300 focus:border-indigo-500 focus:ring-indigo-500 rounded-md shadow-sm" rows="2"></textarea></div>
                         </div>

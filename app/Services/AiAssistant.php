@@ -494,12 +494,16 @@ class AiAssistant
         $context = $this->getPatientContext($patientId);
         $labs = $this->getPatientLabSummary($patientId);
 
-        $prompt = "Provide a clinical narrative summary for this patient (UHID #{$patientId}). "
+        $prompt = "You are a senior clinical consultant. Provide a highly professional medical summary for patient (UHID #{$patientId}).\n\n"
                 . "Context: {$context}\n\n"
                 . "Lab Results:\n{$labs}\n\n"
-                . "Identify any critical trends, abnormal findings, and suggest clinical next steps in a professional tone for medical staff.";
+                . "STRICT FORMATTING RULES:\n"
+                . "1. Organize into these categories: ## CLINICAL STATUS, ## LABORATORY INSIGHTS, ## RISK ASSESSMENT, ## NEXT STEPS.\n"
+                . "2. For any abnormal, critical, or high-risk finding, wrap that specific text in [WARN: ...].\n"
+                . "3. Use a formal, objective tone. Use justified, clear paragraphs for each category.\n"
+                . "4. Ensure that identifying clinicians see a concise but comprehensive view.";
 
-        return $this->askAi($prompt, "You are a senior clinical consultant assisting hospital staff with diagnostic interpretation.");
+        return $this->askAi($prompt, "Senior Medical Consultant Narrative Engine");
     }
 
     // ===================================================================
@@ -516,17 +520,17 @@ class AiAssistant
         if ($knownPatientId) {
             $patient = Patient::find($knownPatientId);
             if ($patient) {
-                $name = $patient->full_name;
-                $text = str_replace("UHID #{$knownPatientId}", "[PATIENT:{$name}]", $text);
+                $name = $patient->first_name; // Use first name for a warmer response or full name for professional
+                $text = str_ireplace("UHID #{$knownPatientId}", "[PATIENT:{$name}]", $text);
             }
         }
 
-        // Replace any other UHID patterns in the text
-        $text = preg_replace_callback('/UHID #(\d+)/', function($matches) use ($knownPatientId) {
+        // Replace any other UHID patterns in the text (e.g., in lists of other patients)
+        $text = preg_replace_callback('/UHID #(\d+)/i', function($matches) use ($knownPatientId) {
             $id = (int)$matches[1];
-            if ($id === $knownPatientId) return $matches[0]; // Already handled
+            if ($id === $knownPatientId) return $matches[0]; // Already handled or same
             $patient = Patient::find($id);
-            return $patient ? "[PATIENT:{$patient->full_name}]" : $matches[0];
+            return $patient ? "[PATIENT:{$patient->first_name}]" : $matches[0];
         }, $text);
 
         return $text;
@@ -536,12 +540,32 @@ class AiAssistant
     //  8. SECURITY & INFRASTRUCTURE
     // ===================================================================
 
-    public function sanitize(string $input): string
+    public function sanitize(string $input, ?Patient $patient = null): string
     {
+        // 1. Known Patient Name Redaction
+        if ($patient) {
+            $names = array_filter([
+                $patient->first_name,
+                $patient->last_name,
+                $patient->full_name,
+                $patient->middle_name
+            ]);
+            
+            // Sort by length descending to avoid partial matches (e.g., "Mustafa Al-Sari" before "Mustafa")
+            usort($names, fn($a, $b) => strlen($b) - strlen($a));
+            
+            foreach ($names as $name) {
+                if (strlen($name) < 3) continue; // Skip very short names to avoid false positives
+                $input = str_ireplace($name, "UHID #{$patient->id}", $input);
+            }
+        }
+
+        // 2. Generic PII Redaction
         $input = preg_replace('/\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}/', '[REDACTED_PHONE]', $input);
         $input = preg_replace('/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/', '[REDACTED_EMAIL]', $input);
         $input = preg_replace('/\b[A-Z]{1,2}-\d{4}-\d+\b/', '[REDACTED_ID]', $input);
         $input = preg_replace('/\b\d{10,}\b/', '[REDACTED_NATIONAL_ID]', $input);
+        
         return $input;
     }
 

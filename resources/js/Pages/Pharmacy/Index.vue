@@ -20,6 +20,7 @@ const props = defineProps({
     stats: Object,
     inventory: Object,
     billingHistory: Object,
+    medicineSales: Array,
     filters: Object,
     topSelling: Array
 });
@@ -31,14 +32,25 @@ const activeTab = ref(0); // 0 = Prescription Console, 1 = Inventory Master, 2 =
 const selectedPatientGroup = ref(null);
 const inventorySearch = ref(props.filters.search || '');
 
-// --- Billing History State ---
+// --- Finance/Sales State ---
+const financeSubTab = ref('sales'); // 'sales' or 'receipts'
+const financeSearch = ref('');
 const selectedHistoryPatient = ref(null);
-const historySearch = ref('');
+
+const filteredMedicineSales = computed(() => {
+    if (!props.medicineSales) return [];
+    if (!financeSearch.value) return props.medicineSales;
+    const q = financeSearch.value.toLowerCase();
+    return props.medicineSales.filter(s => 
+        s.name.toLowerCase().includes(q) || s.category.toLowerCase().includes(q)
+    );
+});
+
 const filteredBillingHistory = computed(() => {
     if (!props.billingHistory) return {};
-    if (!historySearch.value) return props.billingHistory;
-
-    const search = historySearch.value.toLowerCase();
+    if (!financeSearch.value || financeSubTab.value === 'sales') return props.billingHistory;
+    
+    const search = financeSearch.value.toLowerCase();
     const filtered = {};
     for (const [patientName, bills] of Object.entries(props.billingHistory)) {
         if (patientName.toLowerCase().includes(search)) {
@@ -111,7 +123,7 @@ const otcSearch = ref('');
 const qtyMap = ref({});
 const otcCart = ref([]);
 const otcCustomer = ref('');
-const paymentMethod = ref('Cash');
+const paymentMethod = ref(page.props.settings?.payment_methods?.[0] || 'Cash');
 const printSize = ref('auto');
 const receiptData = ref(null);
 // Auto-compute doses (frequency x duration) and alert map
@@ -175,7 +187,12 @@ const otcForm = useForm({
 });
 
 // --- Helpers ---
-const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(val);
+const currencySymbol = computed(() => page.props.settings?.currency_symbol || '$');
+const formatCurrency = (val) => {
+    const number = parseFloat(val);
+    if (isNaN(number)) return `${currencySymbol.value}0.00`;
+    return `${currencySymbol.value}${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2 }).format(number)}`;
+};
 
 const getStockStatus = (item) => {
     if (!item.expiry_date) return { label: 'UNKNOWN', class: 'bg-gray-100 text-gray-800' };
@@ -277,9 +294,9 @@ const submitOTC = () => {
     otcForm.payment_method = paymentMethod.value;
 
     const preparedReceipt = {
-        hospitalName: page.props.hospital_name || 'My Hospital',
-        hospitalAddress: page.props.hospital_address || '',
-        hospitalPhone: page.props.hospital_phone || '',
+        hospitalName: page.props.settings?.hospital_name || 'Hospital',
+        hospitalAddress: page.props.settings?.hospital_address || '',
+        hospitalPhone: page.props.settings?.hospital_phone || '',
         header: 'Pharmacy Department',
         customer: otcCustomer.value || 'Guest',
         date: new Date().toLocaleString(),
@@ -308,9 +325,9 @@ const submitOTC = () => {
             // Prefer server-provided receipt if available
             if (data.receipt) {
                 receiptData.value = {
-                    hospitalName: page.props.hospital_name || 'My Hospital',
-                    hospitalAddress: page.props.hospital_address || '',
-                    hospitalPhone: page.props.hospital_phone || '',
+                    hospitalName: page.props.settings?.hospital_name || 'Hospital',
+                    hospitalAddress: page.props.settings?.hospital_address || '',
+                    hospitalPhone: page.props.settings?.hospital_phone || '',
                     header: 'Pharmacy Department',
                     customer: data.receipt.customer || (otcCustomer.value || 'Guest'),
                     date: data.receipt.date || new Date().toLocaleString(),
@@ -425,7 +442,7 @@ const deleteItem = (id) => {
                      <div class="bg-emerald-100 p-3 rounded-lg text-emerald-600"><CurrencyDollarIcon class="w-6 h-6"/></div>
                      <div>
                          <p class="text-xs text-gray-500 uppercase font-bold">{{ $t ? $t("Today's Revenue") : "Today's Revenue" }}</p>
-                         <p class="text-xl font-bold text-gray-900">{{ $page.props.settings?.currency_symbol || '$' }}{{ stats.daily_revenue || 0 }}</p>
+                         <p class="text-xl font-bold text-gray-900">{{ formatCurrency(stats.daily_revenue || 0) }}</p>
                      </div>
                 </div>
                 <div class="flex items-center justify-end gap-2">
@@ -499,7 +516,7 @@ const deleteItem = (id) => {
                                 </Tab>
                                 <Tab as="template" v-slot="{ selected }">
                                     <button :class="['px-6 py-2.5 text-sm font-bold rounded-lg transition-all outline-none flex items-center', selected ? 'bg-emerald-50 text-emerald-700 shadow-sm ring-1 ring-emerald-200' : 'text-gray-500 hover:bg-gray-50']">
-                                        <ArchiveBoxIcon class="w-4 h-4 mr-2"/> {{ $t ? $t('Billing History') : 'Billing History' }}
+                                        <CurrencyDollarIcon class="w-4 h-4 mr-2"/> {{ $t ? $t('Finances & Reports') : 'Finances & Reports' }}
                                     </button>
                                 </Tab>
                             </TabList>
@@ -677,74 +694,141 @@ const deleteItem = (id) => {
                                     </div>
                                 </TabPanel>
 
-                                <TabPanel class="h-full flex bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden outline-none">
-                                    <!-- Left Side: Patients List -->
-                                    <div class="w-1/3 border-r border-gray-200 flex flex-col bg-gray-50/30">
-                                        <div class="p-4 border-b border-gray-200 relative">
-                                            <MagnifyingGlassIcon class="w-5 h-5 text-gray-400 absolute left-7 top-6"/>
-                                            <input v-model="historySearch" type="text" placeholder="Search Patients..."
-                                                   class="w-full pl-10 border-gray-300 rounded-lg focus:ring-emerald-500 focus:border-emerald-500 shadow-sm text-sm">
+                                <TabPanel class="h-full flex flex-col bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden outline-none">
+                                    <!-- Finance Header & Filters -->
+                                    <div class="px-6 py-4 border-b border-gray-200 bg-gray-50/50 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                                        <div class="flex items-center gap-1 bg-white p-1 rounded-lg border shadow-sm w-fit">
+                                            <button @click="financeSubTab = 'sales'" :class="financeSubTab === 'sales' ? 'bg-emerald-600 text-white shadow-sm' : 'text-gray-500 hover:bg-gray-100'" class="px-4 py-1.5 text-xs font-bold rounded-md transition-all">Sales Performance</button>
+                                            <button @click="financeSubTab = 'receipts'" :class="financeSubTab === 'receipts' ? 'bg-emerald-600 text-white shadow-sm' : 'text-gray-500 hover:bg-gray-100'" class="px-4 py-1.5 text-xs font-bold rounded-md transition-all">Patient Receipts</button>
                                         </div>
-                                        <div class="flex-1 overflow-y-auto p-2 space-y-1">
-                                            <div v-for="(bills, patientName) in filteredBillingHistory" :key="patientName"
-                                                 @click="selectedHistoryPatient = { name: patientName, bills: bills }"
-                                                 class="p-3 rounded-lg cursor-pointer transition-colors border"
-                                                 :class="selectedHistoryPatient?.name === patientName ? 'bg-emerald-50 border-emerald-200' : 'bg-white border-transparent hover:border-gray-200'">
-                                                <div class="font-bold text-gray-800 text-sm">{{ patientName }}</div>
-                                                <div class="text-xs text-gray-500 mt-1">{{ bills.length }} Receipt(s)</div>
-                                            </div>
-                                            <div v-if="Object.keys(filteredBillingHistory).length === 0" class="text-center py-10 text-gray-400 text-sm">
-                                                No history found.
-                                            </div>
+
+                                        <div class="relative w-full md:w-72">
+                                            <MagnifyingGlassIcon class="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
+                                            <input v-model="financeSearch" type="text" :placeholder="financeSubTab === 'sales' ? 'Search medication...' : 'Search patient name...'"
+                                                class="w-full pl-9 h-9 border-gray-300 rounded-lg focus:ring-emerald-500 focus:border-emerald-500 shadow-sm text-sm" />
                                         </div>
                                     </div>
 
-                                    <!-- Right Side: Receipts for Selected Patient -->
-                                    <div class="flex-1 flex flex-col bg-white">
-                                        <div v-if="!selectedHistoryPatient" class="flex-1 flex flex-col items-center justify-center text-gray-400">
-                                            <ArchiveBoxIcon class="w-16 h-16 mb-4 text-gray-200"/>
-                                            <p class="text-lg font-medium">Select a patient to view billing history</p>
-                                        </div>
-                                        <div v-else class="flex flex-col h-full">
-                                            <div class="p-5 border-b border-gray-200 bg-gray-50/50 flex justify-between items-center">
-                                                <h2 class="text-xl font-bold text-gray-900">{{ selectedHistoryPatient.name }}'s Receipts</h2>
-                                                <span class="text-xs font-bold text-gray-500 uppercase tracking-wider">{{ selectedHistoryPatient.bills.length }} Record(s)</span>
-                                            </div>
-                                            <div class="flex-1 overflow-y-auto p-6 space-y-6 bg-gray-50">
-                                                <div v-for="bill in selectedHistoryPatient.bills" :key="bill.id" class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-                                                    <div class="px-5 py-3 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
-                                                        <div class="flex items-center gap-3">
-                                                            <div class="font-mono text-sm font-bold text-gray-700 bg-white border px-2 py-1 rounded">#{{ bill.id }}</div>
-                                                            <div class="text-xs text-gray-500"><ClockIcon class="w-3 h-3 inline mr-1 text-gray-400"/>{{ bill.date }}</div>
-                                                        </div>
-                                                        <span :class="bill.status === 'Paid' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'" class="px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider">
-                                                            {{ bill.status }}
-                                                        </span>
-                                                    </div>
-                                                    <div class="p-5">
-                                                        <table class="w-full text-left text-sm mb-4">
-                                                            <thead class="text-xs text-gray-400 uppercase border-b border-gray-100">
-                                                                <tr>
-                                                                    <th class="pb-2 font-semibold">Medication</th>
-                                                                    <th class="pb-2 font-semibold text-center w-16">Qty</th>
-                                                                    <th class="pb-2 font-semibold text-right w-24">Total</th>
-                                                                </tr>
-                                                            </thead>
-                                                            <tbody class="divide-y divide-gray-50">
-                                                                <tr v-for="item in bill.items" :key="item.id">
-                                                                    <td class="py-2 text-gray-800 font-medium">{{ item.name }}</td>
-                                                                    <td class="py-2 text-center text-gray-600">{{ item.quantity }}</td>
-                                                                    <td class="py-2 text-right font-mono text-gray-600">{{ formatCurrency(item.total) }}</td>
-                                                                </tr>
-                                                            </tbody>
-                                                        </table>
-                                                        <div class="flex justify-between items-center border-t border-gray-100 pt-4 mt-2">
-                                                            <div class="text-xs text-gray-500">
-                                                                <span v-if="bill.discount_amount > 0" class="text-emerald-600 font-medium mr-3">Discount: -{{ formatCurrency(bill.discount_amount) }}</span>
+                                    <!-- Sales Performance Sub-Tab -->
+                                    <div v-if="financeSubTab === 'sales'" class="flex-1 overflow-auto flex flex-col">
+                                        <div class="flex-1">
+                                            <table class="w-full text-left text-sm">
+                                                <thead class="bg-gray-50 text-gray-500 font-medium uppercase text-[10px] sticky top-0 z-10 border-b">
+                                                    <tr>
+                                                        <th class="px-6 py-3">Medication Name</th>
+                                                        <th class="px-6 py-3">Category</th>
+                                                        <th class="px-6 py-3 text-center">Units Sold</th>
+                                                        <th class="px-6 py-3 text-right">Revenue</th>
+                                                        <th class="px-6 py-3 text-right">Latest Stock</th>
+                                                        <th class="px-6 py-3 text-center">Trend</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody class="divide-y divide-gray-100">
+                                                    <tr v-for="sale in filteredMedicineSales" :key="sale.id" class="hover:bg-gray-50/80 transition-colors">
+                                                        <td class="px-6 py-4">
+                                                            <div class="font-bold text-gray-900">{{ sale.name }}</div>
+                                                            <div class="text-[10px] text-gray-400 font-mono">ID: SEC-{{ sale.id }}</div>
+                                                        </td>
+                                                        <td class="px-6 py-4">
+                                                            <span class="text-xs text-gray-600">{{ sale.category }}</span>
+                                                        </td>
+                                                        <td class="px-6 py-4 text-center">
+                                                            <div class="inline-flex flex-col items-center">
+                                                                <span class="font-bold text-gray-900 border-b-2 border-emerald-100 px-2">{{ sale.units_sold }}</span>
                                                             </div>
-                                                            <div class="text-sm">
-                                                                <span class="text-gray-500 mr-2">Paid Amount:</span>
-                                                                <span class="text-lg font-black text-gray-900">{{ formatCurrency(bill.paid_amount) }}</span>
+                                                        </td>
+                                                        <td class="px-6 py-4 text-right">
+                                                            <div class="font-bold text-emerald-700">{{ formatCurrency(sale.revenue) }}</div>
+                                                        </td>
+                                                        <td class="px-6 py-4 text-right">
+                                                            <div class="flex flex-col items-end">
+                                                                <span :class="sale.current_stock <= 10 ? 'text-red-600 font-bold' : 'text-gray-900'" class="text-sm">
+                                                                    {{ sale.current_stock }}
+                                                                </span>
+                                                                <span class="text-[10px] text-gray-400 uppercase font-medium">{{ sale.status }}</span>
+                                                            </div>
+                                                        </td>
+                                                        <td class="px-6 py-4 text-center">
+                                                            <div class="inline-flex items-center text-emerald-500" title="Recent performance looks good">
+                                                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 6l-9.5 9.5-5-5L1 18" /><path d="M17 6h6v6" /></svg>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                    <tr v-if="filteredMedicineSales.length === 0">
+                                                        <td colspan="6" class="px-6 py-20 text-center text-gray-400 italic">No sale records found.</td>
+                                                    </tr>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                        <div class="p-4 bg-gray-50 border-t flex justify-between items-center text-[11px] text-gray-500">
+                                            <p>Financial summaries are updated in real-time each time a POS or prescription is dispensed.</p>
+                                            <p class="font-mono">REPORTS_VER_1.4</p>
+                                        </div>
+                                    </div>
+
+                                    <!-- Existing Receipts Sub-Tab -->
+                                    <div v-if="financeSubTab === 'receipts'" class="flex-1 flex overflow-hidden">
+                                        <div class="w-1/3 border-r border-gray-200 flex flex-col bg-gray-50/30">
+                                            <div class="flex-1 overflow-y-auto p-2 space-y-1">
+                                                <div v-for="(bills, patientName) in filteredBillingHistory" :key="patientName"
+                                                    @click="selectedHistoryPatient = { name: patientName, bills: bills }"
+                                                    class="p-3 rounded-lg cursor-pointer transition-colors border shadow-sm"
+                                                    :class="selectedHistoryPatient?.name === patientName ? 'bg-emerald-50 border-emerald-200' : 'bg-white border-transparent hover:border-gray-200'">
+                                                    <div class="font-bold text-gray-800 text-sm">{{ patientName }}</div>
+                                                    <div class="text-xs text-gray-500 mt-1">{{ bills.length }} Receipt(s)</div>
+                                                </div>
+                                                <div v-if="Object.keys(filteredBillingHistory).length === 0" class="text-center py-10 text-gray-400 text-sm">
+                                                    No history found.
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="flex-1 flex flex-col bg-white">
+                                            <div v-if="!selectedHistoryPatient" class="flex-1 flex flex-col items-center justify-center text-gray-400">
+                                                <ArchiveBoxIcon class="w-16 h-16 mb-4 text-gray-200" />
+                                                <p class="text-lg font-medium">Select a patient to view receipt history</p>
+                                            </div>
+                                            <div v-else class="flex flex-col h-full overflow-hidden">
+                                                <div class="p-5 border-b border-gray-200 bg-gray-50/50 flex justify-between items-center">
+                                                    <h2 class="text-xl font-bold text-gray-900">{{ selectedHistoryPatient.name }}'s Receipts</h2>
+                                                    <span class="text-xs font-bold text-gray-500 uppercase tracking-wider">{{ selectedHistoryPatient.bills.length }} Record(s)</span>
+                                                </div>
+                                                <div class="flex-1 overflow-y-auto p-6 space-y-6 bg-gray-50">
+                                                    <div v-for="bill in selectedHistoryPatient.bills" :key="bill.id" class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                                                        <div class="px-5 py-3 border-b border-gray-100 flex justify-between items-center bg-gray-50/50 text-xs">
+                                                            <div class="flex items-center gap-3">
+                                                                <div class="font-mono font-bold text-gray-700 bg-white border px-2 py-1 rounded">#{{ bill.id }}</div>
+                                                                <div class="text-gray-500"><ClockIcon class="w-3 h-3 inline mr-1 text-gray-400" />{{ bill.date }}</div>
+                                                            </div>
+                                                            <span :class="bill.status === 'Paid' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'" class="px-2 py-1 rounded-full font-bold uppercase tracking-wider">
+                                                                {{ bill.status }}
+                                                            </span>
+                                                        </div>
+                                                        <div class="p-5">
+                                                            <table class="w-full text-left text-sm mb-4">
+                                                                <thead class="text-xs text-gray-400 uppercase border-b border-gray-100">
+                                                                    <tr>
+                                                                        <th class="pb-2 font-semibold">Medication</th>
+                                                                        <th class="pb-2 font-semibold text-center w-16">Qty</th>
+                                                                        <th class="pb-2 font-semibold text-right w-24">Total</th>
+                                                                    </tr>
+                                                                </thead>
+                                                                <tbody class="divide-y divide-gray-50">
+                                                                    <tr v-for="item in bill.items" :key="item.id">
+                                                                        <td class="py-2 text-gray-800 font-medium">{{ item.name }}</td>
+                                                                        <td class="py-2 text-center text-gray-600">{{ item.quantity }}</td>
+                                                                        <td class="py-2 text-right font-mono text-gray-600">{{ formatCurrency(item.total) }}</td>
+                                                                    </tr>
+                                                                </tbody>
+                                                            </table>
+                                                            <div class="flex justify-between items-center border-t border-gray-100 pt-4 mt-2">
+                                                                <div class="text-xs text-gray-500">
+                                                                    <span v-if="bill.discount_amount > 0" class="text-emerald-600 font-medium mr-3">Discount: -{{ formatCurrency(bill.discount_amount) }}</span>
+                                                                </div>
+                                                                <div class="text-sm">
+                                                                    <span class="text-gray-500 mr-2">Paid Amount:</span>
+                                                                    <span class="text-lg font-black text-gray-900">{{ formatCurrency(bill.paid_amount) }}</span>
+                                                                </div>
                                                             </div>
                                                         </div>
                                                     </div>
@@ -893,9 +977,9 @@ const deleteItem = (id) => {
                                 <span>Auto qty from freq×days</span>
                             </label>
                             <select v-model="paymentMethod" class="text-sm border-gray-300 rounded focus:ring-indigo-500">
-                                <option>Cash</option>
-                                <option>Card</option>
-                                <option>Mobile Money</option>
+                                <option v-for="method in $page.props.settings?.payment_methods" :key="method" :value="method">
+                                    {{ method }}
+                                </option>
                             </select>
                         </div>
                     </div>

@@ -121,10 +121,13 @@ class AppointmentController extends Controller
 
     public function store(Request $request)
     {
+        $user = Auth::user();
+        $isDoctor = in_array(strtolower($user->role), ['doctor', 'clinician']);
+
         $validatedData = $request->validate([
             'patient_id' => 'required|exists:patients,id',
             'clinician_id' => 'required|exists:users,id',
-            'clinic_id' => 'nullable|exists:clinics,id', // Optional but recommended
+            'clinic_id' => 'nullable|exists:clinics,id',
             'appointment_time' => 'required|date',
             'reason_for_visit' => 'nullable|string|max:1000',
             'duration_minutes' => 'nullable|integer|min:5|max:120'
@@ -134,20 +137,8 @@ class AppointmentController extends Controller
         if (empty($validatedData['clinic_id'])) {
             $doctor = User::with('clinics')->find($validatedData['clinician_id']);
             if ($doctor && $doctor->clinics->isNotEmpty()) {
-                // Assign first found clinic as default
                 $validatedData['clinic_id'] = $doctor->clinics->first()->id;
             }
-        }
-
-        // Validate Doctor Belongs to Clinic (if both present)
-        if (!empty($validatedData['clinic_id'])) {
-            $isValid = DB::table('clinic_user')
-                ->where('clinic_id', $validatedData['clinic_id'])
-                ->where('user_id', $validatedData['clinician_id'])
-                ->exists();
-
-            // Allow if admin or no strict check enabled, but best to warn
-            // For now, we proceed but maybe log or ensure UI filters prevent this mismatch.
         }
 
         try {
@@ -159,6 +150,7 @@ class AppointmentController extends Controller
         $duration = $validatedData['duration_minutes'] ?? 15;
         $endTime = $appointmentTime->copy()->addMinutes($duration);
 
+        // Check for conflicts
         $conflict = Appointment::where('clinician_id', $validatedData['clinician_id'])
             ->where('status', '!=', 'Cancelled')
             ->where(function ($q) use ($appointmentTime, $endTime) {
@@ -171,41 +163,69 @@ class AppointmentController extends Controller
             throw ValidationException::withMessages(['appointment_time' => 'The selected clinician is already booked during this time slot.']);
         }
 
-        DB::transaction(function () use ($validatedData, $appointmentTime, $duration) {
+        $appointment = DB::transaction(function () use ($validatedData, $appointmentTime, $duration, $isDoctor, $user) {
+            $status = $isDoctor ? 'Requested' : 'Scheduled';
+
             $appointment = Appointment::create([
                 'patient_id' => $validatedData['patient_id'],
                 'clinician_id' => $validatedData['clinician_id'],
-                'clinic_id' => $validatedData['clinic_id'] ?? null, // Save Clinic ID
+                'clinic_id' => $validatedData['clinic_id'] ?? null,
                 'appointment_time' => $appointmentTime,
                 'duration_minutes' => $duration,
                 'reason_for_visit' => $validatedData['reason_for_visit'] ?? null,
-                'status' => 'Scheduled',
-                'created_by_user_id' => Auth::id(),
+                'status' => $status,
+                'created_by_user_id' => $user->id,
+                'requested_by' => $isDoctor ? $user->id : null,
             ]);
 
-            $bill = Bill::firstOrCreate(
-                ['appointment_id' => $appointment->id],
-                ['patient_id' => $appointment->patient_id, 'status' => 'Unpaid', 'created_by_user_id' => Auth::id()]
-            );
+            // Only create bill for scheduled appointments (Admin/Reception)
+            if (!$isDoctor) {
+                $bill = Bill::firstOrCreate(
+                    ['appointment_id' => $appointment->id],
+                    ['patient_id' => $appointment->patient_id, 'status' => 'Unpaid', 'created_by_user_id' => $user->id]
+                );
 
-            $consultationService = Service::where('name', 'Consultation')->first();
-            if ($consultationService) {
-                if (!$bill->items()->where('service_id', $consultationService->id)->exists()) {
-                    $bill->addService($consultationService, 1);
+                $consultationService = Service::where('name', 'Consultation')->first();
+                if ($consultationService) {
+                    if (!$bill->items()->where('service_id', $consultationService->id)->exists()) {
+                        $bill->addService($consultationService, 1);
+                    }
+                }
+
+                // Notify Doctor if booked by someone else
+                $doctor = User::find($validatedData['clinician_id']);
+                if ($doctor && $doctor->id !== $user->id) {
+                    $doctor->notify(new AppNotification(
+                        'New Appointment',
+                        "Patient booked for {$appointmentTime->format('H:i')}.",
+                        route('consultation.create', $appointment->id),
+                        'info'
+                    ));
                 }
             }
 
-            // Notify Doctor
-            $doctor = User::find($validatedData['clinician_id']);
-            if ($doctor && $doctor->id !== Auth::id()) {
-                $doctor->notify(new AppNotification(
-                    'New Appointment',
-                    "Patient booked for {$appointmentTime->format('H:i')}.",
-                    route('consultation.create', $appointment->id),
-                    'info'
-                ));
-            }
+            return $appointment;
         });
+
+        if ($isDoctor) {
+            // Notify Reception about the doctor's request
+            try {
+                $patient = Patient::find($validatedData['patient_id']);
+                $patientName = $patient ? $patient->full_name : 'Patient';
+                
+                NotificationService::notifyRole(
+                    ['Reception', 'Receptionist', 'reception', 'Admin'],
+                    '📅 Staff Appointment Request',
+                    "Dr. {$user->name} has requested an appointment for {$patientName} on " . $appointmentTime->format('d M Y, H:i') . '.',
+                    route('appointment-requests.index'),
+                    'info'
+                );
+            } catch (\Throwable $e) {
+                \Log::warning('Doctor appointment request notification failed: ' . $e->getMessage());
+            }
+
+            return redirect()->back()->with('success', "Appointment request sent to reception.");
+        }
 
         return redirect()->back()->with('success', "Appointment confirmed.");
     }

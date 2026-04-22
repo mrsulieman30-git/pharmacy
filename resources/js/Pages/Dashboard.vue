@@ -17,6 +17,8 @@ import {
 import { onMounted, ref } from 'vue';
 import Chart from 'chart.js/auto';
 import BedOccupancyWidget from '@/Components/BedOccupancyWidget.vue';
+import LabStatusWidget from '@/Components/LabStatusWidget.vue';
+import AuditTrailWidget from '@/Components/AuditTrailWidget.vue';
 
 const props = defineProps({
     stats: Object,
@@ -27,6 +29,10 @@ const props = defineProps({
     bedPrediction: {
         type: Object,
         default: null
+    },
+    recentAuditLogs: {
+        type: Array,
+        default: () => []
     }
 });
 
@@ -157,7 +163,7 @@ const updateEndDate = (e) => {
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8 group">
 
                 <!-- Total Patients (Admin/Clerk only) -->
-                <div v-if="['admin', 'super_admin', 'clerk', 'reception'].includes($page.props.auth.user.role.toLowerCase()) && stats?.total_patients !== undefined" class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                <div v-if="['admin', 'super_admin', 'clerk', 'reception'].includes($page.props.auth.user.role.toLowerCase()) && stats?.total_patients !== undefined" class="bg-white rounded-2xl p-4 md:p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
                     <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
                         <UsersIcon class="w-24 h-24 text-blue-600"/>
                     </div>
@@ -174,7 +180,7 @@ const updateEndDate = (e) => {
                 </div>
 
                 <!-- Appointments (Doctor/Admin/Reception) -->
-                <div v-if="['admin', 'super_admin', 'doctor', 'clinician', 'reception'].includes($page.props.auth.user.role.toLowerCase()) && stats?.upcoming_appointments !== undefined" class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                <div v-if="['admin', 'super_admin', 'doctor', 'clinician', 'reception'].includes($page.props.auth.user.role.toLowerCase()) && stats?.upcoming_appointments !== undefined" class="bg-white rounded-2xl p-4 md:p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
                     <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
                         <CalendarDaysIcon class="w-24 h-24 text-purple-600"/>
                     </div>
@@ -190,7 +196,7 @@ const updateEndDate = (e) => {
 
                 <!-- Lab Orders (Lab/Doctor/Admin) -->
                 <!-- Lab Orders (Lab/Doctor/Admin) -->
-                <div v-if="['admin', 'super_admin', 'doctor', 'clinician', 'lab', 'lab technician', 'laboratory'].includes($page.props.auth.user.role.toLowerCase()) && stats?.pending_lab_orders !== undefined" class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                <div v-if="['admin', 'super_admin', 'doctor', 'clinician', 'lab', 'lab technician', 'laboratory'].includes($page.props.auth.user.role.toLowerCase()) && stats?.pending_lab_orders !== undefined" class="bg-white rounded-2xl p-4 md:p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
                     <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
                         <BeakerIcon class="w-24 h-24 text-indigo-600"/>
                     </div>
@@ -205,7 +211,7 @@ const updateEndDate = (e) => {
                 </div>
 
                 <!-- Collected Samples / Pending Testing -->
-                <div v-if="['admin', 'super_admin', 'lab', 'lab technician', 'laboratory'].includes($page.props.auth.user.role.toLowerCase()) && stats?.collected_samples !== undefined" class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                <div v-if="['admin', 'super_admin', 'lab', 'lab technician', 'laboratory'].includes($page.props.auth.user.role.toLowerCase()) && stats?.collected_samples !== undefined" class="bg-white rounded-2xl p-4 md:p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
                     <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
                         <BeakerIcon class="w-24 h-24 text-blue-600"/>
                     </div>
@@ -220,7 +226,7 @@ const updateEndDate = (e) => {
                 </div>
 
                 <!-- Pending Verification -->
-                <div v-if="['admin', 'super_admin', 'lab', 'lab technician', 'laboratory'].includes($page.props.auth.user.role.toLowerCase()) && stats?.pending_verification !== undefined" class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                <div v-if="['admin', 'super_admin', 'lab', 'lab technician', 'laboratory'].includes($page.props.auth.user.role.toLowerCase()) && stats?.pending_verification !== undefined" class="bg-white rounded-2xl p-4 md:p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
                     <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
                         <BeakerIcon class="w-24 h-24 text-orange-600"/>
                     </div>
@@ -235,7 +241,7 @@ const updateEndDate = (e) => {
                 </div>
 
                 <!-- Completed Tests -->
-                <div v-if="['admin', 'super_admin', 'lab', 'lab technician', 'laboratory'].includes($page.props.auth.user.role.toLowerCase()) && stats?.completed_tests !== undefined" class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                <div v-if="['admin', 'super_admin', 'lab', 'lab technician', 'laboratory'].includes($page.props.auth.user.role.toLowerCase()) && stats?.completed_tests !== undefined" class="bg-white rounded-2xl p-4 md:p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
                     <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
                         <BeakerIcon class="w-24 h-24 text-green-600"/>
                     </div>
@@ -250,7 +256,7 @@ const updateEndDate = (e) => {
                 </div>
 
                 <!-- Pharmacy Orders (Pharmacy/Doctor/Admin) -->
-                <div v-if="['admin', 'super_admin', 'doctor', 'clinician', 'pharmacy'].includes($page.props.auth.user.role.toLowerCase()) && stats?.pending_pharmacy_orders !== undefined" class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                <div v-if="['admin', 'super_admin', 'doctor', 'clinician', 'pharmacy'].includes($page.props.auth.user.role.toLowerCase()) && stats?.pending_pharmacy_orders !== undefined" class="bg-white rounded-2xl p-4 md:p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
                     <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
                         <ShoppingBagIcon class="w-24 h-24 text-emerald-600"/>
                     </div>
@@ -265,7 +271,7 @@ const updateEndDate = (e) => {
                 </div>
 
                 <!-- Radiology (Radiology/Admin) -->
-                <div v-if="['admin', 'super_admin', 'radiology'].includes($page.props.auth.user.role.toLowerCase()) && stats?.pending_radio_orders !== undefined" class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                <div v-if="['admin', 'super_admin', 'radiology'].includes($page.props.auth.user.role.toLowerCase()) && stats?.pending_radio_orders !== undefined" class="bg-white rounded-2xl p-4 md:p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
                     <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
                         <FilmIcon class="w-24 h-24 text-rose-600"/>
                     </div>
@@ -280,7 +286,7 @@ const updateEndDate = (e) => {
                 </div>
 
                 <!-- Active Patients (Nurse/Admin) -->
-                <div v-if="['admin', 'super_admin', 'nurse'].includes($page.props.auth.user.role.toLowerCase()) && stats?.active_patients !== undefined" class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                <div v-if="['admin', 'super_admin', 'nurse'].includes($page.props.auth.user.role.toLowerCase()) && stats?.active_patients !== undefined" class="bg-white rounded-2xl p-4 md:p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
                     <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
                         <UsersIcon class="w-24 h-24 text-teal-600"/>
                     </div>
@@ -295,7 +301,7 @@ const updateEndDate = (e) => {
                 </div>
 
                 <!-- Emergency Active (Nurse/Admin) -->
-                <div v-if="['admin', 'super_admin', 'nurse'].includes($page.props.auth.user.role.toLowerCase()) && stats?.emergency_active !== undefined" class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
+                <div v-if="['admin', 'super_admin', 'nurse'].includes($page.props.auth.user.role.toLowerCase()) && stats?.emergency_active !== undefined" class="bg-white rounded-2xl p-4 md:p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:shadow-md transition">
                     <div class="absolute right-0 top-0 p-4 opacity-10 transform group-hover:scale-110 transition duration-500">
                         <ExclamationTriangleIcon class="w-24 h-24 text-orange-600"/>
                     </div>
@@ -328,19 +334,67 @@ const updateEndDate = (e) => {
 
             </div>
 
-            <!-- Bed Occupancy Forecast (Admin/Nurse) -->
-            <div v-if="bedPrediction" class="mb-6">
+            <!-- 💎 Premium Welcome Header -->
+            <!-- 💎 Premium Welcome Header -->
+            <div class="relative overflow-hidden bg-white/40 backdrop-blur-3xl rounded-[2.5rem] p-6 text-center md:text-left md:p-10 border border-white/50 shadow-2xl shadow-indigo-100/20 mb-4 mt-1 group">
+                <!-- Background Decorative Gradients -->
+                <div class="absolute -top-24 -right-24 w-96 h-96 bg-indigo-400/10 blur-[120px] rounded-full group-hover:bg-indigo-400/20 transition-all duration-1000"></div>
+                <div class="absolute -bottom-24 -left-24 w-96 h-96 bg-violet-400/10 blur-[120px] rounded-full group-hover:bg-violet-400/20 transition-all duration-1000"></div>
+
+                <div class="relative z-10 flex flex-col md:flex-row items-center justify-between gap-8">
+                    <div class="space-y-4 text-center md:text-left max-w-xl">
+                        <div class="inline-flex items-center gap-2 px-4 py-1.5 bg-indigo-50 text-indigo-600 rounded-full text-xs font-black uppercase tracking-widest animate-pulse-slow">
+                            <span class="relative flex h-2 w-2">
+                                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
+                                <span class="relative inline-flex rounded-full h-2 w-2 bg-indigo-500"></span>
+                            </span>
+                            {{ $page.props.auth.user.role }} {{ $t('Command Center') }}
+                        </div>
+                        <h1 class="text-4xl md:text-5xl font-black text-slate-900 tracking-tight leading-[1.1]">
+                            {{ $t('Good') }} {{ new Date().getHours() < 12 ? $t('Morning') : $t('Afternoon') }}, <br class="hidden md:block"/>
+                            <span class="text-transparent bg-clip-text bg-gradient-to-r from-indigo-600 via-violet-600 to-indigo-600 bg-size-200 animate-gradient-x underline decoration-indigo-200 underline-offset-8 max-md:text-wrap md:text-nowrap">
+                                {{ $page.props.auth.user.name }}
+                            </span>
+                        </h1>
+                        <p class="text-lg text-slate-500 font-medium leading-relaxed italic">
+                            "{{ $t('Excellence is not an act, but a habit.') }}" — {{ $t('Monitor hospital operations in real-time.') }}
+                        </p>
+                    </div>
+
+                    <!-- Quick Action Summary -->
+                    <div class="grid grid-cols-2 gap-4 w-full md:w-auto">
+                        <div class="p-5 bg-white/60 backdrop-blur-md rounded-3xl border border-white/80 shadow-sm text-center min-w-[140px] hover:scale-105 transition-transform duration-300">
+                            <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">{{ $t('Active Status') }}</p>
+                            <p class="text-2xl font-black text-emerald-500">{{ stats?.total_patients || stats?.active_patients || 0 }}</p>
+                            <p class="text-[10px] font-bold text-slate-500">{{ $t('Patients') }}</p>
+                        </div>
+                        <div class="p-5 bg-white/60 backdrop-blur-md rounded-3xl border border-white/80 shadow-sm text-center min-w-[140px] hover:scale-105 transition-transform duration-300">
+                            <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">{{ $t('Daily Task') }}</p>
+                            <p class="text-2xl font-black text-indigo-500">{{ stats?.upcoming_appointments || stats?.pending_lab_orders || 0 }}</p>
+                            <p class="text-[10px] font-bold text-slate-500">{{ $t('Actions') }}</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 🏥 Bed Occupancy Forecast (High Priority for Admin/Nurse) -->
+            <div v-if="bedPrediction" class="mb-4">
                 <BedOccupancyWidget :prediction="bedPrediction" />
             </div>
 
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                <!-- Welcome Section -->
-                <div class="bg-gradient-to-br from-gray-900 to-gray-800 rounded-3xl p-8 text-white shadow-xl lg:col-span-2">
-                    <h1 class="text-3xl font-bold mb-2">{{ $t('Welcome to HMS Dashboard') }}</h1>
-                    <p class="text-gray-400 max-w-2xl">
-                        {{ $t('Monitor hospital operations, patient flow, and departmental performance in real-time. Use the sidebar to navigate to specific modules.') }}
-                    </p>
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 mb-4 items-start">
+                <!-- 🧪 Lab Pipeline (Unified Width) -->
+                <div v-if="['admin', 'super_admin', 'lab', 'laboratory'].includes($page.props.auth.user.role.toLowerCase())" 
+                     class="lg:col-span-12 xl:col-span-6">
+                    <LabStatusWidget :stats="stats" />
                 </div>
+
+                <!-- 🕵️ Audit Trail (Unified Width) -->
+                <div v-if="['admin', 'super_admin'].includes($page.props.auth.user.role.toLowerCase())"
+                     class="lg:col-span-12 xl:col-span-6">
+                    <AuditTrailWidget :logs="recentAuditLogs" />
+                </div>
+            </div>
 
                 <!-- Upcoming Appointments for Doctors -->
                 <div class="bg-white rounded-3xl shadow-sm border border-gray-100 p-6 flex flex-col h-full lg:col-span-1" v-if="['doctor', 'clinician'].includes($page.props.auth.user.role)">
@@ -371,7 +425,6 @@ const updateEndDate = (e) => {
                         <Link :href="route('appointments.index')" class="text-sm font-bold text-indigo-600 hover:text-indigo-800 text-center block w-full">View Calendar &rarr;</Link>
                     </div>
                 </div>
-            </div>
 
             <!-- Doctor Trends Chart -->
             <div v-if="stats?.visits_trend" class="bg-white rounded-3xl p-6 shadow-sm border border-gray-100 mt-6 overflow-hidden">

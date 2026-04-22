@@ -1,6 +1,8 @@
     import './bootstrap';
     import '../css/app.css';
     import '../css/ui-buttons.css';
+    import { registerSW } from 'virtual:pwa-register';
+    import { useOfflineSync } from './offline-sync';
 
     import { createApp, h } from 'vue';
     import { createInertiaApp } from '@inertiajs/vue3';
@@ -11,6 +13,14 @@
     import { i18nVue } from 'laravel-vue-i18n';
 
     const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
+
+    // Register PWA Service Worker for offline mode
+    if ('serviceWorker' in navigator) {
+        registerSW({ immediate: true });
+    }
+
+    // Initialize Offline Detection early
+    useOfflineSync();
 
     createInertiaApp({
         title: (title) => `${title} - ${appName}`,

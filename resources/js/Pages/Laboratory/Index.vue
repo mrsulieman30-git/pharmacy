@@ -162,6 +162,33 @@ const getPatientAge = (dob) => {
     return Math.abs(new Date(Date.now() - new Date(dob).getTime()).getUTCFullYear() - 1970);
 };
 
+const formatTimeAgo = (dateString) => {
+    if (!dateString) return '';
+    const date = new Date(dateString);
+    const now = new Date();
+    const seconds = Math.floor((now - date) / 1000);
+
+    if (seconds < 60) return 'just now';
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return `${minutes}m ago`;
+    const hours = Math.floor(seconds / 3600);
+    if (hours < 24) return `${hours}h ago`;
+    const days = Math.floor(seconds / 86400);
+    if (days < 7) return `${days}d ago`;
+    return date.toLocaleDateString();
+};
+
+const formatDateTime = (dateString) => {
+    if (!dateString) return '';
+    return new Date(dateString).toLocaleString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true
+    });
+};
+
 const findRange = (item, componentTest = null) => {
     if (!item || !item.order || !item.order.patient) return null;
     const patient = item.order.patient;
@@ -517,8 +544,18 @@ watch(searchTerm, performSearch);
                 </div>
 
                 <div class="pl-2 mt-2">
-                    <h3 class="text-lg font-black text-gray-900 tracking-tight">{{ group.patient.first_name }} {{ group.patient.last_name }}</h3>
-                    <p class="text-xs text-gray-500 font-mono mt-0.5">{{ group.patient.uhid }}</p>
+                <div class="flex-1 min-w-0 flex justify-between items-start">
+                    <div>
+                        <h3 class="text-lg font-black text-gray-900 tracking-tight">{{ group.patient.first_name }} {{ group.patient.last_name }}</h3>
+                        <p class="text-xs text-gray-500 font-mono mt-0.5">{{ group.patient.uhid }}</p>
+                    </div>
+                    <div class="text-right flex flex-col items-end shrink-0" v-if="group.created_at">
+                        <span class="text-[10px] font-black uppercase text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full mb-1 flex items-center">
+                            <ClockIcon class="w-2.5 h-2.5 mr-1" /> {{ formatTimeAgo(group.created_at) }}
+                        </span>
+                        <span class="text-[9px] text-gray-400 font-semibold tracking-tight">{{ formatDateTime(group.created_at) }}</span>
+                    </div>
+                </div>
 
                     <div v-if="group.orders.some(o => o.is_delayed)" class="mt-2 flex items-center text-red-600 text-xs font-bold animate-pulse">
                         <ExclamationTriangleIcon class="w-4 h-4 mr-1"/> Collection Delayed

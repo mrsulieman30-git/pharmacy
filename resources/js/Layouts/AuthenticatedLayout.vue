@@ -22,6 +22,8 @@ import {
     Bars3Icon,
     XMarkIcon,
     ChevronRightIcon,
+    ChevronLeftIcon,
+    ArrowPathIcon,
     BanknotesIcon,
     BuildingStorefrontIcon,
     SunIcon,
@@ -37,17 +39,28 @@ import {
     BriefcaseIcon,
     QueueListIcon,
     BuildingOffice2Icon,
-    PlusCircleIcon
+    PlusCircleIcon,
+    CalculatorIcon
 } from '@heroicons/vue/24/outline';
 import AiAssistantWidget from '@/Components/AiAssistantWidget.vue';
 import PwaInstallBanner from '@/Components/PwaInstallBanner.vue';
 import SepsisAlert from '@/Components/SepsisAlert.vue';
+import Dropdown from '@/Components/Dropdown.vue';
 import ChatWidget from '@/Components/ChatWidget.vue';
+import SmartTimer from '@/Components/SmartTimer.vue';
+import SmartCalculator from '@/Components/SmartCalculator.vue';
 import { ChatBubbleLeftRightIcon } from '@heroicons/vue/24/outline';
 import GlobalTemplateManager from '@/Components/GlobalTemplateManager.vue';
 
 const page = usePage();
 const isSidebarCollapsed = ref(true);
+const isMobileMenuOpen = ref(false);
+
+const showTimer = ref(localStorage.getItem('showTimer') === 'true');
+const showCalculator = ref(localStorage.getItem('showCalculator') === 'true');
+
+watch(showTimer, (newVal) => localStorage.setItem('showTimer', newVal));
+watch(showCalculator, (newVal) => localStorage.setItem('showCalculator', newVal));
 
 // --- SAFE USER DATA ---
 const user = computed(() => page.props.auth?.user || {});
@@ -126,15 +139,21 @@ watch(
 const isActive = (routeName) => {
     return route().current(routeName + '*');
 };
+
+const goBack = () => window.history.back();
+const goForward = () => window.history.forward();
+const refreshPage = () => window.location.reload();
 </script>
 
 <template>
     <div class="flex h-screen bg-slate-50 overflow-hidden font-sans antialiased text-gray-900">
         <aside
-            class="flex-shrink-0 z-30 flex flex-col transition-all duration-500 cubic-bezier"
+            class="flex-shrink-0 z-30 flex flex-col transition-all duration-500 cubic-bezier max-md:fixed max-md:top-0 max-md:left-0 max-md:h-screen max-md:z-50"
             :class="[
                 isSidebarCollapsed ? 'w-[80px]' : 'w-[280px]',
-                'bg-white/80 backdrop-blur-xl border-r border-white/50 shadow-[4px_0_24px_rgba(0,0,0,0.02)]'
+                'bg-white/80 backdrop-blur-xl border-r border-white/50 shadow-[4px_0_24px_rgba(0,0,0,0.02)]',
+                isMobileMenuOpen ? 'max-md:translate-x-0' : 'max-md:-translate-x-full',
+                'max-md:w-[280px]'
             ]"
             @mouseenter="isSidebarCollapsed = false"
             @mouseleave="isSidebarCollapsed = true"
@@ -153,8 +172,8 @@ const isActive = (routeName) => {
 
             <nav class="flex-1 overflow-y-auto py-4 space-y-1 scrollbar-hide">
                 <template v-if="isExternalLab">
-                    <div class="px-4 mb-2 mt-2">
-                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider transition-opacity duration-300" :class="isSidebarCollapsed ? 'opacity-0 text-center' : 'opacity-100 px-2'">
+                    <div class="transition-all duration-300 ease-in-out overflow-hidden flex flex-col justify-end whitespace-nowrap" :class="isSidebarCollapsed ? 'max-h-0 opacity-0 mb-0 mt-0 px-0' : 'max-h-12 opacity-100 mb-2 mt-4 px-4'">
+                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-2">
                             Partner Menu
                         </p>
                     </div>
@@ -169,8 +188,8 @@ const isActive = (routeName) => {
                 </template>
 
                 <template v-else-if="isPatient">
-                    <div class="px-4 mb-2 mt-2">
-                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider transition-opacity duration-300" :class="isSidebarCollapsed ? 'opacity-0 text-center' : 'opacity-100 px-2'">
+                    <div class="transition-all duration-300 ease-in-out overflow-hidden flex flex-col justify-end whitespace-nowrap" :class="isSidebarCollapsed ? 'max-h-0 opacity-0 mb-0 mt-0 px-0' : 'max-h-12 opacity-100 mb-2 mt-4 px-4'">
+                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-2">
                             Patient Portal
                         </p>
                     </div>
@@ -197,8 +216,8 @@ const isActive = (routeName) => {
                 </template>
 
                 <template v-else>
-                    <div class="px-4 mb-2 mt-2">
-                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider transition-opacity duration-300" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100 px-2'">
+                    <div class="transition-all duration-300 ease-in-out overflow-hidden flex flex-col justify-end whitespace-nowrap" :class="isSidebarCollapsed ? 'max-h-0 opacity-0 mb-0 mt-0 px-0' : 'max-h-12 opacity-100 mb-2 mt-4 px-4'">
+                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-2">
                             {{ $t('Main') }}
                         </p>
                     </div>
@@ -206,9 +225,8 @@ const isActive = (routeName) => {
                         <HomeIcon class="icon" />
                         <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">{{ $t('Dashboard') }}</span>
                     </Link>
-                    <div v-if="checkRole(['clerk', 'reception', 'admin'])" class="px-4 mb-2 mt-6">
-                        <div class="h-px w-full bg-gray-100 mb-2" v-if="isSidebarCollapsed"></div>
-                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider transition-opacity duration-300" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100 px-2'">
+                    <div class="transition-all duration-300 ease-in-out overflow-hidden flex flex-col justify-end whitespace-nowrap" :class="isSidebarCollapsed ? 'max-h-0 opacity-0 mb-0 mt-0 px-0' : 'max-h-12 opacity-100 mb-2 mt-6 px-4'" v-if="checkRole(['clerk', 'reception', 'admin'])">
+                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-2">
                             {{ $t('Reception & Registration') }}
                         </p>
                     </div>
@@ -232,9 +250,8 @@ const isActive = (routeName) => {
                         <ExclamationTriangleIcon class="icon text-amber-500" />
                         <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">{{ $t('Emergency Triage') }}</span>
                     </Link>
-                    <div class="px-4 mb-2 mt-6" v-if="checkRole(['Doctor', 'doctor', 'Nurse', 'Emergency', 'admin'])">
-                        <div class="h-px w-full bg-gray-100 mb-2" v-if="isSidebarCollapsed"></div>
-                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider transition-opacity duration-300" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100 px-2'">
+                    <div class="transition-all duration-300 ease-in-out overflow-hidden flex flex-col justify-end whitespace-nowrap" :class="isSidebarCollapsed ? 'max-h-0 opacity-0 mb-0 mt-0 px-0' : 'max-h-12 opacity-100 mb-2 mt-6 px-4'" v-if="checkRole(['Doctor', 'doctor', 'Nurse', 'Emergency', 'admin'])">
+                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-2">
                             {{ $t('Inpatient & Specialist') }}
                         </p>
                     </div>
@@ -258,9 +275,8 @@ const isActive = (routeName) => {
                         <BuildingStorefrontIcon class="icon text-teal-500" />
                         <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">{{ $t('My Clinics') }}</span>
                     </Link>
-                    <div class="px-4 mb-2 mt-6" v-if="checkRole(['Lab', 'Pharmacy', 'Radiology', 'admin'])">
-                        <div class="h-px w-full bg-gray-100 mb-2" v-if="isSidebarCollapsed"></div>
-                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider transition-opacity duration-300" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100 px-2'">
+                    <div class="transition-all duration-300 ease-in-out overflow-hidden flex flex-col justify-end whitespace-nowrap" :class="isSidebarCollapsed ? 'max-h-0 opacity-0 mb-0 mt-0 px-0' : 'max-h-12 opacity-100 mb-2 mt-6 px-4'" v-if="checkRole(['Lab', 'Pharmacy', 'Radiology', 'admin'])">
+                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-2">
                             {{ $t('Medical Departments') }}
                         </p>
                     </div>
@@ -280,9 +296,8 @@ const isActive = (routeName) => {
                         <PlusCircleIcon class="icon text-red-500" />
                         <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">{{ $t('Blood Bank') }}</span>
                     </Link>
-                    <div class="px-4 mb-2 mt-6" v-if="checkRole(['Pharmacy', 'Pharmacist', 'Lab', 'Technician', 'admin'])">
-                        <div class="h-px w-full bg-gray-100 mb-2" v-if="isSidebarCollapsed"></div>
-                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider transition-opacity duration-300" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100 px-2'">
+                    <div class="transition-all duration-300 ease-in-out overflow-hidden flex flex-col justify-end whitespace-nowrap" :class="isSidebarCollapsed ? 'max-h-0 opacity-0 mb-0 mt-0 px-0' : 'max-h-12 opacity-100 mb-2 mt-6 px-4'" v-if="checkRole(['Pharmacy', 'Pharmacist', 'Lab', 'Technician', 'admin'])">
+                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-2">
                             {{ $t('Logistics & Inventory') }}
                         </p>
                     </div>
@@ -298,9 +313,8 @@ const isActive = (routeName) => {
                         <ClipboardDocumentListIcon class="icon text-gray-400" />
                         <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">{{ $t('Formulary') }}</span>
                     </Link>
-                    <div class="px-4 mb-2 mt-6" v-if="checkRole(['Clerk', 'Accountant', 'reception', 'Receptionist', 'admin'])">
-                        <div class="h-px w-full bg-gray-100 mb-2" v-if="isSidebarCollapsed"></div>
-                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider transition-opacity duration-300" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100 px-2'">
+                    <div class="transition-all duration-300 ease-in-out overflow-hidden flex flex-col justify-end whitespace-nowrap" :class="isSidebarCollapsed ? 'max-h-0 opacity-0 mb-0 mt-0 px-0' : 'max-h-12 opacity-100 mb-2 mt-6 px-4'" v-if="checkRole(['Clerk', 'Accountant', 'reception', 'Receptionist', 'admin'])">
+                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-2">
                             {{ $t('Financial Management') }}
                         </p>
                     </div>
@@ -320,9 +334,8 @@ const isActive = (routeName) => {
                         <ScaleIcon class="icon" />
                         <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">{{ $t('Payroll & Commissions') }}</span>
                     </Link>
-                    <div class="px-4 mb-2 mt-6" v-if="checkRole('admin')">
-                        <div class="h-px w-full bg-gray-100 mb-2" v-if="isSidebarCollapsed"></div>
-                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider transition-opacity duration-300" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100 px-2'">
+                    <div class="transition-all duration-300 ease-in-out overflow-hidden flex flex-col justify-end whitespace-nowrap" :class="isSidebarCollapsed ? 'max-h-0 opacity-0 mb-0 mt-0 px-0' : 'max-h-12 opacity-100 mb-2 mt-6 px-4'" v-if="checkRole('admin')">
+                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-2">
                             {{ $t('Master Configuration') }}
                         </p>
                     </div>
@@ -354,9 +367,8 @@ const isActive = (routeName) => {
                         <WrenchScrewdriverIcon class="icon" />
                         <span class="label" :class="isSidebarCollapsed ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'">{{ $t('Core Settings') }}</span>
                     </Link>
-                    <div class="px-4 mb-2 mt-6" v-if="checkRole('admin')">
-                        <div class="h-px w-full bg-gray-100 mb-2" v-if="isSidebarCollapsed"></div>
-                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider transition-opacity duration-300" :class="isSidebarCollapsed ? 'opacity-0' : 'opacity-100 px-2'">
+                    <div class="transition-all duration-300 ease-in-out overflow-hidden flex flex-col justify-end whitespace-nowrap" :class="isSidebarCollapsed ? 'max-h-0 opacity-0 mb-0 mt-0 px-0' : 'max-h-12 opacity-100 mb-2 mt-6 px-4'" v-if="checkRole('admin')">
+                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-2">
                             {{ $t('System Reports') }}
                         </p>
                     </div>
@@ -376,6 +388,20 @@ const isActive = (routeName) => {
             <div class="absolute top-0 left-0 w-full h-64 bg-gradient-to-b from-indigo-50/50 to-transparent pointer-events-none z-0"></div>
             <header class="h-16 z-20 flex items-center justify-between px-6 sticky top-0 transition-all duration-300 bg-white/70 backdrop-blur-lg border-b border-white/20 shadow-sm">
                 <div class="flex items-center gap-4">
+                    <!-- Global PWA Navigation Controls -->
+                    <div class="max-md:hidden flex items-center gap-1 bg-white/50 border border-gray-200 backdrop-blur-sm rounded-lg p-1 mr-2 shadow-sm">
+                        <button @click="goBack" class="p-1 rounded-md text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition-colors" title="Go Back">
+                            <ChevronLeftIcon class="h-5 w-5" />
+                        </button>
+                        <button @click="goForward" class="p-1 rounded-md text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition-colors" title="Go Forward">
+                            <ChevronRightIcon class="h-5 w-5" />
+                        </button>
+                        <div class="w-px h-4 bg-gray-200 mx-1"></div>
+                        <button @click="refreshPage" class="p-1 rounded-md text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition-colors" title="Refresh Page">
+                            <ArrowPathIcon class="h-5 w-5" />
+                        </button>
+                    </div>
+
                     <h2 v-if="$slots.header" class="font-bold text-lg text-gray-800 leading-tight tracking-tight">
                         <slot name="header" />
                     </h2>
@@ -394,6 +420,30 @@ const isActive = (routeName) => {
                             <svg class="h-3 w-3 fill-current" viewBox="0 0 20 20"><path d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z"/></svg>
                         </div>
                     </div>
+                    
+                    <!-- Productivity Tools Dropdown -->
+                    <Dropdown v-if="checkRole(['Lab', 'Technician', 'Pharmacy', 'Pharmacist', 'Clerk', 'Accountant', 'reception', 'Receptionist', 'admin'])" align="right" width="48">
+                        <template #trigger>
+                            <button class="flex items-center gap-1 p-2 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-600 font-bold text-xs transition duration-150 ease-in-out border border-slate-200">
+                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4 text-indigo-500">
+                                  <path stroke-linecap="round" stroke-linejoin="round" d="M11.42 15.17L17.25 21A2.652 2.652 0 0021 17.25l-5.877-5.877M11.42 15.17l2.496-3.03c.317-.384.74-.626 1.208-.766M11.42 15.17l-4.655 5.653a2.548 2.548 0 11-3.586-3.586l6.837-5.63m5.108-.233c.55-.164 1.163-.188 1.743-.14a4.5 4.5 0 004.486-6.336l-3.276 3.277a3.004 3.004 0 01-2.25 2.25l-3.276-3.277a4.5 4.5 0 00-6.336 4.486c.047.58.024 1.193-.14 1.743m-5.074 5.074A2.548 2.548 0 111.42 18.78l6.837-5.63c.489-.403 1.054-.672 1.666-.8" />
+                                </svg>
+                                Tools
+                            </button>
+                        </template>
+
+                        <template #content>
+                            <button v-if="checkRole(['Lab', 'Technician', 'admin'])" @click="showTimer = true" class="w-full text-left flex items-center px-4 py-2 text-sm leading-5 font-bold text-gray-700 hover:bg-gray-100 focus:outline-none focus:bg-gray-100 transition duration-150 ease-in-out">
+                                <ClockIcon class="w-4 h-4 mr-2 text-indigo-500" />
+                                Lab Timer
+                            </button>
+                            <button v-if="checkRole(['Pharmacy', 'Pharmacist', 'Lab', 'Technician', 'Clerk', 'Accountant', 'reception', 'Receptionist', 'admin'])" @click="showCalculator = true" class="w-full text-left flex items-center px-4 py-2 text-sm leading-5 font-bold text-gray-700 hover:bg-gray-100 focus:outline-none focus:bg-gray-100 transition duration-150 ease-in-out">
+                                <CalculatorIcon class="w-4 h-4 mr-2 text-emerald-500" />
+                                Calculator
+                            </button>
+                        </template>
+                    </Dropdown>
+                    
                     <NotificationBell />
                     <ChatWidget />
                     <button @click="toggleDarkMode" class="p-1.5 rounded-full bg-gray-50 hover:bg-gray-100 text-gray-500 hover:text-gray-700 border border-gray-100 transition-all duration-200" title="Toggle Dark Mode">
@@ -456,6 +506,8 @@ const isActive = (routeName) => {
                 <PwaInstallBanner />
                 <SepsisAlert />
                 <GlobalTemplateManager />
+                <SmartTimer :isOpen="showTimer" @close="showTimer = false" />
+                <SmartCalculator :isOpen="showCalculator" @close="showCalculator = false" />
             </main>
 
             <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white/90 backdrop-blur-lg border-t border-slate-200/50 z-40 px-6 py-2 pb-safe flex items-center justify-between shadow-[0_-4px_24px_rgba(0,0,0,0.04)]">
@@ -476,11 +528,16 @@ const isActive = (routeName) => {
                     </Link>
                 </template>
                 <NotificationBell />
-                <button @click="isSidebarCollapsed = !isSidebarCollapsed" class="flex flex-col items-center gap-1 text-slate-400 font-bold">
+                <button @click="isMobileMenuOpen = !isMobileMenuOpen" class="flex flex-col items-center gap-1 text-slate-400 font-bold">
                     <Bars3Icon class="h-5 w-5" />
                     <span class="text-[10px] mt-0.5">{{ $t('More') }}</span>
                 </button>
             </nav>
+            
+            <!-- Mobile Sidebar Overlay -->
+            <transition name="fade">
+                <div v-if="isMobileMenuOpen" @click="isMobileMenuOpen = false" class="md:hidden fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 transition-opacity"></div>
+            </transition>
         </div>
     </div>
 </template>

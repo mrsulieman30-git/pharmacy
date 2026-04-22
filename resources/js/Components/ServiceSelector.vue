@@ -23,36 +23,45 @@ const emit = defineEmits(['add-to-cart', 'view-profile']);
 
 const activeTab = ref(props.allowedCategories[0]);
 const searchQuery = ref('');
-const searchResults = ref([]);
-const isSearching = ref(false);
+const allServices = ref([]); // Local cache for current category
+const isSearching = ref(false); // Used for initial load
 
-const performSearch = debounce(async () => {
-    if (searchQuery.value.length < 2) {
-        searchResults.value = [];
-        return;
-    }
+// Fetch ALL services for the current category once
+const fetchAllServices = async () => {
     isSearching.value = true;
-
     try {
         const { data } = await axios.get(route('api.services.search'), {
             params: {
-                q: searchQuery.value,
-                category: activeTab.value
+                all: 1,
+                type: activeTab.value
             }
         });
-        searchResults.value = data;
+        allServices.value = data;
     } catch (e) {
-        console.error("Search failed:", e);
+        console.error("Failed to load services:", e);
     } finally {
         isSearching.value = false;
     }
-}, 300);
+};
 
-watch(searchQuery, performSearch);
+// Instant Local Filtering
+const searchResults = computed(() => {
+    const query = searchQuery.value.toLowerCase().trim();
+    if (query.length < 2) return [];
 
+    return allServices.value.filter(item => {
+        return (item.name || '').toLowerCase().includes(query) ||
+               (item.code || '').toLowerCase().includes(query);
+    });
+});
+
+// Initial Fetch
+fetchAllServices();
+
+// Refresh list when tab changes
 watch(activeTab, () => {
     searchQuery.value = '';
-    searchResults.value = [];
+    fetchAllServices();
 });
 
 const selectItem = (item) => {

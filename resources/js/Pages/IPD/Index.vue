@@ -141,22 +141,22 @@ const submitAssignBed = () => {
                     <p class="text-slate-500 mt-2 text-lg">Real-time Ward Occupancy & Transfers</p>
                 </div>
 
-                <div class="flex gap-4 mt-6 md:mt-0">
-                    <div class="bg-white px-5 py-3 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-3">
+                <div class="flex flex-wrap md:flex-nowrap gap-4 mt-6 md:mt-0 w-full md:w-auto">
+                    <div class="bg-white w-full md:w-auto px-5 py-3 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-3 flex-1">
                         <div class="p-2 bg-blue-100 text-blue-600 rounded-xl"><UserIcon class="w-5 h-5"/></div>
                         <div>
                             <span class="block text-[10px] text-slate-400 font-bold uppercase tracking-wider">Occupied</span>
                             <span class="text-xl font-black text-slate-800">{{ stats?.occupied || 0 }}</span>
                         </div>
                     </div>
-                    <div class="bg-white px-5 py-3 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-3">
+                    <div class="bg-white w-full md:w-auto px-5 py-3 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-3 flex-1">
                         <div class="p-2 bg-amber-100 text-amber-600 rounded-xl"><SparklesIcon class="w-5 h-5"/></div>
                         <div>
                             <span class="block text-[10px] text-slate-400 font-bold uppercase tracking-wider">Cleaning</span>
                             <span class="text-xl font-black text-slate-800">{{ stats?.cleaning || 0 }}</span>
                         </div>
                     </div>
-                    <div class="bg-white px-5 py-3 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-3">
+                    <div class="bg-white w-full md:w-auto px-5 py-3 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-3 flex-1">
                         <div class="p-2 bg-emerald-100 text-emerald-600 rounded-xl"><CheckBadgeIcon class="w-5 h-5"/></div>
                         <div>
                             <span class="block text-[10px] text-slate-400 font-bold uppercase tracking-wider">Free</span>

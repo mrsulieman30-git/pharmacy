@@ -24,11 +24,9 @@ class ServiceController extends Controller
      */
     public function searchApi(Request $request)
     {
-        // OPTIMIZATION: Select only necessary columns.
-        // Include new columns (drug_info, image_path, diseases_treated) to populate the profile modals.
         $query = Service::query()
-            ->select('id', 'name', 'code', 'price', 'department', 'category', 'status', 'is_controlled_substance', 'drug_info', 'image_path', 'diseases_treated')
-            ->withSum('inventoryItems', 'quantity_in_stock');
+            ->select('id', 'name', 'code', 'price', 'department', 'category', 'status')
+            ->where('status', 1);
 
         // 1. Search Term (Name, Code, or Disease Treated)
         if ($request->filled('q')) {
@@ -41,7 +39,6 @@ class ServiceController extends Controller
         }
 
         // 2. Strict Category/Type Filtering
-        // Frontend sends 'type', but we also check 'category' for backward compatibility.
         $filter = $request->get('type') ?? $request->get('category');
 
         if ($filter) {
@@ -65,7 +62,12 @@ class ServiceController extends Controller
             }
         }
 
-        // OPTIMIZATION: Limit to 20 results to fix "Slow Search"
+        // If 'all' is requested, we don't limit results (used for client-side search)
+        if ($request->boolean('all')) {
+            // OPTIMIZATION: Return with summed stock as 'stock' property to match frontend
+            return response()->json($query->withSum('inventoryItems as stock', 'quantity_in_stock')->get());
+        }
+
         return response()->json($query->limit(20)->get());
     }
 

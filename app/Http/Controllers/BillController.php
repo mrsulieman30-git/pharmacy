@@ -21,7 +21,9 @@ class BillController extends Controller
      */
     public function index(Request $request): Response
     {
-        $query = Bill::with(['patient', 'labPartner']);
+        // Exclude Pharmacy bills from main billing dashboard
+        $query = Bill::with(['patient', 'labPartner'])
+            ->where('department', '!=', 'Pharmacy');
 
         if ($request->has('search')) {
             $term = $request->search;
@@ -110,7 +112,7 @@ class BillController extends Controller
             if ($appointment->orders) {
                 foreach ($appointment->orders as $order) {
                     foreach ($order->items as $item) {
-                        if ($item->service) {
+                        if ($item->service && $item->service->department !== 'Pharmacy') {
                             // Avoid duplicates in bill
                             if (!$bill->items()->where('service_id', $item->service->id)->exists()) {
                                 $bill->addService($item->service, 1);
@@ -131,23 +133,35 @@ class BillController extends Controller
      */
     public function recordPayment(Request $request, Bill $bill)
     {
-        $validated = $request->validate(['paid_amount' => 'required|numeric|min:0.01']);
-
+        $validated = $request->validate([
+            'paid_amount' => 'required|numeric|min:0.01',
+            'payment_method' => 'required|string'
+        ]);
+        
         DB::transaction(function () use ($bill, $validated) {
             $bill->paid_amount += $validated['paid_amount'];
             $bill->save();
+            
+            // 1. Record the Payment in the payments table for reporting
+            \App\Models\Payment::create([
+                'bill_id' => $bill->id,
+                'amount' => $validated['paid_amount'],
+                'method' => $validated['payment_method'],
+                'department' => $bill->department ?? 'General',
+                'recorded_by' => Auth::id(),
+                'transaction_ref' => 'BILL-' . strtoupper(uniqid())
+            ]);
 
-            // Recalculate status
+            // 2. Recalculate status
             $bill->recalculateTotals();
 
             // UNLOCK ORDERS: If status is Paid or Partial, release to departments
-            // (Adjust condition based on hospital policy - usually require full payment or significant partial)
             if ($bill->status === 'Paid' || $bill->status === 'Partial') {
                 $this->unlockOrders($bill);
             }
         });
 
-        return back()->with('success', 'Payment recorded. Services unlocked if applicable.');
+        return back()->with('success', 'Payment recorded and tracked. Services unlocked if applicable.');
     }
 
     /**

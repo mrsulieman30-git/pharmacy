@@ -55,14 +55,18 @@ class HandleInertiaRequests extends Middleware
                 'info' => fn () => $request->session()->get('info'),       // Added info support
             ],
 
-            'hospital_name' => fn () => Setting::where('key', 'hospital_name')->first()->value ?? 'My Hospital',
-            'hospital_logo' => function () {
-                $logo = Setting::where('key', 'hospital_logo')->first()->value ?? null;
-                return $logo ? asset('storage/' . $logo) : null;
-            },
-            'hospital_address' => fn () => Setting::where('key', 'hospital_address')->first()->value ?? '',
             'hospital_phone' => fn () => Setting::where('key', 'hospital_phone')->first()->value ?? '',
             'hospital_slogan' => fn () => Setting::where('key', 'hospital_slogan')->first()->value ?? '',
+            'settings' => function () {
+                $raw = Setting::all()->pluck('value', 'key');
+                // Auto-decode JSON for payment_methods or others
+                return $raw->map(function($val) {
+                    if (str_starts_with($val, '[') || str_starts_with($val, '{')) {
+                        try { return json_decode($val, true); } catch(\Exception $e) { return $val; }
+                    }
+                    return $val;
+                });
+            }
         ]);
     }
 }
